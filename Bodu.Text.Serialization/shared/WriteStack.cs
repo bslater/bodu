@@ -1,10 +1,16 @@
 ﻿// ---------------------------------------------------------------------------------------------------------------
-// <copyright file="YamlWriteStack.cs" company="Bodu Pty. Ltd.">
+// <copyright file="WriteStack.cs" company="Bodu Pty. Ltd.">
 // Copyright (c) Bodu Pty. Ltd. All rights reserved.
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Globalization;
+
+#if TOML
+namespace Bodu.Text.Toml.Serialization;
+#elif YAML
 namespace Bodu.Text.Yaml.Serialization;
+#endif
 
 /// <summary>
 /// Carries the serializer's traversal state across the recursive converter calls of a single write: the path to the
@@ -15,27 +21,33 @@ namespace Bodu.Text.Yaml.Serialization;
 /// <para>
 /// The converters report an over-deep graph or a reference cycle by recording the failure here and returning, rather
 /// than throwing from deep in the recursion and rethrowing through every parent frame. The single recorded failure is
-/// thrown once by the serializer engine after control has returned to the root, so the call stack unwinds through
-/// normal returns and cannot exhaust a constrained stack while dispatching the exception.
+/// thrown once at the root of the write, after control has returned there, so the call stack unwinds through normal
+/// returns and cannot exhaust a constrained stack while dispatching the exception.
 /// </para>
 /// <para>
-/// Depth is intentionally <em>not</em> tracked here. The writer is the single owner of container depth (
-/// <c>Utf8YamlWriter.CurrentDepth</c>); a converter consults it directly before opening a container, mirroring how
-/// <c>System.Text.Json</c>'s serializer reads <c>Utf8JsonWriter.CurrentDepth</c>. This avoids a second counter that
-/// could drift, and ensures pass-through converters that re-dispatch without opening a container do not consume a
-/// level.
+/// Depth is intentionally <em>not</em> tracked here. The writer is the single owner of container depth; a converter
+/// consults it directly before opening a container, mirroring how <c>System.Text.Json</c>'s serializer reads
+/// <c>Utf8JsonWriter.CurrentDepth</c>. This avoids a second counter that could drift, and ensures pass-through
+/// converters that re-dispatch without opening a container do not consume a level.
+/// </para>
+/// <para>
+/// Bencode has no member paths or cycle detection to carry, so it keeps its own, smaller write stack.
 /// </para>
 /// </remarks>
+#if TOML
+internal sealed class TomlWriteStack
+#elif YAML
 internal sealed class YamlWriteStack
+#endif
 {
-    /// <summary>The path segments for every open container level, innermost last. Each entry is a member or mapping key, or a sequence index formatted only if a failure is recorded.</summary>
+    /// <summary>The path segments for every open container level, innermost last. Each entry is a member or container key, or a sequence index formatted only if a failure is recorded.</summary>
     private readonly List<PathSegment> _path = [];
 
     /// <summary>The reference instances currently being written, used to detect an object cycle by reference identity.</summary>
     private readonly HashSet<object> _references = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>The first failure recorded during the write, or <see langword="null" /> while none has occurred.</summary>
-    private YamlSerializationException? _failure;
+    private FormatSerializationException? _failure;
 
     /// <summary>
     /// Gets a value indicating whether a failure has been recorded, after which converters cooperatively stop work and
@@ -47,7 +59,7 @@ internal sealed class YamlWriteStack
     /// <summary>
     /// Pushes a path segment for a container the writer is about to descend into.
     /// </summary>
-    /// <param name="segment">The member or mapping key.</param>
+    /// <param name="segment">The member or container key.</param>
     internal void PushPath(string segment) =>
         _path.Add(new PathSegment(segment));
 
@@ -93,12 +105,12 @@ internal sealed class YamlWriteStack
     /// traversal, before any parent has unwound - so it names the value where the failure occurred.
     /// </remarks>
     internal void SetFailure(string message) =>
-        _failure ??= new YamlSerializationException(message) { Path = BuildPath() };
+        _failure ??= new FormatSerializationException(message) { Path = BuildPath() };
 
     /// <summary>
     /// Throws the recorded failure, if any. Called once at the root of the write after control has safely returned.
     /// </summary>
-    /// <exception cref="YamlSerializationException">Thrown when a failure was recorded during the write.</exception>
+    /// <exception cref="FormatSerializationException">Thrown when a failure was recorded during the write.</exception>
     internal void ThrowIfFailed()
     {
         if (_failure is { } failure)
@@ -107,7 +119,7 @@ internal sealed class YamlWriteStack
 
     /// <summary>
     /// Builds the dotted, index-aware path from the current segment stack using the same join rules as
-    /// <see cref="YamlSerializationException.CombinePath" />.
+    /// <see cref="FormatSerializationException.CombinePath" />.
     /// </summary>
     /// <returns>The combined path, or <see langword="null" /> when the failure occurred at the document root.</returns>
     private string? BuildPath()
@@ -117,13 +129,14 @@ internal sealed class YamlWriteStack
 
         string? path = null;
         for (int i = _path.Count - 1; i >= 0; i--)
-            path = YamlSerializationException.CombinePath(_path[i].Format(), path);
+            path = FormatSerializationException.CombinePath(_path[i].Format(), path);
 
         return path;
     }
 
     /// <summary>
-    /// A path segment: a member or mapping key, or an unformatted sequence index.
+    /// A single path segment: a member or container key, or a sequence index kept unformatted until a failure needs the
+    /// path text.
     /// </summary>
     private readonly struct PathSegment
     {
@@ -136,7 +149,7 @@ internal sealed class YamlWriteStack
         /// <summary>
         /// Initializes a new instance of the <see cref="PathSegment" /> struct for a key segment.
         /// </summary>
-        /// <param name="key">The member or mapping key.</param>
+        /// <param name="key">The member or container key.</param>
         internal PathSegment(string key)
         {
             _key = key;
@@ -156,6 +169,6 @@ internal sealed class YamlWriteStack
         /// </summary>
         /// <returns>The segment text.</returns>
         internal string Format() =>
-            _key ?? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"[{_index}]");
+            _key ?? string.Create(CultureInfo.InvariantCulture, $"[{_index}]");
     }
 }
