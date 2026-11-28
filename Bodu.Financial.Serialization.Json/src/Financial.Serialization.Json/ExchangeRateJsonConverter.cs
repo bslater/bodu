@@ -416,9 +416,8 @@ public sealed class ExchangeRateJsonConverter
                 string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_PropertyMustBeDateString, propertyName));
         }
 
-        string? text = reader.GetString();
-        return text is not null
-            && DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly parsed)
+        ReadOnlySpan<char> text = JsonTokenReader.CopyString(in reader, stackalloc char[JsonTokenReader.StackBufferLength]);
+        return DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly parsed)
             ? parsed
             : throw new JsonException(
                 string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_PropertyMustBeDateString, propertyName));
@@ -441,9 +440,8 @@ public sealed class ExchangeRateJsonConverter
                 string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_PropertyMustBeDateString, propertyName));
         }
 
-        string? text = reader.GetString();
-        return text is not null
-            && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset parsed)
+        ReadOnlySpan<char> text = JsonTokenReader.CopyString(in reader, stackalloc char[JsonTokenReader.StackBufferLength]);
+        return DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset parsed)
             ? parsed
             : throw new JsonException(
                 string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_PropertyMustBeDateString, propertyName));
