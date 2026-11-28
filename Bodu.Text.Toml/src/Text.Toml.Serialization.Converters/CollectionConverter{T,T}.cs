@@ -95,7 +95,7 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
                 if (element is null)
                     throw new TomlSerializationException(TomlResourceStrings.Op_NotSupported_NullCollectionElement);
 
-                state?.PushPath("[" + index.ToString(CultureInfo.InvariantCulture) + "]");
+                state?.PushPath(index);
                 _elementConverter.Write(writer, element, options);
                 if (state is { HasFailure: true })
                     return;
