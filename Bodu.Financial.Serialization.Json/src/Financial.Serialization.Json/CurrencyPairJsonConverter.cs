@@ -107,11 +107,7 @@ public sealed class CurrencyPairJsonConverter
         if (reader.TokenType != JsonTokenType.String)
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedCompactString_CurrencyPair);
 
-        int length = JsonTokenReader.GetValueLength(ref reader);
-        Span<char> buffer = length <= JsonTokenReader.StackBufferLength
-            ? stackalloc char[JsonTokenReader.StackBufferLength]
-            : new char[length];
-        ReadOnlySpan<char> text = buffer[..reader.CopyString(buffer)];
+        ReadOnlySpan<char> text = JsonTokenReader.CopyString(in reader, stackalloc char[JsonTokenReader.StackBufferLength]);
         if (!FinancialJsonReader.TryFindPairSeparator(text, out int separator))
             throw CompactPairFormatException(text.ToString());
 

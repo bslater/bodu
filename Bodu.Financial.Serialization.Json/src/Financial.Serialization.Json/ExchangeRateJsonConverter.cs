@@ -358,11 +358,7 @@ public sealed class ExchangeRateJsonConverter
         if (reader.TokenType != JsonTokenType.String)
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedCompactString_CurrencyPair);
 
-        int length = JsonTokenReader.GetValueLength(ref reader);
-        Span<char> buffer = length <= JsonTokenReader.StackBufferLength
-            ? stackalloc char[JsonTokenReader.StackBufferLength]
-            : new char[length];
-        Span<char> text = buffer[..reader.CopyString(buffer)];
+        Span<char> text = JsonTokenReader.CopyString(in reader, stackalloc char[JsonTokenReader.StackBufferLength]);
         if (!FinancialJsonReader.TryFindPairSeparator(text, out int separator))
         {
             throw new JsonException(

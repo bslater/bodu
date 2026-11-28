@@ -171,9 +171,7 @@ public sealed class MoneyBagJsonConverter
             if (reader.TokenType != JsonTokenType.PropertyName)
                 throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedPropertyNameInBalances);
 
-            int length = JsonTokenReader.GetValueLength(ref reader);
-            Span<char> name = length <= buffer.Length ? buffer : new char[length];
-            name = name[..reader.CopyString(name)];
+            Span<char> name = JsonTokenReader.CopyString(in reader, buffer);
             if (!reader.Read())
                 throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_UnexpectedEndInBalances);
 

@@ -52,12 +52,7 @@ internal static class FinancialJsonReader
     /// </returns>
     internal static string ReadIsoCode(ref Utf8JsonReader reader, bool lenient, out CurrencyCode code)
     {
-        int length = JsonTokenReader.GetValueLength(ref reader);
-        Span<char> buffer = length <= JsonTokenReader.StackBufferLength
-            ? stackalloc char[JsonTokenReader.StackBufferLength]
-            : new char[length];
-
-        Span<char> text = buffer[..reader.CopyString(buffer)];
+        Span<char> text = JsonTokenReader.CopyString(in reader, stackalloc char[JsonTokenReader.StackBufferLength]);
         if (lenient)
             text = text[..LenientIsoCode.Normalize(text, text)];
 

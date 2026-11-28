@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
@@ -99,22 +100,25 @@ internal static class JsonTokenReader
     internal static bool TryParseNumber<T>(ref Utf8JsonReader reader, NumberStyles style, [MaybeNullWhen(false)] out T value)
         where T : INumberBase<T>
     {
-        if (reader.TokenType == JsonTokenType.Number && !reader.HasValueSequence)
-            return T.TryParse(reader.ValueSpan, style, CultureInfo.InvariantCulture, out value);
-
-        if (reader.TokenType is not (JsonTokenType.Number or JsonTokenType.String))
+        switch (reader.TokenType)
         {
-            value = default;
-            return false;
+            case JsonTokenType.Number when !reader.HasValueSequence:
+                return T.TryParse(reader.ValueSpan, style, CultureInfo.InvariantCulture, out value);
+
+            case JsonTokenType.Number:
+                ReadOnlySequence<byte> sequence = reader.ValueSequence;
+                Span<char> buffer = sequence.Length <= StackBufferLength
+                    ? stackalloc char[StackBufferLength]
+                    : new char[checked((int)sequence.Length)];
+                return T.TryParse(buffer[..Encoding.UTF8.GetChars(sequence, buffer)], style, CultureInfo.InvariantCulture, out value);
+
+            case JsonTokenType.String:
+                return T.TryParse(CopyString(in reader, stackalloc char[StackBufferLength]), style, CultureInfo.InvariantCulture, out value);
+
+            default:
+                value = default;
+                return false;
         }
-
-        int length = GetValueLength(ref reader);
-        Span<char> buffer = length <= StackBufferLength ? stackalloc char[StackBufferLength] : new char[length];
-        int written = reader.TokenType == JsonTokenType.String
-            ? reader.CopyString(buffer)
-            : Encoding.UTF8.GetChars(reader.ValueSequence, buffer);
-
-        return T.TryParse(buffer[..written], style, CultureInfo.InvariantCulture, out value);
     }
 
     /// <summary>
@@ -126,12 +130,8 @@ internal static class JsonTokenReader
     /// <param name="value">When this method returns <see langword="true" />, the parsed value.</param>
     /// <returns><see langword="true" /> when the text parses; otherwise <see langword="false" />.</returns>
     internal static bool TryParseString<T>(ref Utf8JsonReader reader, [MaybeNullWhen(false)] out T value)
-        where T : ISpanParsable<T>
-    {
-        int length = GetValueLength(ref reader);
-        Span<char> buffer = length <= StackBufferLength ? stackalloc char[StackBufferLength] : new char[length];
-        return T.TryParse(buffer[..reader.CopyString(buffer)], CultureInfo.InvariantCulture, out value);
-    }
+        where T : ISpanParsable<T> =>
+        T.TryParse(CopyString(in reader, stackalloc char[StackBufferLength]), CultureInfo.InvariantCulture, out value);
 
     /// <summary>
     /// Reads the current token as a boolean property value.
@@ -196,9 +196,7 @@ internal static class JsonTokenReader
                 return i;
         }
 
-        int length = GetValueLength(ref reader);
-        Span<char> buffer = length <= StackBufferLength ? stackalloc char[StackBufferLength] : new char[length];
-        ReadOnlySpan<char> name = buffer[..reader.CopyString(buffer)];
+        ReadOnlySpan<char> name = CopyString(in reader, stackalloc char[StackBufferLength]);
         for (int i = 0; i < names.Length; i++)
         {
             if (name.Equals(names[i].Value, StringComparison.OrdinalIgnoreCase))
@@ -209,11 +207,25 @@ internal static class JsonTokenReader
     }
 
     /// <summary>
-    /// Returns the length of the current token's raw UTF-8 value, which bounds the length of its text: transcoding and
-    /// unescaping never lengthen it.
+    /// Copies the unescaped text of the current string or property-name token into <paramref name="buffer" /> when it
+    /// fits, and into a new array otherwise.
     /// </summary>
     /// <param name="reader">The reader positioned at the token.</param>
-    /// <returns>The number of bytes in the token's value.</returns>
-    internal static int GetValueLength(ref Utf8JsonReader reader) =>
-        reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
+    /// <param name="buffer">The buffer that receives the text when it fits.</param>
+    /// <returns>The token's unescaped text.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The text is not valid UTF-8, or an escape in it leaves a surrogate unpaired.
+    /// </exception>
+    /// <remarks>
+    /// The reader is passed by read-only reference, so the caller can pass a buffer it allocated on its own stack.
+    /// </remarks>
+    internal static Span<char> CopyString(ref readonly Utf8JsonReader reader, Span<char> buffer)
+    {
+        // The token's UTF-8 length bounds the length of its text: transcoding and unescaping never lengthen it.
+        int length = reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
+        if (length > buffer.Length)
+            buffer = new char[length];
+
+        return buffer[..reader.CopyString(buffer)];
+    }
 }

@@ -102,11 +102,7 @@ public sealed class CalculatedMoneyJsonConverter
         if (reader.TokenType != JsonTokenType.String)
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedCompactString_CalculatedMoney);
 
-        int length = JsonTokenReader.GetValueLength(ref reader);
-        Span<char> buffer = length <= JsonTokenReader.StackBufferLength
-            ? stackalloc char[JsonTokenReader.StackBufferLength]
-            : new char[length];
-        ReadOnlySpan<char> text = buffer[..reader.CopyString(buffer)];
+        ReadOnlySpan<char> text = JsonTokenReader.CopyString(in reader, stackalloc char[JsonTokenReader.StackBufferLength]);
 
         int split = text.LastIndexOf(' ');
         if (split > 0
