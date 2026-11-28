@@ -118,7 +118,7 @@ internal sealed class TypeMetadata
     /// Gets the serializable members, in write order.
     /// </summary>
     /// <value>The ordered members.</value>
-    internal IReadOnlyList<PropertyMetadata> Properties => _properties;
+    internal ReadOnlySpan<PropertyMetadata> Properties => _properties;
 
     /// <summary>
     /// Gets the number of serializable members, which is also the length a slot-indexed read buffer requires.

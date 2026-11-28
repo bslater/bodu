@@ -39,9 +39,6 @@ internal sealed class PropertyMetadata
     /// <summary>The reflected field used to read and write the member value, or <see langword="null" /> when the member is a property.</summary>
     private readonly FieldInfo? _field;
 
-    /// <summary>Whether the member is opted into binding through non-public accessors by <see cref="IncludeAttribute" />.</summary>
-    private readonly bool _included;
-
     /// <summary>The compiled member reader, replacing per-call reflection invoke on the deserialization and serialization hot paths.</summary>
     private readonly Func<object, object?> _getter;
 
@@ -81,12 +78,15 @@ internal sealed class PropertyMetadata
     {
         _property = member as PropertyInfo;
         _field = member as FieldInfo;
-        _included = included;
         WireName = wireName;
 #if BENCODE
         byte[] utf8WireName = Encoding.UTF8.GetBytes(wireName);
         Utf8WireName = Encoding.UTF8.GetString(utf8WireName) == wireName ? utf8WireName : null;
 #endif
+        PropertyType = _property?.PropertyType ?? _field!.FieldType;
+        CanSet = _property is not null
+            ? _property.SetMethod is not null && (_property.SetMethod.IsPublic || included)
+            : !_field!.IsInitOnly;
         Converter = converter;
         ConditionalIgnore = conditionalIgnore;
         Order = order;
@@ -108,7 +108,7 @@ internal sealed class PropertyMetadata
     /// Gets the declared type of the member.
     /// </summary>
     /// <value>The member type.</value>
-    internal Type PropertyType => _property?.PropertyType ?? _field!.FieldType;
+    internal Type PropertyType { get; }
 
     /// <summary>
     /// Gets the name used for the member in serialized output.
@@ -202,10 +202,7 @@ internal sealed class PropertyMetadata
     /// setter is therefore not assigned on read unless it carries that attribute. For a field, <see langword="true" />
     /// unless the field is <see langword="readonly" />.
     /// </value>
-    internal bool CanSet =>
-        _property is not null
-            ? _property.SetMethod is not null && (_property.SetMethod.IsPublic || _included)
-            : !_field!.IsInitOnly;
+    internal bool CanSet { get; }
 
     /// <summary>
     /// Reads the member value from the specified target.

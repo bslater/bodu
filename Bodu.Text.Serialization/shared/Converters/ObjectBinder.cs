@@ -142,28 +142,32 @@ internal static class ObjectBinder
             if (skipConstructorBound && property.ConstructorParameterIndex >= 0)
                 continue;
 
+            // A member is read into an ObjectPopulation only when its effective handling is Populate, by the rule
+            // ObjectBinder.PopulatesObject applies, so every other member skips both population paths.
             object? value = values[property.SlotIndex];
-            if (value is ObjectPopulation population)
+            ObjectCreationHandling handling = property.CreationHandling ?? metadata.CreationHandling ?? preferredHandling;
+            if (handling == ObjectCreationHandling.Populate)
             {
-                object? existing = property.GetValue(instance);
-                if (existing is not null)
+                if (value is ObjectPopulation population)
                 {
-                    population.Populate(existing);
+                    object? existing = property.GetValue(instance);
+                    if (existing is not null)
+                    {
+                        population.Populate(existing);
 
-                    // A value-type member returned a boxed copy, which now holds the read members and must be stored.
-                    if (property.PropertyType.IsValueType)
-                        property.SetValue(instance, existing);
+                        // A value-type member returned a boxed copy, which now holds the read members and must be stored.
+                        if (property.PropertyType.IsValueType)
+                            property.SetValue(instance, existing);
 
+                        continue;
+                    }
+
+                    value = population.Create();
+                }
+                else if (TryPopulate(property, instance, value))
+                {
                     continue;
                 }
-
-                value = population.Create();
-            }
-            else
-            {
-                ObjectCreationHandling handling = property.CreationHandling ?? metadata.CreationHandling ?? preferredHandling;
-                if (handling == ObjectCreationHandling.Populate && TryPopulate(property, instance, value))
-                    continue;
             }
 
             if (property.CanSet)
