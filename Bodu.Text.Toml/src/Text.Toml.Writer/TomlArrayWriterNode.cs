@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------------------------------------------
 // <copyright file="TomlArrayWriterNode.cs" company="Bodu Pty. Ltd.">
 // Copyright (c) Bodu Pty. Ltd. All rights reserved.
 // </copyright>
@@ -24,8 +24,11 @@ internal sealed class TomlArrayWriterNode
     /// <summary>
     /// Gets the elements of the array, in insertion order.
     /// </summary>
-    /// <value>The ordered elements.</value>
-    internal IReadOnlyList<TomlWriterNode> Items => _items;
+    /// <value>
+    /// The ordered elements, as the list itself, so that the canonical writer's enumeration of them uses the list's
+    /// struct enumerator rather than boxing one per array.
+    /// </value>
+    internal List<TomlWriterNode> Items => _items;
 
     /// <summary>
     /// Adds an element to the array.

@@ -29,8 +29,11 @@ internal sealed class TomlTableWriterNode
     /// <summary>
     /// Gets the key/value pairs of the table, in insertion order.
     /// </summary>
-    /// <value>The ordered key/value pairs.</value>
-    internal IReadOnlyList<KeyValuePair<string, TomlWriterNode>> Items => _items;
+    /// <value>
+    /// The ordered key/value pairs, as the list itself, so that the canonical writer's enumeration of them uses the
+    /// list's struct enumerator rather than boxing one per table.
+    /// </value>
+    internal List<KeyValuePair<string, TomlWriterNode>> Items => _items;
 
     /// <summary>
     /// Indicates whether the table already contains <paramref name="key" />.
