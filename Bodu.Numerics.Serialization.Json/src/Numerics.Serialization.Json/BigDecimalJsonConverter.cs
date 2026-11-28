@@ -100,7 +100,7 @@ public sealed class BigDecimalJsonConverter
 
         writer.WriteStartObject();
         writer.WritePropertyName("unscaledValue");
-        writer.WriteRawValue(value.UnscaledValue.ToString(CultureInfo.InvariantCulture));
+        JsonNumberWriter.WriteNumberValue(writer, value.UnscaledValue);
         writer.WriteNumber("scale", value.Scale);
         writer.WriteEndObject();
     }

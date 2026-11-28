@@ -104,9 +104,9 @@ public sealed class FractionJsonConverter<T>
 
         writer.WriteStartObject();
         writer.WritePropertyName("numerator");
-        WriteIntegerValue(writer, value.Numerator);
+        JsonNumberWriter.WriteNumberValue(writer, value.Numerator);
         writer.WritePropertyName("denominator");
-        WriteIntegerValue(writer, value.Denominator);
+        JsonNumberWriter.WriteNumberValue(writer, value.Denominator);
         writer.WriteEndObject();
     }
 
@@ -216,16 +216,4 @@ public sealed class FractionJsonConverter<T>
         JsonTokenReader.TryParseNumber<T>(ref reader, NumberStyles.Integer, out T? parsed)
             ? parsed
             : throw new JsonException(typeMismatchMessage);
-
-    /// <summary>
-    /// Writes a <typeparamref name="T" />-typed integer value as a raw JSON number using the invariant culture, so
-    /// <see cref="BigInteger" />-magnitude values are not truncated by the writer's primitive overloads.
-    /// </summary>
-    /// <param name="writer">The writer that receives the value.</param>
-    /// <param name="value">The integer value to write.</param>
-    private static void WriteIntegerValue(Utf8JsonWriter writer, T value)
-    {
-        string text = ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture);
-        writer.WriteRawValue(text);
-    }
 }

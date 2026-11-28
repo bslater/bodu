@@ -161,7 +161,7 @@ public sealed class IntervalJsonConverter<T>
         else
         {
             writer.WritePropertyName("lower");
-            WriteEndpointValue(writer, value.Lower);
+            JsonNumberWriter.WriteNumberValue(writer, value.Lower);
         }
 
         if (value.UpperUnbounded)
@@ -171,7 +171,7 @@ public sealed class IntervalJsonConverter<T>
         else
         {
             writer.WritePropertyName("upper");
-            WriteEndpointValue(writer, value.Upper);
+            JsonNumberWriter.WriteNumberValue(writer, value.Upper);
         }
 
         if (!value.LowerUnbounded)
@@ -398,22 +398,4 @@ public sealed class IntervalJsonConverter<T>
         JsonTokenReader.TryParseNumber<T>(ref reader, NumberStyles.Any, out T? parsed)
             ? parsed
             : throw new JsonException(typeMismatchMessage);
-
-    /// <summary>
-    /// Writes a <typeparamref name="T" />-typed endpoint value as a raw JSON number using the invariant culture, so
-    /// wide-magnitude or high-precision values are not truncated by the writer's primitive overloads. An infinite
-    /// value, which JSON has no number for, is written as a string (<c>"Infinity"</c> or <c>"-Infinity"</c>), as
-    /// <c>System.Text.Json</c> writes its named floating-point literals; the readers accept it back.
-    /// </summary>
-    /// <param name="writer">The writer that receives the value.</param>
-    /// <param name="value">The endpoint value to write.</param>
-    private static void WriteEndpointValue(Utf8JsonWriter writer, T value)
-    {
-        string text = ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture);
-
-        if (T.IsFinite(value))
-            writer.WriteRawValue(text);
-        else
-            writer.WriteStringValue(text);
-    }
 }

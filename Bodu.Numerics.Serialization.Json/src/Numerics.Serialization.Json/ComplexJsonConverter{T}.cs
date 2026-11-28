@@ -105,9 +105,9 @@ public sealed class ComplexJsonConverter<T>
 
         writer.WriteStartObject();
         writer.WritePropertyName("real");
-        WriteComponent(writer, value.Real);
+        JsonNumberWriter.WriteNumberValue(writer, value.Real);
         writer.WritePropertyName("imaginary");
-        WriteComponent(writer, value.Imaginary);
+        JsonNumberWriter.WriteNumberValue(writer, value.Imaginary);
         writer.WriteEndObject();
     }
 
@@ -195,20 +195,4 @@ public sealed class ComplexJsonConverter<T>
         JsonTokenReader.TryParseNumber<T>(ref reader, NumberStyles.Float, out T? parsed)
             ? parsed
             : throw JsonTokenReader.PropertyMustBeNumber(propertyName);
-
-    /// <summary>
-    /// Writes a <typeparamref name="T" />-typed component, as a raw JSON number when finite and as a named string
-    /// literal (<c>"NaN"</c>, <c>"Infinity"</c>, or <c>"-Infinity"</c>) when non-finite, using the invariant culture.
-    /// </summary>
-    /// <param name="writer">The writer that receives the value.</param>
-    /// <param name="value">The component to write.</param>
-    private static void WriteComponent(Utf8JsonWriter writer, T value)
-    {
-        string text = ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture);
-
-        if (T.IsFinite(value))
-            writer.WriteRawValue(text);
-        else
-            writer.WriteStringValue(text);
-    }
 }
