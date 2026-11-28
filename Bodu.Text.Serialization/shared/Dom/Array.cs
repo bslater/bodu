@@ -1,13 +1,79 @@
 ﻿// ---------------------------------------------------------------------------------------------------------------
-// <copyright file="TomlArray.cs" company="Bodu Pty. Ltd.">
+// <copyright file="Array.cs" company="Bodu Pty. Ltd.">
 // Copyright (c) Bodu Pty. Ltd. All rights reserved.
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+// The mutable node tree's array, shared by Bencode and TOML, whose arrays differ only in the writer calls that open and
+// close them and in how ToString renders the encoded bytes. FormatArray, FormatNode, FormatValueKind, and FormatWriter
+// are each package's array node, node base, value kind, and writer.
+#if BENCODE || TOML
 using System.Collections;
 using System.Text;
-using Bodu.Text.Toml.Writer;
 
+#if BENCODE
+namespace Bodu.Text.Bencode.Nodes;
+
+/// <summary>
+/// Represents a mutable Bencode (BEP 3) list as an ordered, index-addressable collection of child nodes.
+/// </summary>
+/// <remarks>
+/// Elements are kept in insertion order, which is also the order in which they are serialized. An element may be
+/// <see langword="null" /> in memory, but a list containing a <see langword="null" /> element cannot be written because
+/// Bencode has no null token. Adding a node that already belongs to a container, this one included, or adding the list
+/// to itself or to one of its own descendants, throws an <see cref="InvalidOperationException" />; removing or
+/// replacing an element detaches it, clearing its <see cref="BencodeNode.Parent" /> so it can be added to another
+/// container.
+/// <example>
+/// <code language="csharp">
+///<![CDATA[
+/// var files = new BencodeArray(
+///     BencodeValue.Create("a.txt"),
+///     BencodeValue.Create("b.txt"));
+/// files.Add(BencodeValue.Create("c.txt"));
+///
+/// var root = new BencodeObject { ["files"] = files };
+/// byte[] encoded = root.ToUtf8Bytes();   // d5:filesl5:a.txt5:b.txt5:c.txtee
+///]]>
+/// </code>
+/// </example>
+/// </remarks>
+public sealed class BencodeArray
+    : BencodeNode, IList<BencodeNode?>
+{
+    /// <summary>The backing list of child nodes, in order.</summary>
+    private readonly List<BencodeNode?> _items;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="BencodeArray" /> class that is empty.
+    /// </summary>
+    public BencodeArray()
+    {
+        _items = [];
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="BencodeArray" /> class containing the supplied items in order.
+    /// </summary>
+    /// <param name="items">The initial elements.</param>
+    /// <exception cref="ArgumentNullException">
+    /// Thrown when <paramref name="items" /> is <see langword="null" />.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when an element already belongs to a container, or appears in <paramref name="items" /> more than once.
+    /// </exception>
+    /// <remarks>
+    /// When an item is rejected, construction fails and every item is left with the parent it had before, so the items
+    /// can be added elsewhere.
+    /// </remarks>
+    public BencodeArray(params BencodeNode?[] items)
+    {
+        ThrowHelper.ThrowIfNull(items);
+
+        _items = new List<BencodeNode?>(items.Length);
+        AddInitialItems(items);
+    }
+#else
 namespace Bodu.Text.Toml.Nodes;
 
 /// <summary>
@@ -65,19 +131,9 @@ public sealed class TomlArray
         ThrowHelper.ThrowIfNull(items);
 
         _items = new List<TomlNode?>(items.Length);
-        try
-        {
-            foreach (TomlNode? item in items)
-                Add(item);
-        }
-        catch
-        {
-            // The array is abandoned, so the items it already holds are released; the item that failed was never
-            // attached.
-            Clear();
-            throw;
-        }
+        AddInitialItems(items);
     }
+#endif
 
     /// <inheritdoc />
     public int Count =>
@@ -93,22 +149,22 @@ public sealed class TomlArray
     /// <param name="index">The zero-based index of the element.</param>
     /// <value>The element at <paramref name="index" />, which may be <see langword="null" />.</value>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// Thrown when <paramref name="index" /> is outside the bounds of the list.
+    /// Thrown when <paramref name="index" /> is outside the bounds of the array.
     /// </exception>
     /// <exception cref="InvalidOperationException">
     /// Thrown when the assigned node already belongs to a container, this array included, and is not the element at
     /// <paramref name="index" />; or when the assigned node is this array or one of its ancestors.
     /// </exception>
     /// <remarks>
-    /// Assigning over an existing element detaches the replaced node, clearing its <see cref="TomlNode.Parent" />.
+    /// Assigning over an existing element detaches the replaced node, clearing its <see cref="FormatNode.Parent" />.
     /// Assigning an element over itself leaves the array unchanged.
     /// </remarks>
-    public new TomlNode? this[int index]
+    public new FormatNode? this[int index]
     {
         get => _items[index];
         set
         {
-            TomlNode? existing = _items[index];
+            FormatNode? existing = _items[index];
             if (ReferenceEquals(existing, value))
                 return;
 
@@ -120,11 +176,11 @@ public sealed class TomlArray
     }
 
     /// <inheritdoc />
-    public override TomlValueKind GetValueKind() =>
-        TomlValueKind.Array;
+    public override FormatValueKind GetValueKind() =>
+        FormatValueKind.Array;
 
     /// <inheritdoc />
-    public void Add(TomlNode? item)
+    public void Add(FormatNode? item)
     {
         item?.AssignParent(this);
         _items.Add(item);
@@ -133,7 +189,7 @@ public sealed class TomlArray
     /// <inheritdoc />
     public void Clear()
     {
-        foreach (TomlNode? item in _items)
+        foreach (FormatNode? item in _items)
         {
             item?.Parent = null;
         }
@@ -142,19 +198,19 @@ public sealed class TomlArray
     }
 
     /// <inheritdoc />
-    public bool Contains(TomlNode? item) =>
+    public bool Contains(FormatNode? item) =>
         _items.Contains(item);
 
     /// <inheritdoc />
-    public void CopyTo(TomlNode?[] array, int arrayIndex) =>
+    public void CopyTo(FormatNode?[] array, int arrayIndex) =>
         _items.CopyTo(array, arrayIndex);
 
     /// <inheritdoc />
-    public IEnumerator<TomlNode?> GetEnumerator() =>
+    public IEnumerator<FormatNode?> GetEnumerator() =>
         _items.GetEnumerator();
 
     /// <inheritdoc />
-    public int IndexOf(TomlNode? item) =>
+    public int IndexOf(FormatNode? item) =>
         _items.IndexOf(item);
 
     /// <inheritdoc />
@@ -162,7 +218,7 @@ public sealed class TomlArray
     /// The item is attached only once it has been inserted, so an insert rejected because the index is outside the
     /// array leaves the item with the parent it had.
     /// </remarks>
-    public void Insert(int index, TomlNode? item)
+    public void Insert(int index, FormatNode? item)
     {
         item?.ThrowIfCannotJoin(this);
 
@@ -171,7 +227,7 @@ public sealed class TomlArray
     }
 
     /// <inheritdoc />
-    public bool Remove(TomlNode? item)
+    public bool Remove(FormatNode? item)
     {
         if (!_items.Remove(item))
             return false;
@@ -184,32 +240,40 @@ public sealed class TomlArray
     /// <inheritdoc />
     public void RemoveAt(int index)
     {
-        TomlNode? removed = _items[index];
+        FormatNode? removed = _items[index];
         _items.RemoveAt(index);
 
         removed?.Parent = null;
     }
 
     /// <inheritdoc />
-    public override void WriteTo(Utf8TomlWriter writer)
+    public override void WriteTo(FormatWriter writer)
     {
+#if BENCODE
+        writer.WriteStartList();
+#else
         writer.WriteStartArray();
-        foreach (TomlNode? item in _items)
+#endif
+        foreach (FormatNode? item in _items)
         {
             if (item is null)
-                throw new TomlSerializationException(TomlResourceStrings.Op_NotSupported_NullNode);
+                throw new FormatSerializationException(FormatResourceStrings.Op_NotSupported_NullNode);
 
             item.WriteTo(writer);
         }
 
+#if BENCODE
+        writer.WriteEndList();
+#else
         writer.WriteEndArray();
+#endif
     }
 
     /// <inheritdoc />
-    public override TomlNode DeepClone()
+    public override FormatNode DeepClone()
     {
-        var clone = new TomlArray();
-        foreach (TomlNode? item in _items)
+        var clone = new FormatArray();
+        foreach (FormatNode? item in _items)
             clone.Add(item?.DeepClone());
 
         return clone;
@@ -217,9 +281,37 @@ public sealed class TomlArray
 
     /// <inheritdoc />
     public override string ToString() =>
+#if BENCODE
+        Encoding.Latin1.GetString(ToByteArray());
+#else
         Encoding.UTF8.GetString(ToUtf8Bytes());
+#endif
 
     /// <inheritdoc />
     IEnumerator IEnumerable.GetEnumerator() =>
         GetEnumerator();
+
+    /// <summary>
+    /// Adds the constructor's initial items in order, releasing every item already added when one is rejected.
+    /// </summary>
+    /// <param name="items">The initial elements.</param>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when an element already belongs to a container, or appears in <paramref name="items" /> more than once.
+    /// </exception>
+    private void AddInitialItems(FormatNode?[] items)
+    {
+        try
+        {
+            foreach (FormatNode? item in items)
+                Add(item);
+        }
+        catch
+        {
+            // The array is abandoned, so the items it already holds are released; the item that failed was never
+            // attached.
+            Clear();
+            throw;
+        }
+    }
 }
+#endif
