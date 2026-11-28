@@ -16,6 +16,9 @@ namespace Bodu.Text.Yaml.Reader;
 /// </summary>
 internal sealed partial class YamlParser
 {
+    /// <summary>The bytes that are a whole YAML-printable character by themselves: tab, line feed, carriage return, and the printable ASCII range.</summary>
+    private static readonly SearchValues<byte> s_plainSourceBytes = SearchValues.Create(CreatePlainSourceBytes());
+
     /// <summary>The decoded-string side table referenced by string scalar rows.</summary>
     private List<string> _strings = [];
 
@@ -203,21 +206,52 @@ internal sealed partial class YamlParser
     /// <exception cref="YamlFormatException">
     /// The source contains invalid UTF-8 or a non-printable control character.
     /// </exception>
+    /// <remarks>
+    /// Printable ASCII, tab, line feed, and carriage return are each a whole character that needs no decoding, so the
+    /// scan passes over every run of them in one vectorized search and decodes only the characters between the runs.
+    /// The first character that is not valid UTF-8 or not printable is reported at its offset, as a
+    /// character-by-character decode would report it.
+    /// </remarks>
     private void ValidateSource()
     {
-        Span<byte> span = _source.AsSpan(0, _length);
+        ReadOnlySpan<byte> span = _source.AsSpan(0, _length);
         int offset = 0;
-        while (offset < span.Length)
+        while (true)
         {
-            OperationStatus status = Rune.DecodeFromUtf8(span[offset..], out Rune rune, out int consumed);
-            if (status != OperationStatus.Done)
-                throw ErrorAt(offset, YamlResourceStrings.Format_Invalid_YamlInvalidUtf8);
+            int run = span[offset..].IndexOfAnyExcept(s_plainSourceBytes);
+            if (run < 0)
+                return;
 
-            if (!IsYamlPrintable(rune))
-                throw ErrorAt(offset, YamlResourceStrings.Format_Invalid_YamlControlCharacter);
+            offset += run;
+            do
+            {
+                OperationStatus status = Rune.DecodeFromUtf8(span[offset..], out Rune rune, out int consumed);
+                if (status != OperationStatus.Done)
+                    throw ErrorAt(offset, YamlResourceStrings.Format_Invalid_YamlInvalidUtf8);
 
-            offset += consumed;
+                if (!IsYamlPrintable(rune))
+                    throw ErrorAt(offset, YamlResourceStrings.Format_Invalid_YamlControlCharacter);
+
+                offset += consumed;
+            }
+            while (offset < span.Length && span[offset] >= 0x80);
         }
+    }
+
+    /// <summary>
+    /// Lists the bytes that are a whole YAML-printable character by themselves.
+    /// </summary>
+    /// <returns>Tab, line feed, carriage return, and the bytes from space to tilde.</returns>
+    private static byte[] CreatePlainSourceBytes()
+    {
+        var bytes = new byte[3 + (0x7E - 0x20 + 1)];
+        bytes[0] = 0x09;
+        bytes[1] = 0x0A;
+        bytes[2] = 0x0D;
+        for (int b = 0x20; b <= 0x7E; b++)
+            bytes[3 + b - 0x20] = (byte)b;
+
+        return bytes;
     }
 
     /// <summary>
