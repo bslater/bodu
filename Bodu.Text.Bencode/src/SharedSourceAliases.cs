@@ -16,6 +16,7 @@ global using FormatExtensionValue = Bodu.Text.Bencode.Nodes.BencodeNode;
 global using FormatNode = Bodu.Text.Bencode.Nodes.BencodeNode;
 global using FormatObject = Bodu.Text.Bencode.Nodes.BencodeObject;
 global using FormatOptions = Bodu.Text.Bencode.BencodeSerializerOptions;
+global using FormatProperty = Bodu.Text.Bencode.Document.BencodeProperty;
 global using FormatReader = Bodu.Text.Bencode.Reader.Utf8BencodeReader;
 global using FormatResourceStrings = Bodu.BencodeResourceStrings;
 global using FormatSerializationException = Bodu.Text.Bencode.BencodeSerializationException;

@@ -16,6 +16,7 @@ global using FormatExtensionValue = Bodu.Text.Toml.Nodes.TomlNode;
 global using FormatNode = Bodu.Text.Toml.Nodes.TomlNode;
 global using FormatObject = Bodu.Text.Toml.Nodes.TomlObject;
 global using FormatOptions = Bodu.Text.Toml.TomlSerializerOptions;
+global using FormatProperty = Bodu.Text.Toml.Document.TomlProperty;
 global using FormatReader = Bodu.Text.Toml.Reader.TomlDocumentReader;
 global using FormatResourceStrings = Bodu.TomlResourceStrings;
 global using FormatSerializationException = Bodu.Text.Toml.TomlSerializationException;

@@ -442,18 +442,22 @@ public sealed partial class TomlDocument
         RowAt(index).NextSibling;
 
     /// <summary>
-    /// Reads a table pair given the row of its value, returning the key, the value's row, and the row of the next pair.
+    /// Creates the property for the table pair at the supplied row, whose value row also carries the key.
     /// </summary>
     /// <param name="pairRow">The row index of the pair's value, which also carries the key.</param>
-    /// <returns>
-    /// A tuple of the key name, the row index of the pair's value, and the row index where the next pair begins.
-    /// </returns>
+    /// <returns>The property pairing the key with a view of the value on the same row.</returns>
     /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
-    internal (string Name, int ValueRow, int NextPairRow) GetPair(int pairRow)
-    {
-        ref readonly TomlReaderRow row = ref RowAt(pairRow);
-        return ((string)row.Key!, pairRow, row.NextSibling);
-    }
+    internal TomlProperty CreateProperty(int pairRow) =>
+        new((string)RowAt(pairRow).Key!, new TomlElement(this, pairRow));
+
+    /// <summary>
+    /// Gets the row index of the table pair that follows the pair at the supplied row.
+    /// </summary>
+    /// <param name="pairRow">The row index of the current pair's value, which also carries the key.</param>
+    /// <returns>The row index of the next pair, or <c>-1</c> when the current pair is the last.</returns>
+    /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
+    internal int NextPairRow(int pairRow) =>
+        RowAt(pairRow).NextSibling;
 
     /// <summary>
     /// Attempts to locate the value of the property with the supplied name within the table at the supplied row index.
