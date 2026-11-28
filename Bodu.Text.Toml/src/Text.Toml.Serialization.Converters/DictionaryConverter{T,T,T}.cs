@@ -104,7 +104,7 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
             }
 
             writer.WriteStartTable();
-            foreach (KeyValuePair<TKey, TValue> entry in (IEnumerable<KeyValuePair<TKey, TValue>>)value)
+            foreach (KeyValuePair<TKey, TValue> entry in new EntryEnumerator<TKey, TValue>((IEnumerable<KeyValuePair<TKey, TValue>>)value))
             {
                 if (entry.Value is null)
                     continue;

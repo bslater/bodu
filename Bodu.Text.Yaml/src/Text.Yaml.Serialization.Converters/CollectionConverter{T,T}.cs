@@ -72,7 +72,7 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
         {
             writer.WriteStartSequence();
             int index = 0;
-            foreach (TElement element in (IEnumerable<TElement>)value)
+            foreach (TElement element in new ElementEnumerator<TElement>((IEnumerable<TElement>)value))
             {
                 if (state is { HasFailure: true })
                     break;

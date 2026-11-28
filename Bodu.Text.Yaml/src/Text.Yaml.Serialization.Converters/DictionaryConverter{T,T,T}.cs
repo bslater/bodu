@@ -83,7 +83,7 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
         try
         {
             writer.WriteStartMapping();
-            foreach (KeyValuePair<TKey, TValue> entry in (IEnumerable<KeyValuePair<TKey, TValue>>)value)
+            foreach (KeyValuePair<TKey, TValue> entry in new EntryEnumerator<TKey, TValue>((IEnumerable<KeyValuePair<TKey, TValue>>)value))
             {
                 if (state is { HasFailure: true })
                     break;
