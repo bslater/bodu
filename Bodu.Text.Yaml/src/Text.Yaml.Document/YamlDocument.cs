@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using Bodu.Text.Yaml.Reader;
 
@@ -131,8 +133,7 @@ public sealed partial class YamlDocument
     /// <returns>The resolved row index.</returns>
     internal int Resolve(int index)
     {
-        List<YamlReaderRow> rows = Rows;
-        YamlReaderRow r = rows[index];
+        ref readonly YamlReaderRow r = ref RowAt(index);
         return r.Kind == YamlReaderNodeKind.Alias && r.AliasTarget >= 0 ? r.AliasTarget : index;
     }
 
@@ -143,8 +144,7 @@ public sealed partial class YamlDocument
     /// <returns>The value kind.</returns>
     internal YamlValueKind GetKind(int index)
     {
-        List<YamlReaderRow> rows = Rows;
-        YamlReaderRow r = rows[Resolve(index)];
+        ref readonly YamlReaderRow r = ref ResolvedRowAt(index);
         return r.Kind switch
         {
             YamlReaderNodeKind.Sequence => YamlValueKind.Sequence,
@@ -159,7 +159,7 @@ public sealed partial class YamlDocument
     /// </summary>
     /// <param name="index">The row index.</param>
     /// <returns>The scalar style.</returns>
-    internal YamlScalarStyle GetStyle(int index) => Rows[Resolve(index)].ScalarStyle;
+    internal YamlScalarStyle GetStyle(int index) => ResolvedRowAt(index).ScalarStyle;
 
     /// <summary>
     /// Gets the string value of a string scalar node.
@@ -169,7 +169,7 @@ public sealed partial class YamlDocument
     /// <exception cref="InvalidOperationException">The node is not a string scalar.</exception>
     internal string GetString(int index)
     {
-        YamlReaderRow r = Rows[Resolve(index)];
+        ref readonly YamlReaderRow r = ref ResolvedRowAt(index);
         if (r.Kind != YamlReaderNodeKind.Scalar || r.ValueKind != YamlValueKind.String)
             throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_YamlValueKind);
 
@@ -184,7 +184,7 @@ public sealed partial class YamlDocument
     /// <exception cref="InvalidOperationException">The node is not an integer scalar.</exception>
     internal long GetInt64(int index)
     {
-        YamlReaderRow r = Rows[Resolve(index)];
+        ref readonly YamlReaderRow r = ref ResolvedRowAt(index);
         if (r.ValueKind != YamlValueKind.Integer)
             throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_YamlValueKind);
 
@@ -199,7 +199,7 @@ public sealed partial class YamlDocument
     /// <exception cref="InvalidOperationException">The node is not a numeric scalar.</exception>
     internal double GetDouble(int index)
     {
-        YamlReaderRow r = Rows[Resolve(index)];
+        ref readonly YamlReaderRow r = ref ResolvedRowAt(index);
         return r.ValueKind switch
         {
             YamlValueKind.Float => r.AsDouble(),
@@ -216,7 +216,7 @@ public sealed partial class YamlDocument
     /// <exception cref="InvalidOperationException">The node is not a boolean scalar.</exception>
     internal bool GetBoolean(int index)
     {
-        YamlReaderRow r = Rows[Resolve(index)];
+        ref readonly YamlReaderRow r = ref ResolvedRowAt(index);
         if (r.ValueKind != YamlValueKind.Boolean)
             throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_YamlValueKind);
 
@@ -231,7 +231,7 @@ public sealed partial class YamlDocument
     /// <exception cref="InvalidOperationException">The node is not a sequence.</exception>
     internal int GetSequenceLength(int index)
     {
-        YamlReaderRow r = Rows[Resolve(index)];
+        ref readonly YamlReaderRow r = ref ResolvedRowAt(index);
         if (r.Kind != YamlReaderNodeKind.Sequence)
             throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_YamlValueKind);
 
@@ -243,14 +243,14 @@ public sealed partial class YamlDocument
     /// </summary>
     /// <param name="index">The row index.</param>
     /// <returns>The first child row index, or <c>-1</c> when empty.</returns>
-    internal int FirstChild(int index) => Rows[Resolve(index)].FirstChild;
+    internal int FirstChild(int index) => ResolvedRowAt(index).FirstChild;
 
     /// <summary>
     /// Gets the row index of the next sibling of a node.
     /// </summary>
     /// <param name="index">The row index.</param>
     /// <returns>The next sibling row index, or <c>-1</c> when last.</returns>
-    internal int NextSibling(int index) => Rows[index].NextSibling;
+    internal int NextSibling(int index) => RowAt(index).NextSibling;
 
     /// <summary>
     /// Gets the number of key/value pairs in a mapping node.
@@ -260,7 +260,7 @@ public sealed partial class YamlDocument
     /// <exception cref="InvalidOperationException">The node is not a mapping.</exception>
     internal int GetMappingCount(int index)
     {
-        YamlReaderRow r = Rows[Resolve(index)];
+        ref readonly YamlReaderRow r = ref ResolvedRowAt(index);
         if (r.Kind != YamlReaderNodeKind.Mapping)
             throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_YamlValueKind);
 
@@ -272,7 +272,7 @@ public sealed partial class YamlDocument
     /// </summary>
     /// <param name="index">The row index of a mapping value.</param>
     /// <returns>The key text, or the empty string when none.</returns>
-    internal string GetKey(int index) => Rows[index].Key ?? string.Empty;
+    internal string GetKey(int index) => RowAt(index).Key ?? string.Empty;
 
     /// <summary>
     /// Gets the row index of a sequence element by position.
@@ -312,7 +312,7 @@ public sealed partial class YamlDocument
         int child = FirstChild(index);
         while (child >= 0)
         {
-            if (string.Equals(Rows[child].Key, name, StringComparison.Ordinal))
+            if (string.Equals(RowAt(child).Key, name, StringComparison.Ordinal))
             {
                 valueRow = child;
                 return true;
@@ -332,4 +332,55 @@ public sealed partial class YamlDocument
     /// <exception cref="ObjectDisposedException">The document has been disposed.</exception>
     internal List<YamlReaderRow> Rows =>
         _rows ?? throw new ObjectDisposedException(nameof(YamlDocument));
+
+    /// <summary>
+    /// Gets a read-only reference to the row at the specified index, so that reading one field does not copy the whole
+    /// row out of the store.
+    /// </summary>
+    /// <param name="index">The row index.</param>
+    /// <returns>A reference to the row in the store.</returns>
+    /// <exception cref="ObjectDisposedException">The document has been disposed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="index" /> is outside the store, reported by the store's own indexer as before.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ref readonly YamlReaderRow RowAt(int index)
+    {
+        List<YamlReaderRow> rows = Rows;
+        Span<YamlReaderRow> span = CollectionsMarshal.AsSpan(rows);
+        if ((uint)index >= (uint)span.Length)
+            ThrowIndexOutOfRange(rows, index);
+
+        return ref span[index];
+    }
+
+    /// <summary>
+    /// Gets a read-only reference to the row at the specified index, or, when that row is an alias, to the row it
+    /// resolves to, as <see cref="Resolve" /> resolves it.
+    /// </summary>
+    /// <param name="index">The row index.</param>
+    /// <returns>A reference to the resolved row in the store.</returns>
+    /// <exception cref="ObjectDisposedException">The document has been disposed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="index" /> is outside the store, reported by the store's own indexer as before.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ref readonly YamlReaderRow ResolvedRowAt(int index)
+    {
+        ref readonly YamlReaderRow row = ref RowAt(index);
+        if (row.Kind == YamlReaderNodeKind.Alias && row.AliasTarget >= 0)
+            return ref RowAt(row.AliasTarget);
+
+        return ref row;
+    }
+
+    /// <summary>
+    /// Throws the exception the row store's indexer throws for an index outside the store.
+    /// </summary>
+    /// <param name="rows">The row store.</param>
+    /// <param name="index">The index outside the store.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Always.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowIndexOutOfRange(List<YamlReaderRow> rows, int index) =>
+        _ = rows[index];
 }
