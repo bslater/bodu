@@ -1,28 +1,37 @@
 ﻿// ---------------------------------------------------------------------------------------------------------------
-// <copyright file="BencodeElement.ArrayEnumerator.cs" company="Bodu Pty. Ltd.">
+// <copyright file="Element.ArrayEnumerator.cs" company="Bodu Pty. Ltd.">
 // Copyright (c) Bodu Pty. Ltd. All rights reserved.
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+// The read-only document's array enumerator, shared by the formats whose documents navigate a row index by first-child
+// and next-sibling row: Bencode and TOML. FormatDocument and FormatElement are each package's document and element.
+#if BENCODE || TOML
 using System.Collections;
 
+#if BENCODE
 namespace Bodu.Text.Bencode.Document;
 
 public readonly partial struct BencodeElement
+#else
+namespace Bodu.Text.Toml.Document;
+
+public readonly partial struct TomlElement
+#endif
 {
     /// <summary>
-    /// Enumerates the elements of an array <see cref="BencodeElement" /> in order.
+    /// Enumerates the elements of an array <see cref="FormatElement" /> in order.
     /// </summary>
     /// <remarks>
-    /// The enumerator walks the array's contiguous subtree rows, advancing past each element's whole subtree so that
-    /// iteration costs one hop per element regardless of element complexity. It is a mutable <see langword="struct" />;
-    /// avoid copying it once enumeration has begun.
+    /// The enumerator steps from each element to the next sibling row of the document's row index, past the whole of
+    /// the element's subtree, so that iteration costs one hop per element regardless of element complexity. It is a
+    /// mutable <see langword="struct" />; avoid copying it once enumeration has begun.
     /// </remarks>
     public struct ArrayEnumerator
-        : IEnumerable<BencodeElement>, IEnumerator<BencodeElement>
+        : IEnumerable<FormatElement>, IEnumerator<FormatElement>
     {
         /// <summary>The owning document.</summary>
-        private readonly BencodeDocument _document;
+        private readonly FormatDocument _document;
 
         /// <summary>The row index of the array being enumerated.</summary>
         private readonly int _arrayIndex;
@@ -42,7 +51,7 @@ public readonly partial struct BencodeElement
         /// <param name="document">The owning document.</param>
         /// <param name="arrayIndex">The row index of the array being enumerated.</param>
         /// <param name="count">The total number of elements in the array.</param>
-        internal ArrayEnumerator(BencodeDocument document, int arrayIndex, int count)
+        internal ArrayEnumerator(FormatDocument document, int arrayIndex, int count)
         {
             _document = document;
             _arrayIndex = arrayIndex;
@@ -55,7 +64,7 @@ public readonly partial struct BencodeElement
         /// Gets the element at the enumerator's current position.
         /// </summary>
         /// <value>The current element.</value>
-        public readonly BencodeElement Current =>
+        public readonly FormatElement Current =>
             new(_document, _currentRow);
 
         /// <summary>
@@ -80,7 +89,7 @@ public readonly partial struct BencodeElement
         /// Returns this enumerator, enabling <see langword="foreach" /> over the array.
         /// </summary>
         /// <returns>This enumerator positioned before the first element.</returns>
-        readonly IEnumerator<BencodeElement> IEnumerable<BencodeElement>.GetEnumerator() =>
+        readonly IEnumerator<FormatElement> IEnumerable<FormatElement>.GetEnumerator() =>
             GetEnumerator();
 
         /// <summary>
@@ -126,3 +135,4 @@ public readonly partial struct BencodeElement
         }
     }
 }
+#endif

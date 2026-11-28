@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------------------------------------------
 // <copyright file="SharedSourceAliases.cs" company="Bodu Pty. Ltd.">
 // Copyright (c) Bodu Pty. Ltd. All rights reserved.
 // </copyright>
@@ -10,6 +10,8 @@
 // ordinary C# while binding to this format's ref-struct-bound surface.
 global using FormatConverter = Bodu.Text.Toml.Serialization.TomlConverter;
 global using FormatConverterFactory = Bodu.Text.Toml.Serialization.TomlConverterFactory;
+global using FormatDocument = Bodu.Text.Toml.Document.TomlDocument;
+global using FormatElement = Bodu.Text.Toml.Document.TomlElement;
 global using FormatExtensionValue = Bodu.Text.Toml.Nodes.TomlNode;
 global using FormatNode = Bodu.Text.Toml.Nodes.TomlNode;
 global using FormatObject = Bodu.Text.Toml.Nodes.TomlObject;

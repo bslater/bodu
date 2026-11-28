@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------------------------------------------
 // <copyright file="SharedSourceAliases.cs" company="Bodu Pty. Ltd.">
 // Copyright (c) Bodu Pty. Ltd. All rights reserved.
 // </copyright>
@@ -10,6 +10,8 @@
 // ordinary C# while binding to this format's ref-struct-bound surface.
 global using FormatConverter = Bodu.Text.Bencode.Serialization.BencodeConverter;
 global using FormatConverterFactory = Bodu.Text.Bencode.Serialization.BencodeConverterFactory;
+global using FormatDocument = Bodu.Text.Bencode.Document.BencodeDocument;
+global using FormatElement = Bodu.Text.Bencode.Document.BencodeElement;
 global using FormatExtensionValue = Bodu.Text.Bencode.Nodes.BencodeNode;
 global using FormatNode = Bodu.Text.Bencode.Nodes.BencodeNode;
 global using FormatObject = Bodu.Text.Bencode.Nodes.BencodeObject;
