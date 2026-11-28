@@ -180,7 +180,7 @@ public sealed class MoneyOfTCurrencyJsonConverter<TCurrency>
                     if (reader.TokenType != JsonTokenType.String)
                         throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_CurrencyMustBeString);
 
-                    currency = reader.GetString();
+                    currency = FinancialJsonReader.ReadIsoCode(ref reader, _policy == FinancialJsonPolicy.Lenient, out _);
                     break;
 
                 default:
@@ -194,9 +194,6 @@ public sealed class MoneyOfTCurrencyJsonConverter<TCurrency>
 
         if (currency is null)
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_MissingCurrency);
-
-        if (_policy == FinancialJsonPolicy.Lenient)
-            currency = LenientIsoCode.Normalize(currency);
 
         string expectedIso = CurrencyMetadata<TCurrency>.Value.IsoCode;
         return !string.Equals(currency, expectedIso, StringComparison.Ordinal)

@@ -12,27 +12,36 @@ namespace Bodu.Financial.Serialization.Json;
 internal static class LenientIsoCode
 {
     /// <summary>
-    /// Returns <paramref name="code" /> without its surrounding white space, with its ASCII lower-case letters raised
-    /// to upper case and every other character unchanged.
+    /// Writes <paramref name="code" /> to <paramref name="destination" /> without its surrounding white space, with its
+    /// ASCII lower-case letters raised to upper case and every other character unchanged.
     /// </summary>
     /// <param name="code">The code as read from the payload.</param>
-    /// <returns>The normalized code, which the caller then validates as an ISO code.</returns>
+    /// <param name="destination">The span that receives the normalized code.</param>
+    /// <returns>The length of the normalized code, which the caller then validates as an ISO code.</returns>
     /// <remarks>
+    /// <para>
+    /// <paramref name="destination" /> must be at least as long as <paramref name="code" />, and may be
+    /// <paramref name="code" /> itself.
+    /// </para>
+    /// <para>
     /// Invariant uppercasing would also map U+017F LATIN SMALL LETTER LONG S to <c>S</c>, so a code that holds it would
     /// read as the ISO code it resembles. Raising <c>a</c>-<c>z</c> alone leaves such a code to fail validation, as any
     /// other code that is not three ASCII letters does.
+    /// </para>
     /// </remarks>
-    internal static string Normalize(string code)
+    internal static int Normalize(ReadOnlySpan<char> code, Span<char> destination)
     {
-        string trimmed = code.Trim();
+        ReadOnlySpan<char> trimmed = code.Trim();
+        trimmed.CopyTo(destination);
 
-        return string.Create(trimmed.Length, trimmed, static (destination, source) =>
+        Span<char> normalized = destination[..trimmed.Length];
+        for (int i = 0; i < normalized.Length; i++)
         {
-            for (int i = 0; i < source.Length; i++)
-            {
-                char c = source[i];
-                destination[i] = char.IsAsciiLetterLower(c) ? (char)(c - ('a' - 'A')) : c;
-            }
-        });
+            char c = normalized[i];
+            if (char.IsAsciiLetterLower(c))
+                normalized[i] = (char)(c - ('a' - 'A'));
+        }
+
+        return normalized.Length;
     }
 }

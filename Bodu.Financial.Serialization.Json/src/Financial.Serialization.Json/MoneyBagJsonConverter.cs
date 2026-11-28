@@ -159,8 +159,9 @@ public sealed class MoneyBagJsonConverter
     /// </exception>
     private void ReadBalanceMap(ref Utf8JsonReader reader, List<Money> entries)
     {
-        // Every policy rejects a repeated currency: summing the repeated balances would misreport the bag.
-        HashSet<CurrencyCode> seen = new();
+        bool lenient = _policy == FinancialJsonPolicy.Lenient;
+        int first = entries.Count;
+        Span<char> buffer = stackalloc char[JsonTokenReader.StackBufferLength];
 
         while (reader.Read())
         {
@@ -170,27 +171,34 @@ public sealed class MoneyBagJsonConverter
             if (reader.TokenType != JsonTokenType.PropertyName)
                 throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedPropertyNameInBalances);
 
-            string iso = reader.GetString()!;
+            int length = JsonTokenReader.GetValueLength(ref reader);
+            Span<char> name = length <= buffer.Length ? buffer : new char[length];
+            name = name[..reader.CopyString(name)];
             if (!reader.Read())
                 throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_UnexpectedEndInBalances);
 
             if (!FinancialJsonReader.TryReadDecimal(ref reader, out decimal amount))
             {
                 throw new JsonException(
-                    string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_BalanceMustBeNumber, iso));
+                    string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_BalanceMustBeNumber, name.ToString()));
             }
 
-            if (_policy == FinancialJsonPolicy.Lenient)
-                iso = LenientIsoCode.Normalize(iso);
+            if (lenient)
+                name = name[..LenientIsoCode.Normalize(name, name)];
 
-            if (!CurrencyInfo.TryGetCurrencyCode(iso, out CurrencyCode code))
+            string iso = IsoCurrencyCodes.Resolve(name, out CurrencyCode code);
+            if (code == CurrencyCode.None)
             {
                 throw new JsonException(
                     string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Arg_Invalid_UnknownCurrencyRejected, iso));
             }
 
-            if (!seen.Add(code))
-                throw JsonTokenReader.DuplicateProperty(iso);
+            // Every policy rejects a repeated currency: summing the repeated balances would misreport the bag.
+            for (int i = first; i < entries.Count; i++)
+            {
+                if (entries[i].Code == code)
+                    throw JsonTokenReader.DuplicateProperty(iso);
+            }
 
             entries.Add(new Money(amount, code));
         }

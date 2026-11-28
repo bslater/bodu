@@ -106,17 +106,20 @@ public sealed class CurrencyPairJsonConverter
         if (reader.TokenType != JsonTokenType.String)
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedCompactString_CurrencyPair);
 
-        string text = reader.GetString()!;
-        int slashIndex = text.IndexOf('/');
-        if (slashIndex <= 0 || slashIndex >= text.Length - 1 || text.LastIndexOf('/') != slashIndex)
-            throw CompactPairFormatException(text);
+        int length = JsonTokenReader.GetValueLength(ref reader);
+        Span<char> buffer = length <= JsonTokenReader.StackBufferLength
+            ? stackalloc char[JsonTokenReader.StackBufferLength]
+            : new char[length];
+        ReadOnlySpan<char> text = buffer[..reader.CopyString(buffer)];
+        if (!FinancialJsonReader.TryFindPairSeparator(text, out int separator))
+            throw CompactPairFormatException(text.ToString());
 
-        string from = text[..slashIndex];
-        string to = text[(slashIndex + 1)..];
+        string from = IsoCurrencyCodes.Resolve(text[..separator], out CurrencyCode fromCode);
+        string to = IsoCurrencyCodes.Resolve(text[(separator + 1)..], out CurrencyCode toCode);
 
         try
         {
-            return new CurrencyPair(CurrencyInfo.ParseCurrencyCode(from), CurrencyInfo.ParseCurrencyCode(to));
+            return new CurrencyPair(FinancialJsonReader.ParseCurrencyCode(from, fromCode), FinancialJsonReader.ParseCurrencyCode(to, toCode));
         }
         catch (ArgumentException ex)
         {
@@ -137,8 +140,11 @@ public sealed class CurrencyPairJsonConverter
         if (reader.TokenType != JsonTokenType.StartObject)
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedObject_CurrencyPair);
 
+        bool lenient = _policy == FinancialJsonPolicy.Lenient;
         string? from = null;
         string? to = null;
+        CurrencyCode fromCode = CurrencyCode.None;
+        CurrencyCode toCode = CurrencyCode.None;
         bool fromSeen = false;
         bool toSeen = false;
 
@@ -150,14 +156,14 @@ public sealed class CurrencyPairJsonConverter
                     if (fromSeen)
                         throw JsonTokenReader.DuplicateProperty("from");
                     fromSeen = true;
-                    from = ReadIsoString(ref reader, "from");
+                    from = FinancialJsonReader.ReadIsoCodeProperty(ref reader, "from", lenient, out fromCode);
                     break;
 
                 case ToProperty:
                     if (toSeen)
                         throw JsonTokenReader.DuplicateProperty("to");
                     toSeen = true;
-                    to = ReadIsoString(ref reader, "to");
+                    to = FinancialJsonReader.ReadIsoCodeProperty(ref reader, "to", lenient, out toCode);
                     break;
 
                 default:
@@ -169,34 +175,14 @@ public sealed class CurrencyPairJsonConverter
         if (from is null) throw JsonTokenReader.MissingProperty("from");
         if (to is null) throw JsonTokenReader.MissingProperty("to");
 
-        if (_policy == FinancialJsonPolicy.Lenient)
-        {
-            from = LenientIsoCode.Normalize(from);
-            to = LenientIsoCode.Normalize(to);
-        }
-
         try
         {
-            return new CurrencyPair(CurrencyInfo.ParseCurrencyCode(from), CurrencyInfo.ParseCurrencyCode(to));
+            return new CurrencyPair(FinancialJsonReader.ParseCurrencyCode(from, fromCode), FinancialJsonReader.ParseCurrencyCode(to, toCode));
         }
         catch (ArgumentException ex)
         {
             throw new JsonException(ex.Message, ex);
         }
-    }
-
-    /// <summary>
-    /// Reads a JSON string token and returns its value, throwing a typed error when the token is not a string.
-    /// </summary>
-    /// <param name="reader">The reader positioned at the value.</param>
-    /// <param name="propertyName">The JSON property name reported in the exception message.</param>
-    /// <returns>The string value.</returns>
-    private static string ReadIsoString(ref Utf8JsonReader reader, string propertyName)
-    {
-        return reader.TokenType != JsonTokenType.String
-            ? throw new JsonException(
-                string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_PropertyMustBeString, propertyName))
-            : reader.GetString()!;
     }
 
     /// <summary>

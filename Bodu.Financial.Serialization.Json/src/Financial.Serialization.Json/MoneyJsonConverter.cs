@@ -152,6 +152,7 @@ public sealed class MoneyJsonConverter
 
         decimal? amount = null;
         string? currency = null;
+        CurrencyCode code = CurrencyCode.None;
         int? scale = null;
         bool amountSeen = false;
         bool currencySeen = false;
@@ -178,7 +179,7 @@ public sealed class MoneyJsonConverter
 
                     if (reader.TokenType != JsonTokenType.String)
                         throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_CurrencyMustBeString);
-                    currency = reader.GetString();
+                    currency = FinancialJsonReader.ReadIsoCode(ref reader, _policy == FinancialJsonPolicy.Lenient, out code);
                     break;
 
                 case ScaleProperty:
@@ -204,25 +205,7 @@ public sealed class MoneyJsonConverter
         if (currency is null)
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_MissingCurrency);
 
-        if (_policy == FinancialJsonPolicy.Lenient)
-            currency = LenientIsoCode.Normalize(currency);
-
-        // Pre-validate the ISO shape so a malformed code surfaces as JsonException rather than the
-        // ArgumentException that the Money constructor would otherwise raise.
-        if (currency.Length != 3
-            || !char.IsAsciiLetterUpper(currency[0])
-            || !char.IsAsciiLetterUpper(currency[1])
-            || !char.IsAsciiLetterUpper(currency[2]))
-        {
-            throw new JsonException(FinancialJsonResourceStrings.Arg_Invalid_IsoCodeShape);
-        }
-
-        // Resolve the wire ISO string to its stored CurrencyCode; an unknown code is a deserialization error.
-        if (!CurrencyInfo.TryGetCurrencyCode(currency, out CurrencyCode code))
-        {
-            throw new JsonException(
-                string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Arg_Invalid_UnknownCurrencyRejected, currency));
-        }
+        FinancialJsonReader.ThrowIfNotCurrency(currency, code);
 
         // When the wire carries an explicit scale (a unit price at a precision other than the currency's registered
         // minor units), rebuild the value at that scale so the reported precision round-trips. Otherwise construct

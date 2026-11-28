@@ -136,8 +136,11 @@ public sealed class ExchangeRateJsonConverter
         if (reader.TokenType != JsonTokenType.StartObject)
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedObject_ExchangeRate);
 
+        bool lenient = _policy == FinancialJsonPolicy.Lenient;
         string? from = null;
         string? to = null;
+        CurrencyCode fromCode = CurrencyCode.None;
+        CurrencyCode toCode = CurrencyCode.None;
         DateOnly? date = null;
         decimal? rate = null;
         string? provider = null;
@@ -161,19 +164,19 @@ public sealed class ExchangeRateJsonConverter
                 case FromProperty:
                     if (seenFrom || seenPair) throw JsonTokenReader.DuplicateProperty("from");
                     seenFrom = true;
-                    from = ReadStringProperty(ref reader, "from");
+                    from = FinancialJsonReader.ReadIsoCodeProperty(ref reader, "from", lenient, out fromCode);
                     break;
 
                 case ToProperty:
                     if (seenTo || seenPair) throw JsonTokenReader.DuplicateProperty("to");
                     seenTo = true;
-                    to = ReadStringProperty(ref reader, "to");
+                    to = FinancialJsonReader.ReadIsoCodeProperty(ref reader, "to", lenient, out toCode);
                     break;
 
                 case PairProperty:
                     if (seenPair || seenFrom || seenTo) throw JsonTokenReader.DuplicateProperty("pair");
                     seenPair = true;
-                    (from, to) = ReadCompactPair(ref reader);
+                    (from, to) = ReadCompactPair(ref reader, lenient, out fromCode, out toCode);
                     break;
 
                 case DateProperty:
@@ -224,17 +227,13 @@ public sealed class ExchangeRateJsonConverter
         if (rate is null) throw JsonTokenReader.MissingProperty("rate");
         if (provider is null) throw JsonTokenReader.MissingProperty("provider");
 
-        if (_policy == FinancialJsonPolicy.Lenient)
-        {
-            from = LenientIsoCode.Normalize(from);
-            to = LenientIsoCode.Normalize(to);
+        if (lenient)
             provider = provider.Trim();
-        }
 
         try
         {
-            CurrencyCode fromCode = CurrencyInfo.ParseCurrencyCode(from);
-            CurrencyCode toCode = CurrencyInfo.ParseCurrencyCode(to);
+            fromCode = FinancialJsonReader.ParseCurrencyCode(from, fromCode);
+            toCode = FinancialJsonReader.ParseCurrencyCode(to, toCode);
 
             // When the originally observed rate is present, restore both the reported multiplier and the observed rate
             // exactly so neither is recomputed (and re-rounded) from the other; otherwise use the reported multiplier.
@@ -292,24 +291,53 @@ public sealed class ExchangeRateJsonConverter
     }
 
     /// <summary>
-    /// Reads a slash-separated <c>"FROM/TO"</c> compact pair string from the current token.
+    /// Reads a slash-separated <c>"FROM/TO"</c> compact pair string from the current token and resolves its codes.
     /// </summary>
     /// <param name="reader">The reader positioned at the value.</param>
+    /// <param name="lenient">
+    /// <see langword="true" /> to normalize each code first, as <see cref="FinancialJsonPolicy.Lenient" /> does.
+    /// </param>
+    /// <param name="fromCode">
+    /// When this method returns, the currency the first code names, or <see cref="CurrencyCode.None" /> when it names
+    /// none.
+    /// </param>
+    /// <param name="toCode">
+    /// When this method returns, the currency the second code names, or <see cref="CurrencyCode.None" /> when it names
+    /// none.
+    /// </param>
     /// <returns>The <c>From</c> and <c>To</c> ISO codes split out of the input.</returns>
     /// <exception cref="JsonException">
     /// Thrown when the token is not a string or the string lacks the expected slash separator.
     /// </exception>
-    private static (string From, string To) ReadCompactPair(ref Utf8JsonReader reader)
+    private static (string From, string To) ReadCompactPair(
+        ref Utf8JsonReader reader,
+        bool lenient,
+        out CurrencyCode fromCode,
+        out CurrencyCode toCode)
     {
         if (reader.TokenType != JsonTokenType.String)
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedCompactString_CurrencyPair);
 
-        string text = reader.GetString()!;
-        int slashIndex = text.IndexOf('/');
-        return slashIndex <= 0 || slashIndex >= text.Length - 1 || text.LastIndexOf('/') != slashIndex
-            ? throw new JsonException(
-                string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_CompactCurrencyPairForm, text))
-            : ((string From, string To))(text[..slashIndex], text[(slashIndex + 1)..]);
+        int length = JsonTokenReader.GetValueLength(ref reader);
+        Span<char> buffer = length <= JsonTokenReader.StackBufferLength
+            ? stackalloc char[JsonTokenReader.StackBufferLength]
+            : new char[length];
+        Span<char> text = buffer[..reader.CopyString(buffer)];
+        if (!FinancialJsonReader.TryFindPairSeparator(text, out int separator))
+        {
+            throw new JsonException(
+                string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_CompactCurrencyPairForm, text.ToString()));
+        }
+
+        Span<char> from = text[..separator];
+        Span<char> to = text[(separator + 1)..];
+        if (lenient)
+        {
+            from = from[..LenientIsoCode.Normalize(from, from)];
+            to = to[..LenientIsoCode.Normalize(to, to)];
+        }
+
+        return (IsoCurrencyCodes.Resolve(from, out fromCode), IsoCurrencyCodes.Resolve(to, out toCode));
     }
 
     /// <summary>

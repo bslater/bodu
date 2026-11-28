@@ -187,6 +187,6 @@ internal static class JsonTokenReader
     /// </summary>
     /// <param name="reader">The reader positioned at the token.</param>
     /// <returns>The number of bytes in the token's value.</returns>
-    private static int GetValueLength(ref Utf8JsonReader reader) =>
+    internal static int GetValueLength(ref Utf8JsonReader reader) =>
         reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
 }
