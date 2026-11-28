@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Globalization;
 
 namespace Bodu.Text.Toml.Reader;
@@ -39,8 +40,14 @@ internal sealed partial class TomlDocumentBuilder
     /// </remarks>
     private const int ChildIndexThreshold = 1024;
 
-    /// <summary>The flat row store, with the document root table at index 0.</summary>
-    private readonly List<TomlReaderRow> _rows = [];
+    /// <summary>The smallest row buffer the builder rents, enough for the root table and a few keys.</summary>
+    private const int MinimumRowCapacity = 16;
+
+    /// <summary>The flat row store, with the document root table at index 0, in a buffer rented from the shared pool; only the first <see cref="_rowCount" /> rows are in use.</summary>
+    private TomlReaderRow[] _rows = [];
+
+    /// <summary>The number of rows appended to <see cref="_rows" />.</summary>
+    private int _rowCount;
 
     /// <summary>Maps each keyed child of an indexed table to its row index by (parent row, key); lazily allocated.</summary>
     private Dictionary<(int Parent, string Key), int>? _childIndex;
@@ -114,43 +121,51 @@ internal sealed partial class TomlDocumentBuilder
     /// <see langword="true" /> to record where the key that names each row starts, read back from
     /// <see cref="KeyOffsets" />.
     /// </param>
-    /// <returns>The flat row store describing the document.</returns>
+    /// <returns>The flat row store describing the document, exactly as long as the number of rows.</returns>
     /// <exception cref="TomlFormatException">Thrown when the source is not valid TOML.</exception>
     /// <remarks>
-    /// The store is returned without copying - the builder's own backing list becomes the document's store - and is
-    /// pre-sized from the source length so it grows without repeated doubling for typical documents. The rows do not
+    /// The rows accumulate in a buffer rented from the shared pool, pre-sized from the source length, and are copied
+    /// once into the exact-length array returned; the rented buffer goes back to the pool, cleared of its keys, whether
+    /// or not the parse succeeds, so a parse allocates no row storage beyond what the document keeps. The rows do not
     /// hold where their keys start, which only a consumer that reports an error about a key needs, so the offsets are
     /// recorded apart from them and only on request.
     /// </remarks>
-    internal List<TomlReaderRow> Parse(ReadOnlySpan<byte> source, bool recordKeyOffsets = false)
+    internal TomlReaderRow[] Parse(ReadOnlySpan<byte> source, bool recordKeyOffsets = false)
     {
-        _rows.EnsureCapacity(EstimateRowCapacity(source.Length));
+        EnsureRowCapacity(EstimateRowCapacity(source.Length));
         _keyOffsets = recordKeyOffsets ? [] : null;
 
-        var lexer = new Utf8TomlReader(source, new TomlReaderOptions { SpecVersion = _specVersion, MaxDepth = _maxDepth });
-        while (lexer.Read())
+        try
         {
-            switch (lexer.TokenType)
+            var lexer = new Utf8TomlReader(source, new TomlReaderOptions { SpecVersion = _specVersion, MaxDepth = _maxDepth });
+            while (lexer.Read())
             {
-                case TomlTokenType.Comment:
-                    break;
+                switch (lexer.TokenType)
+                {
+                    case TomlTokenType.Comment:
+                        break;
 
-                case TomlTokenType.TableHeader:
-                    DefineStandardTable(ReadHeaderPath(ref lexer, out int tableKeyOffset), tableKeyOffset, ref lexer);
-                    break;
+                    case TomlTokenType.TableHeader:
+                        DefineStandardTable(ReadHeaderPath(ref lexer, out int tableKeyOffset), tableKeyOffset, ref lexer);
+                        break;
 
-                case TomlTokenType.ArrayTableHeader:
-                    DefineArrayTable(ReadHeaderPath(ref lexer, out int arrayKeyOffset), arrayKeyOffset, ref lexer);
-                    break;
+                    case TomlTokenType.ArrayTableHeader:
+                        DefineArrayTable(ReadHeaderPath(ref lexer, out int arrayKeyOffset), arrayKeyOffset, ref lexer);
+                        break;
 
-                case TomlTokenType.Key:
-                default:
-                    ReadKeyValue(_current, ref lexer);
-                    break;
+                    case TomlTokenType.Key:
+                    default:
+                        ReadKeyValue(_current, ref lexer);
+                        break;
+                }
             }
-        }
 
-        return _rows;
+            return _rows.AsSpan(0, _rowCount).ToArray();
+        }
+        finally
+        {
+            ReleaseRows();
+        }
     }
 
     /// <summary>
@@ -161,7 +176,7 @@ internal sealed partial class TomlDocumentBuilder
     /// <returns>The initial row-store capacity.</returns>
     /// <remarks>
     /// Flat TOML produces roughly one row per dozen bytes of key/value text. The estimate is clamped to a ceiling so a
-    /// large but sparse document - for example one dominated by long string values - cannot over-allocate the store;
+    /// large but sparse document - for example one dominated by long string values - cannot over-reserve the store;
     /// such a document simply grows it on demand instead.
     /// </remarks>
     private static int EstimateRowCapacity(int sourceLength) =>
@@ -533,7 +548,7 @@ internal sealed partial class TomlDocumentBuilder
     /// <returns>The row index of the new table.</returns>
     private int NewTable(int offset, int depth)
     {
-        _rows.Add(new TomlReaderRow
+        return AddRow(new TomlReaderRow
         {
             Kind = TomlReaderNodeKind.Table,
             Offset = offset,
@@ -542,7 +557,6 @@ internal sealed partial class TomlDocumentBuilder
             LastChild = -1,
             NextSibling = -1,
         });
-        return _rows.Count - 1;
     }
 
     /// <summary>
@@ -552,7 +566,7 @@ internal sealed partial class TomlDocumentBuilder
     /// <returns>The row index of the new array.</returns>
     private int NewArray(int offset)
     {
-        _rows.Add(new TomlReaderRow
+        return AddRow(new TomlReaderRow
         {
             Kind = TomlReaderNodeKind.Array,
             Offset = offset,
@@ -560,7 +574,6 @@ internal sealed partial class TomlDocumentBuilder
             LastChild = -1,
             NextSibling = -1,
         });
-        return _rows.Count - 1;
     }
 
     /// <summary>
@@ -573,7 +586,7 @@ internal sealed partial class TomlDocumentBuilder
     /// <returns>The row index of the new scalar.</returns>
     private int NewScalar(TomlTokenType tokenType, int offset, long bits = 0L, short offsetMinutes = 0)
     {
-        _rows.Add(new TomlReaderRow
+        return AddRow(new TomlReaderRow
         {
             Kind = TomlReaderNodeKind.Scalar,
             TokenType = tokenType,
@@ -584,7 +597,62 @@ internal sealed partial class TomlDocumentBuilder
             LastChild = -1,
             NextSibling = -1,
         });
-        return _rows.Count - 1;
+    }
+
+    /// <summary>
+    /// Appends a row to the store, growing the rented buffer when it is full.
+    /// </summary>
+    /// <param name="row">The row to append.</param>
+    /// <returns>The index of the appended row.</returns>
+    private int AddRow(TomlReaderRow row)
+    {
+        if (_rowCount == _rows.Length)
+            EnsureRowCapacity(_rowCount + 1);
+
+        _rows[_rowCount] = row;
+        return _rowCount++;
+    }
+
+    /// <summary>
+    /// Ensures the rented row buffer can hold at least the supplied number of rows, moving the rows to a larger rented
+    /// buffer, of at least twice the size, when it cannot.
+    /// </summary>
+    /// <param name="capacity">The number of rows the buffer must be able to hold.</param>
+    private void EnsureRowCapacity(int capacity)
+    {
+        if (capacity <= _rows.Length)
+            return;
+
+        TomlReaderRow[] previous = _rows;
+        TomlReaderRow[] larger = ArrayPool<TomlReaderRow>.Shared.Rent(Math.Max(Math.Max(capacity, previous.Length * 2), MinimumRowCapacity));
+        previous.AsSpan(0, _rowCount).CopyTo(larger);
+        _rows = larger;
+        ReturnRows(previous, _rowCount);
+    }
+
+    /// <summary>
+    /// Returns the rented row buffer to the pool and empties the store.
+    /// </summary>
+    private void ReleaseRows()
+    {
+        ReturnRows(_rows, _rowCount);
+        _rows = [];
+        _rowCount = 0;
+    }
+
+    /// <summary>
+    /// Returns a rented row buffer to the pool, first clearing the rows in use so that the pool holds no reference to
+    /// their keys.
+    /// </summary>
+    /// <param name="rows">The rented buffer, or an empty array when none was rented.</param>
+    /// <param name="count">The number of rows in use at the start of <paramref name="rows" />.</param>
+    private static void ReturnRows(TomlReaderRow[] rows, int count)
+    {
+        if (rows.Length == 0)
+            return;
+
+        rows.AsSpan(0, count).Clear();
+        ArrayPool<TomlReaderRow>.Shared.Return(rows);
     }
 
     /// <summary>
@@ -607,26 +675,18 @@ internal sealed partial class TomlDocumentBuilder
             _keyOffsets[child] = keyOffset;
         }
 
-        TomlReaderRow c = _rows[child];
+        ref TomlReaderRow c = ref _rows[child];
         c.Key = key;
         c.NextSibling = -1;
-        _rows[child] = c;
 
-        TomlReaderRow p = _rows[parent];
+        ref TomlReaderRow p = ref _rows[parent];
         if (p.FirstChild < 0)
-        {
             p.FirstChild = child;
-        }
         else
-        {
-            TomlReaderRow last = _rows[p.LastChild];
-            last.NextSibling = child;
-            _rows[p.LastChild] = last;
-        }
+            _rows[p.LastChild].NextSibling = child;
 
         p.LastChild = child;
         p.ChildCount++;
-        _rows[parent] = p;
 
         // Array elements (null key) are never looked up by key. Small tables stay on the linear scan; once a table
         // grows past the threshold it is indexed so subsequent key lookups are O(1).
@@ -698,24 +758,16 @@ internal sealed partial class TomlDocumentBuilder
     /// </summary>
     /// <param name="index">The row index.</param>
     /// <param name="flag">The flag to set.</param>
-    private void AddFlag(int index, TomlReaderRowFlags flag)
-    {
-        TomlReaderRow row = _rows[index];
-        row.Flags |= flag;
-        _rows[index] = row;
-    }
+    private void AddFlag(int index, TomlReaderRowFlags flag) =>
+        _rows[index].Flags |= flag;
 
     /// <summary>
     /// Clears the supplied structural flag on the row at the supplied index.
     /// </summary>
     /// <param name="index">The row index.</param>
     /// <param name="flag">The flag to clear.</param>
-    private void RemoveFlag(int index, TomlReaderRowFlags flag)
-    {
-        TomlReaderRow row = _rows[index];
-        row.Flags &= ~flag;
-        _rows[index] = row;
-    }
+    private void RemoveFlag(int index, TomlReaderRowFlags flag) =>
+        _rows[index].Flags &= ~flag;
 
     /// <summary>
     /// Clears the supplied flag and reports whether it had been set.

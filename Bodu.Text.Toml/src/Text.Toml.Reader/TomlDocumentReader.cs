@@ -47,7 +47,7 @@ public ref struct TomlDocumentReader
     private const int InitialStackDepth = 8;
 
     /// <summary>The flat row store the cursor walks, with the document root at index 0.</summary>
-    private readonly List<TomlReaderRow> _rows;
+    private readonly TomlReaderRow[] _rows;
 
     /// <summary>The UTF-8 source bytes, retained so a string value can be decoded on demand and a token's byte offset mapped to a line and column on a binding failure. Held as a span because the reader is a <see langword="ref struct" /> scoped to a single read.</summary>
     private readonly ReadOnlySpan<byte> _source;
@@ -198,7 +198,7 @@ public ref struct TomlDocumentReader
     /// Gets the flat row store the cursor walks.
     /// </summary>
     /// <value>The shared row store.</value>
-    internal readonly List<TomlReaderRow> Rows => _rows;
+    internal readonly TomlReaderRow[] Rows => _rows;
 
     /// <summary>
     /// Gets the row index of the value the current token belongs to, so a subtree can be materialized over the shared
@@ -361,7 +361,7 @@ public ref struct TomlDocumentReader
 
         if (_tokenType == TomlTokenType.String)
         {
-            TomlReaderRow row = _rows[_currentRow];
+            ref readonly TomlReaderRow row = ref _rows[_currentRow];
             return Utf8TomlReader.DecodeString(_source.Slice(row.StringContentStart, row.StringContentLength), row.StringHasEscapes);
         }
 

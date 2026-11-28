@@ -7,7 +7,6 @@
 using System.Buffers;
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text;
 using Bodu.Text.Toml.Reader;
 
@@ -72,7 +71,7 @@ public sealed partial class TomlDocument
     private readonly Dictionary<(int Parent, string Key), int>? _childIndex;
 
     /// <summary>The flat row store describing the parsed document, or <see langword="null" /> once the document has been disposed. The store may be shared with the owning read when this document is a subtree view.</summary>
-    private List<TomlReaderRow>? _rows;
+    private TomlReaderRow[]? _rows;
 
     /// <summary>The UTF-8 source the document retains so a string scalar can be decoded on demand, or <see langword="null" /> once the document has been disposed. A parsed document rents this from the shared array pool; a subtree view shares the owning read's garbage-collected copy.</summary>
     private byte[]? _source;
@@ -91,7 +90,7 @@ public sealed partial class TomlDocument
     /// The parent rows tracked in <paramref name="childIndex" />, or <see langword="null" />.
     /// </param>
     private TomlDocument(
-        List<TomlReaderRow> rows,
+        TomlReaderRow[] rows,
         int rootIndex,
         byte[] source,
         bool pooledSource,
@@ -153,7 +152,7 @@ public sealed partial class TomlDocument
         {
             utf8Toml.CopyTo(source);
             var builder = new TomlDocumentBuilder(options.SpecVersion, maxDepth);
-            List<TomlReaderRow> rows = builder.Parse(source.AsSpan(0, utf8Toml.Length));
+            TomlReaderRow[] rows = builder.Parse(source.AsSpan(0, utf8Toml.Length));
 
             // A large table's hashed key index is inherited from the builder rather than discarded, so property
             // lookups over it stay O(1) instead of degrading to a linear sibling scan.
@@ -532,7 +531,7 @@ public sealed partial class TomlDocument
     /// </summary>
     /// <returns>The flat row store.</returns>
     /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
-    private List<TomlReaderRow> EnsureNotDisposed() =>
+    private TomlReaderRow[] EnsureNotDisposed() =>
         _rows ?? throw new ObjectDisposedException(nameof(TomlDocument));
 
     /// <summary>
@@ -543,28 +542,27 @@ public sealed partial class TomlDocument
     /// <returns>A reference to the row in the store.</returns>
     /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// Thrown when <paramref name="index" /> is outside the store, by the store's own indexer as before.
+    /// Thrown when <paramref name="index" /> is outside the store, as the list the rows were once held in threw it.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ref readonly TomlReaderRow RowAt(int index)
     {
-        List<TomlReaderRow> rows = EnsureNotDisposed();
-        Span<TomlReaderRow> span = CollectionsMarshal.AsSpan(rows);
-        if ((uint)index >= (uint)span.Length)
-            ThrowIndexOutOfRange(rows, index);
+        TomlReaderRow[] rows = EnsureNotDisposed();
+        if ((uint)index >= (uint)rows.Length)
+            ThrowIndexOutOfRange(index);
 
-        return ref span[index];
+        return ref rows[index];
     }
 
     /// <summary>
-    /// Throws the exception the row store's indexer throws for an index outside the store.
+    /// Throws the exception a list's indexer throws for an index outside the list, which is what an access outside the
+    /// row store threw while the rows were held in a list.
     /// </summary>
-    /// <param name="rows">The row store.</param>
     /// <param name="index">The index outside the store.</param>
     /// <exception cref="ArgumentOutOfRangeException">Always.</exception>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowIndexOutOfRange(List<TomlReaderRow> rows, int index) =>
-        _ = rows[index];
+    private static void ThrowIndexOutOfRange(int index) =>
+        _ = new List<TomlReaderRow>(0)[index];
 
     /// <summary>
     /// Creates the exception thrown when an accessor is invoked on an element of the wrong kind.
