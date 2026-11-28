@@ -264,13 +264,14 @@ public sealed class ExchangeRateJsonConverter
 
         writer.WriteStartObject();
 
-        string from = value.From == CurrencyCode.None ? string.Empty : value.From.ToString();
-        string to = value.To == CurrencyCode.None ? string.Empty : value.To.ToString();
+        string from = IsoCurrencyCodes.GetIsoCodeOrEmpty(value.From);
+        string to = IsoCurrencyCodes.GetIsoCodeOrEmpty(value.To);
 
         if (_policy == FinancialJsonPolicy.Compact)
         {
-            writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_pairName), $"{from}/{to}");
-            writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_dateName), value.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            Span<char> pair = stackalloc char[16];
+            writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_pairName), FinancialJsonWriter.FormatPair(from, to, pair));
+            WriteDate(writer, value.Date);
             writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_rateName), value.Rate);
             writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_providerName), value.Provider);
             if (value.IsInverted)
@@ -280,13 +281,13 @@ public sealed class ExchangeRateJsonConverter
             }
 
             if (value.FetchedAtUtc is { } fetched)
-                writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_fetchedAtUtcName), fetched.ToString("O", CultureInfo.InvariantCulture));
+                WriteInstant(writer, fetched);
         }
         else
         {
             writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_fromName), from);
             writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_toName), to);
-            writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_dateName), value.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            WriteDate(writer, value.Date);
             writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_rateName), value.Rate);
             writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_providerName), value.Provider);
             writer.WriteBoolean(JsonTokenWriter.EncodedFor(writer, s_isInvertedName), value.IsInverted);
@@ -294,10 +295,39 @@ public sealed class ExchangeRateJsonConverter
                 writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_observedRateName), value.ObservedRate);
 
             if (value.FetchedAtUtc is { } fetched)
-                writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_fetchedAtUtcName), fetched.ToString("O", CultureInfo.InvariantCulture));
+                WriteInstant(writer, fetched);
         }
 
         writer.WriteEndObject();
+    }
+
+    /// <summary>
+    /// Writes the <c>"date"</c> property as an ISO <c>yyyy-MM-dd</c> string, formatted on the stack.
+    /// </summary>
+    /// <param name="writer">The writer that receives the property.</param>
+    /// <param name="date">The observation date.</param>
+    private static void WriteDate(Utf8JsonWriter writer, DateOnly date)
+    {
+        Span<char> buffer = stackalloc char[16];
+        ReadOnlySpan<char> text = date.TryFormat(buffer, out int written, "yyyy-MM-dd", CultureInfo.InvariantCulture)
+            ? buffer[..written]
+            : date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_dateName), text);
+    }
+
+    /// <summary>
+    /// Writes the <c>"fetchedAtUtc"</c> property as a round-trippable (ISO 8601 <c>O</c>) string, formatted on the
+    /// stack.
+    /// </summary>
+    /// <param name="writer">The writer that receives the property.</param>
+    /// <param name="fetchedAtUtc">The instant the rate was fetched.</param>
+    private static void WriteInstant(Utf8JsonWriter writer, DateTimeOffset fetchedAtUtc)
+    {
+        Span<char> buffer = stackalloc char[64];
+        ReadOnlySpan<char> text = fetchedAtUtc.TryFormat(buffer, out int written, "O", CultureInfo.InvariantCulture)
+            ? buffer[..written]
+            : fetchedAtUtc.ToString("O", CultureInfo.InvariantCulture);
+        writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_fetchedAtUtcName), text);
     }
 
     /// <summary>

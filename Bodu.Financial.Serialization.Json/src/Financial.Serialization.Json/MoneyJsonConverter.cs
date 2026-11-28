@@ -101,13 +101,19 @@ public sealed class MoneyJsonConverter
 
         if (_policy == FinancialJsonPolicy.Compact)
         {
-            writer.WriteStringValue(FormatCompact(value));
+            // The amount is padded to the value's minor units, so a unit price prints its finer scale.
+            Span<char> format = stackalloc char[3];
+            FinancialJsonWriter.WriteCompactAmount(
+                writer,
+                value.Amount,
+                FinancialJsonWriter.FixedPointFormat(value.MinorUnits, format),
+                IsoCurrencyCodes.GetIsoCodeOrEmpty(value.Code));
             return;
         }
 
         writer.WriteStartObject();
         writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_amountName), value.Amount);
-        writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_currencyName), value.Code == CurrencyCode.None ? string.Empty : value.Code.ToString());
+        writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_currencyName), IsoCurrencyCodes.GetIsoCodeOrEmpty(value.Code));
 
         // A value materialised at a precision other than its currency's registered minor units - a unit price
         // carried at, say, six decimal places - reports that explicit scale from Money.MinorUnits. Emit it so the
@@ -217,21 +223,5 @@ public sealed class MoneyJsonConverter
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ScaleOutOfRange);
 
         return Money.FromExplicitScale(amount.Value, code, explicitScale);
-    }
-
-    /// <summary>
-    /// Formats a runtime-tagged monetary value for the compact JSON shape: the amount rendered in the invariant
-    /// culture, then a single space, then the ISO code. When the currency is registered, the registered minor-unit
-    /// precision drives the trailing-zero count; otherwise the amount's natural representation is used.
-    /// </summary>
-    /// <param name="value">The value to format.</param>
-    /// <returns>The compact textual representation.</returns>
-    private static string FormatCompact(Money value)
-    {
-        string numericFormat = "F" + value.MinorUnits.ToString(CultureInfo.InvariantCulture);
-        return string.Concat(
-            value.Amount.ToString(numericFormat, CultureInfo.InvariantCulture),
-            " ",
-            value.Code == CurrencyCode.None ? string.Empty : value.Code.ToString());
     }
 }

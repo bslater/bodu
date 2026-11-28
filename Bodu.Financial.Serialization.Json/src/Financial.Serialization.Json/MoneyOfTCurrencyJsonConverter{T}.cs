@@ -99,7 +99,14 @@ public sealed class MoneyOfTCurrencyJsonConverter<TCurrency>
 
         if (_policy == FinancialJsonPolicy.Compact)
         {
-            writer.WriteStringValue(FormatCompact(value));
+            // The amount is rendered with no grouping, padded to the currency's minor units.
+            CurrencyMetadataDescriptor metadata = CurrencyMetadata<TCurrency>.Value;
+            Span<char> format = stackalloc char[3];
+            FinancialJsonWriter.WriteCompactAmount(
+                writer,
+                value.Amount,
+                FinancialJsonWriter.FixedPointFormat(metadata.MinorUnits, format),
+                metadata.IsoCode);
             return;
         }
 
@@ -204,21 +211,5 @@ public sealed class MoneyOfTCurrencyJsonConverter<TCurrency>
                     currency,
                     expectedIso))
             : new Money<TCurrency>(amount.Value);
-    }
-
-    /// <summary>
-    /// Formats a monetary value for the compact JSON shape: the amount rendered in the invariant culture with no
-    /// grouping, then a single space, then the ISO code.
-    /// </summary>
-    /// <param name="value">The value to format.</param>
-    /// <returns>The compact textual representation.</returns>
-    private static string FormatCompact(Money<TCurrency> value)
-    {
-        CurrencyMetadataDescriptor metadata = CurrencyMetadata<TCurrency>.Value;
-        string numericFormat = "F" + metadata.MinorUnits.ToString(CultureInfo.InvariantCulture);
-        return string.Concat(
-            value.Amount.ToString(numericFormat, CultureInfo.InvariantCulture),
-            " ",
-            metadata.IsoCode);
     }
 }

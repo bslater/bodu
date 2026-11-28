@@ -86,7 +86,7 @@ public sealed class MoneyBagJsonConverter
         {
             writer.WriteStartObject();
             foreach (Money balance in value)
-                writer.WriteNumber(balance.Code.ToString(), balance.Amount);
+                writer.WriteNumber(IsoCurrencyCodes.GetName(balance.Code), balance.Amount);
             writer.WriteEndObject();
             return;
         }
@@ -94,7 +94,7 @@ public sealed class MoneyBagJsonConverter
         writer.WriteStartObject();
         writer.WriteStartObject(JsonTokenWriter.EncodedFor(writer, s_balancesName));
         foreach (Money balance in value)
-            writer.WriteNumber(balance.Code.ToString(), balance.Amount);
+            writer.WriteNumber(IsoCurrencyCodes.GetName(balance.Code), balance.Amount);
         writer.WriteEndObject();
         writer.WriteEndObject();
     }

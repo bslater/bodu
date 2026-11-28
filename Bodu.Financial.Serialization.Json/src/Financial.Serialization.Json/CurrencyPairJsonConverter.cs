@@ -78,12 +78,13 @@ public sealed class CurrencyPairJsonConverter
     {
         ThrowHelper.ThrowIfNull(writer);
 
-        string from = value.From == CurrencyCode.None ? string.Empty : value.From.ToString();
-        string to = value.To == CurrencyCode.None ? string.Empty : value.To.ToString();
+        string from = IsoCurrencyCodes.GetIsoCodeOrEmpty(value.From);
+        string to = IsoCurrencyCodes.GetIsoCodeOrEmpty(value.To);
 
         if (_policy == FinancialJsonPolicy.Compact)
         {
-            writer.WriteStringValue($"{from}/{to}");
+            Span<char> pair = stackalloc char[16];
+            writer.WriteStringValue(FinancialJsonWriter.FormatPair(from, to, pair));
             return;
         }
 

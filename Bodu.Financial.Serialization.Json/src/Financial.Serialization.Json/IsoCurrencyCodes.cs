@@ -10,20 +10,43 @@ using Bodu.Financial.Currencies;
 namespace Bodu.Financial.Serialization.Json;
 
 /// <summary>
-/// Resolves the ISO 4217 alphabetic codes the converters read to <see cref="CurrencyCode" /> members, caching the
-/// answers <see cref="CurrencyInfo.TryGetCurrencyCode(string, out CurrencyCode)" /> gives so that a code is resolved
-/// without allocating its text or parsing the enumeration.
+/// Resolves the ISO 4217 alphabetic codes the converters read to <see cref="CurrencyCode" /> members, and names the
+/// members they write, caching the answers <see cref="CurrencyInfo.TryGetCurrencyCode(string, out CurrencyCode)" /> and
+/// <see cref="Enum.ToString()" /> give so that neither allocates nor parses the enumeration.
 /// </summary>
 /// <remarks>
 /// <see cref="CurrencyInfo.TryGetCurrencyCode(string, out CurrencyCode)" /> resolves the name of a
 /// <see cref="CurrencyCode" /> member and nothing else. The cache holds its answer for the name of every member and is
 /// built on first use; text the cache does not hold is passed to the method itself, so every answer is the one the
-/// method gives.
+/// method gives. The names the members are written as are the ones <see cref="Enum.ToString()" /> returns.
 /// </remarks>
 internal static class IsoCurrencyCodes
 {
     /// <summary>The resolved members and their names, keyed by the three characters of the name.</summary>
     private static readonly FrozenDictionary<long, (CurrencyCode Code, string IsoCode)> s_resolved = Build();
+
+    /// <summary>The name <see cref="Enum.ToString()" /> gives each member.</summary>
+    private static readonly FrozenDictionary<CurrencyCode, string> s_names =
+        Enum.GetValues<CurrencyCode>().Distinct().ToFrozenDictionary(code => code, code => code.ToString());
+
+    /// <summary>
+    /// Returns the name of <paramref name="code" />, as <see cref="Enum.ToString()" /> gives it.
+    /// </summary>
+    /// <param name="code">The currency to name.</param>
+    /// <returns>The member's name, or the numeric value of a value that is not a member.</returns>
+    internal static string GetName(CurrencyCode code) =>
+        s_names.TryGetValue(code, out string? name) ? name : code.ToString();
+
+    /// <summary>
+    /// Returns the ISO code the converters write for <paramref name="code" />: nothing for
+    /// <see cref="CurrencyCode.None" />, and its name otherwise.
+    /// </summary>
+    /// <param name="code">The currency to name.</param>
+    /// <returns>
+    /// The empty string for <see cref="CurrencyCode.None" />; otherwise the name <see cref="GetName" /> returns.
+    /// </returns>
+    internal static string GetIsoCodeOrEmpty(CurrencyCode code) =>
+        code == CurrencyCode.None ? string.Empty : GetName(code);
 
     /// <summary>
     /// Resolves <paramref name="text" /> as <see cref="CurrencyInfo.TryGetCurrencyCode(string, out CurrencyCode)" />

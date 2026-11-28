@@ -74,7 +74,8 @@ public sealed class CalculatedMoneyJsonConverter
 
         if (_policy == FinancialJsonPolicy.Compact)
         {
-            writer.WriteStringValue(FormatCompact(value));
+            // The amount is rendered verbatim, so the trailing zeros it carries are preserved.
+            FinancialJsonWriter.WriteCompactAmount(writer, value.Amount, default, IsoCurrencyCodes.GetIsoCodeOrEmpty(value.Code));
             return;
         }
 
@@ -83,7 +84,7 @@ public sealed class CalculatedMoneyJsonConverter
         // Write the amount verbatim: CalculatedMoney is unrounded, so its decimal already carries every significant
         // digit and any trailing zeros, and System.Text.Json renders a decimal at its stored scale.
         writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_amountName), value.Amount);
-        writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_currencyName), value.Code == CurrencyCode.None ? string.Empty : value.Code.ToString());
+        writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_currencyName), IsoCurrencyCodes.GetIsoCodeOrEmpty(value.Code));
         writer.WriteEndObject();
     }
 
@@ -176,16 +177,4 @@ public sealed class CalculatedMoneyJsonConverter
 
         return new CalculatedMoney(amount.Value, code);
     }
-
-    /// <summary>
-    /// Formats an unrounded monetary value for the compact JSON shape: the amount rendered verbatim in the invariant
-    /// culture, then a single space, then the ISO code. Trailing zeros carried by the amount are preserved.
-    /// </summary>
-    /// <param name="value">The value to format.</param>
-    /// <returns>The compact textual representation.</returns>
-    private static string FormatCompact(CalculatedMoney value) =>
-        string.Concat(
-            value.Amount.ToString(CultureInfo.InvariantCulture),
-            " ",
-            value.Code == CurrencyCode.None ? string.Empty : value.Code.ToString());
 }
