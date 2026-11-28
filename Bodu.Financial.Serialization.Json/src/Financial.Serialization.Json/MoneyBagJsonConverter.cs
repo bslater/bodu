@@ -35,11 +35,11 @@ public sealed class MoneyBagJsonConverter
     /// <summary>The index of <c>"balances"</c> in <see cref="s_propertyNames" />.</summary>
     private const int BalancesProperty = 0;
 
-    /// <summary>The property names the wrapped form reads, compared ignoring case.</summary>
-    private static readonly string[] s_propertyNames = ["balances"];
-
-    /// <summary>The <c>"balances"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"balances"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_balancesName = JsonEncodedText.Encode("balances");
+
+    /// <summary>The property names the wrapped form reads, compared ignoring case and indexed by the constants above.</summary>
+    private static readonly JsonEncodedText[] s_propertyNames = [s_balancesName];
 
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;

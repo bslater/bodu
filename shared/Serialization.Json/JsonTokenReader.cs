@@ -66,7 +66,7 @@ internal static class JsonTokenReader
     /// <exception cref="JsonException">
     /// The token after the previous value is not a property name, or the input ends after a property name.
     /// </exception>
-    internal static bool TryReadProperty(ref Utf8JsonReader reader, scoped ReadOnlySpan<string> names, out int index)
+    internal static bool TryReadProperty(ref Utf8JsonReader reader, scoped ReadOnlySpan<JsonEncodedText> names, out int index)
     {
         index = -1;
         if (!reader.Read() || reader.TokenType == JsonTokenType.EndObject)
@@ -75,17 +75,7 @@ internal static class JsonTokenReader
         if (reader.TokenType != JsonTokenType.PropertyName)
             throw new JsonException(JsonResourceStrings.Json_Invalid_ExpectedPropertyName);
 
-        int length = GetValueLength(ref reader);
-        Span<char> buffer = length <= StackBufferLength ? stackalloc char[StackBufferLength] : new char[length];
-        ReadOnlySpan<char> name = buffer[..reader.CopyString(buffer)];
-        for (int i = 0; i < names.Length; i++)
-        {
-            if (name.Equals(names[i], StringComparison.OrdinalIgnoreCase))
-            {
-                index = i;
-                break;
-            }
-        }
+        index = IndexOfName(ref reader, names);
 
         return reader.Read() ? true : throw new JsonException(JsonResourceStrings.Json_Invalid_UnexpectedEnd);
     }
@@ -102,12 +92,16 @@ internal static class JsonTokenReader
     /// <see langword="false" />.
     /// </returns>
     /// <remarks>
-    /// A number token is parsed from its raw text, which is ASCII and widens one byte to one character, so a value
-    /// wider or more precise than the reader's typed getters return is not truncated.
+    /// A number token is parsed from its raw text, so a value wider or more precise than the reader's typed getters
+    /// return is not truncated. That text is ASCII, which the UTF-8 overload of <c>TryParse</c> parses in place, as the
+    /// UTF-16 overload parses the same characters; a string token is unescaped and parsed by the UTF-16 overload.
     /// </remarks>
     internal static bool TryParseNumber<T>(ref Utf8JsonReader reader, NumberStyles style, [MaybeNullWhen(false)] out T value)
         where T : INumberBase<T>
     {
+        if (reader.TokenType == JsonTokenType.Number && !reader.HasValueSequence)
+            return T.TryParse(reader.ValueSpan, style, CultureInfo.InvariantCulture, out value);
+
         if (reader.TokenType is not (JsonTokenType.Number or JsonTokenType.String))
         {
             value = default;
@@ -118,9 +112,7 @@ internal static class JsonTokenReader
         Span<char> buffer = length <= StackBufferLength ? stackalloc char[StackBufferLength] : new char[length];
         int written = reader.TokenType == JsonTokenType.String
             ? reader.CopyString(buffer)
-            : reader.HasValueSequence
-                ? Encoding.UTF8.GetChars(reader.ValueSequence, buffer)
-                : Encoding.UTF8.GetChars(reader.ValueSpan, buffer);
+            : Encoding.UTF8.GetChars(reader.ValueSequence, buffer);
 
         return T.TryParse(buffer[..written], style, CultureInfo.InvariantCulture, out value);
     }
@@ -180,6 +172,41 @@ internal static class JsonTokenReader
     /// <returns>The exception to throw.</returns>
     internal static JsonException PropertyMustBeNumber(string propertyName) =>
         new(string.Format(CultureInfo.CurrentCulture, JsonResourceStrings.Json_Invalid_PropertyMustBeNumber, propertyName));
+
+    /// <summary>
+    /// Returns the index in <paramref name="names" /> of the current property name, compared ignoring case.
+    /// </summary>
+    /// <param name="reader">The reader positioned at a property name.</param>
+    /// <param name="names">The property names to compare with.</param>
+    /// <returns>The index of the name the property's name matches, or <c>-1</c> when it matches none.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The name is not valid UTF-8, or an escape in it leaves a surrogate unpaired.
+    /// </exception>
+    /// <remarks>
+    /// The writers emit the names exactly, so the token is first compared with each name's UTF-8 in place, which
+    /// allocates and copies nothing; a name that matches exactly also matches ignoring case, and the names differ from
+    /// each other ignoring case. Any other name is unescaped and compared with the same
+    /// <see cref="StringComparison.OrdinalIgnoreCase" /> comparison as before.
+    /// </remarks>
+    private static int IndexOfName(ref Utf8JsonReader reader, scoped ReadOnlySpan<JsonEncodedText> names)
+    {
+        for (int i = 0; i < names.Length; i++)
+        {
+            if (reader.ValueTextEquals(names[i].EncodedUtf8Bytes))
+                return i;
+        }
+
+        int length = GetValueLength(ref reader);
+        Span<char> buffer = length <= StackBufferLength ? stackalloc char[StackBufferLength] : new char[length];
+        ReadOnlySpan<char> name = buffer[..reader.CopyString(buffer)];
+        for (int i = 0; i < names.Length; i++)
+        {
+            if (name.Equals(names[i].Value, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+
+        return -1;
+    }
 
     /// <summary>
     /// Returns the length of the current token's raw UTF-8 value, which bounds the length of its text: transcoding and

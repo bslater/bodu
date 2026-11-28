@@ -91,30 +91,46 @@ public sealed class IntervalJsonConverter<T>
     /// <summary>The index of <c>"max"</c>, the <see cref="NumericsJsonPolicy.Lenient" /> alias of <c>"upper"</c>, in <see cref="s_propertyNames" />.</summary>
     private const int MaxProperty = 8;
 
-    /// <summary>The property names the object form reads, compared ignoring case; the aliases are honored only under <see cref="NumericsJsonPolicy.Lenient" />.</summary>
-    private static readonly string[] s_propertyNames =
-        ["lower", "upper", "lowerInclusive", "upperInclusive", "lowerUnbounded", "upperUnbounded", "empty", "min", "max"];
-
-    /// <summary>The <c>"lower"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"lower"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_lowerName = JsonEncodedText.Encode("lower");
 
-    /// <summary>The <c>"upper"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"upper"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_upperName = JsonEncodedText.Encode("upper");
 
-    /// <summary>The <c>"lowerInclusive"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"lowerInclusive"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_lowerInclusiveName = JsonEncodedText.Encode("lowerInclusive");
 
-    /// <summary>The <c>"upperInclusive"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"upperInclusive"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_upperInclusiveName = JsonEncodedText.Encode("upperInclusive");
 
-    /// <summary>The <c>"lowerUnbounded"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"lowerUnbounded"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_lowerUnboundedName = JsonEncodedText.Encode("lowerUnbounded");
 
-    /// <summary>The <c>"upperUnbounded"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"upperUnbounded"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_upperUnboundedName = JsonEncodedText.Encode("upperUnbounded");
 
-    /// <summary>The <c>"empty"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"empty"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_emptyName = JsonEncodedText.Encode("empty");
+
+    /// <summary>The <c>"min"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_minName = JsonEncodedText.Encode("min");
+
+    /// <summary>The <c>"max"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_maxName = JsonEncodedText.Encode("max");
+
+    /// <summary>The property names the object form reads, compared ignoring case and indexed by the constants above; the aliases are honored only under <see cref="NumericsJsonPolicy.Lenient" />.</summary>
+    private static readonly JsonEncodedText[] s_propertyNames =
+    [
+        s_lowerName,
+        s_upperName,
+        s_lowerInclusiveName,
+        s_upperInclusiveName,
+        s_lowerUnboundedName,
+        s_upperUnboundedName,
+        s_emptyName,
+        s_minName,
+        s_maxName,
+    ];
 
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;

@@ -73,36 +73,46 @@ public sealed class ExchangeRateJsonConverter
     /// <summary>The index of <c>"fetchedAtUtc"</c> in <see cref="s_propertyNames" />.</summary>
     private const int FetchedAtUtcProperty = 8;
 
-    /// <summary>The property names the canonical and compact shapes read, compared ignoring case.</summary>
-    private static readonly string[] s_propertyNames =
-        ["from", "to", "pair", "date", "rate", "provider", "isInverted", "observedRate", "fetchedAtUtc"];
-
-    /// <summary>The <c>"from"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"from"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_fromName = JsonEncodedText.Encode("from");
 
-    /// <summary>The <c>"to"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"to"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_toName = JsonEncodedText.Encode("to");
 
-    /// <summary>The <c>"pair"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"pair"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_pairName = JsonEncodedText.Encode("pair");
 
-    /// <summary>The <c>"date"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"date"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_dateName = JsonEncodedText.Encode("date");
 
-    /// <summary>The <c>"rate"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"rate"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_rateName = JsonEncodedText.Encode("rate");
 
-    /// <summary>The <c>"provider"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"provider"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_providerName = JsonEncodedText.Encode("provider");
 
-    /// <summary>The <c>"isInverted"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"isInverted"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_isInvertedName = JsonEncodedText.Encode("isInverted");
 
-    /// <summary>The <c>"observedRate"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"observedRate"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_observedRateName = JsonEncodedText.Encode("observedRate");
 
-    /// <summary>The <c>"fetchedAtUtc"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"fetchedAtUtc"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_fetchedAtUtcName = JsonEncodedText.Encode("fetchedAtUtc");
+
+    /// <summary>The property names the canonical and compact shapes read, compared ignoring case and indexed by the constants above.</summary>
+    private static readonly JsonEncodedText[] s_propertyNames =
+    [
+        s_fromName,
+        s_toName,
+        s_pairName,
+        s_dateName,
+        s_rateName,
+        s_providerName,
+        s_isInvertedName,
+        s_observedRateName,
+        s_fetchedAtUtcName,
+    ];
 
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;

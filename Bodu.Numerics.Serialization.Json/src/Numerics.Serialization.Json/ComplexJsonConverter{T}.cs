@@ -54,14 +54,14 @@ public sealed class ComplexJsonConverter<T>
     /// <summary>The index of <c>"imaginary"</c> in <see cref="s_propertyNames" />.</summary>
     private const int ImaginaryProperty = 1;
 
-    /// <summary>The property names the object form reads, compared ignoring case.</summary>
-    private static readonly string[] s_propertyNames = ["real", "imaginary"];
-
-    /// <summary>The <c>"real"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"real"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_realName = JsonEncodedText.Encode("real");
 
-    /// <summary>The <c>"imaginary"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"imaginary"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_imaginaryName = JsonEncodedText.Encode("imaginary");
+
+    /// <summary>The property names the object form reads, compared ignoring case and indexed by the constants above.</summary>
+    private static readonly JsonEncodedText[] s_propertyNames = [s_realName, s_imaginaryName];
 
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;

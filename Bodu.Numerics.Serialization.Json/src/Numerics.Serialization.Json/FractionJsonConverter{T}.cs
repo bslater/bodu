@@ -53,14 +53,14 @@ public sealed class FractionJsonConverter<T>
     /// <summary>The index of <c>"denominator"</c> in <see cref="s_propertyNames" />.</summary>
     private const int DenominatorProperty = 1;
 
-    /// <summary>The property names the object form reads, compared ignoring case.</summary>
-    private static readonly string[] s_propertyNames = ["numerator", "denominator"];
-
-    /// <summary>The <c>"numerator"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"numerator"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_numeratorName = JsonEncodedText.Encode("numerator");
 
-    /// <summary>The <c>"denominator"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"denominator"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_denominatorName = JsonEncodedText.Encode("denominator");
+
+    /// <summary>The property names the object form reads, compared ignoring case and indexed by the constants above.</summary>
+    private static readonly JsonEncodedText[] s_propertyNames = [s_numeratorName, s_denominatorName];
 
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;

@@ -49,14 +49,14 @@ public sealed class BigDecimalJsonConverter
     /// <summary>The index of <c>"scale"</c> in <see cref="s_propertyNames" />.</summary>
     private const int ScaleProperty = 1;
 
-    /// <summary>The property names the object form reads, compared ignoring case.</summary>
-    private static readonly string[] s_propertyNames = ["unscaledValue", "scale"];
-
-    /// <summary>The <c>"unscaledValue"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"unscaledValue"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_unscaledValueName = JsonEncodedText.Encode("unscaledValue");
 
-    /// <summary>The <c>"scale"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"scale"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_scaleName = JsonEncodedText.Encode("scale");
+
+    /// <summary>The property names the object form reads, compared ignoring case and indexed by the constants above.</summary>
+    private static readonly JsonEncodedText[] s_propertyNames = [s_unscaledValueName, s_scaleName];
 
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;

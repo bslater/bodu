@@ -32,14 +32,14 @@ public sealed class CurrencyPairJsonConverter
     /// <summary>The index of <c>"to"</c> in <see cref="s_propertyNames" />.</summary>
     private const int ToProperty = 1;
 
-    /// <summary>The property names the object form reads, compared ignoring case.</summary>
-    private static readonly string[] s_propertyNames = ["from", "to"];
-
-    /// <summary>The <c>"from"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"from"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_fromName = JsonEncodedText.Encode("from");
 
-    /// <summary>The <c>"to"</c> property name, encoded once for writing.</summary>
+    /// <summary>The <c>"to"</c> property name, encoded once.</summary>
     private static readonly JsonEncodedText s_toName = JsonEncodedText.Encode("to");
+
+    /// <summary>The property names the object form reads, compared ignoring case and indexed by the constants above.</summary>
+    private static readonly JsonEncodedText[] s_propertyNames = [s_fromName, s_toName];
 
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;
