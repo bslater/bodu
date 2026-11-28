@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -15,6 +16,9 @@ namespace Bodu.Text.Yaml.Reader;
 /// </summary>
 internal sealed partial class YamlParser
 {
+    /// <summary>The bytes that end the verbatim run at the start of a double-quoted scalar: its closing quote, an escape, and a line break.</summary>
+    private static readonly SearchValues<byte> s_doubleQuotedStops = SearchValues.Create("\"\\\n\r"u8);
+
     /// <summary>Indicates whether the most recent plain-scalar line scan stopped at a trailing comment, ending the scalar.</summary>
     private bool _plainCommentTerminated;
 
@@ -206,7 +210,22 @@ internal sealed partial class YamlParser
     private string ReadSingleQuoted(int minIndent)
     {
         Advance(); // opening quote
-        var buf = new List<byte>();
+
+        // A scalar that closes on its line without a doubled quote - the usual case - is exactly its source bytes, so
+        // it is found in one search; any other scalar continues byte by byte from where that search stopped.
+        int start = _pos;
+        ReadOnlySpan<byte> rest = _source.AsSpan(start, _length - start);
+        int stop = rest.IndexOfAny((byte)'\'', (byte)'\n', (byte)'\r');
+        if (stop >= 0 && rest[stop] == (byte)'\'' && (stop + 1 == rest.Length || rest[stop + 1] != (byte)'\''))
+        {
+            _pos = start + stop + 1;
+            return Utf8(start, stop);
+        }
+
+        int verbatim = stop < 0 ? rest.Length : stop;
+        var buf = new List<byte>(verbatim + 16);
+        buf.AddRange(rest[..verbatim]);
+        _pos = start + verbatim;
         int pendingBreaks = 0;
 
         while (true)
@@ -261,7 +280,22 @@ internal sealed partial class YamlParser
     private string ReadDoubleQuoted(int minIndent)
     {
         Advance(); // opening quote
-        var buf = new List<byte>();
+
+        // A scalar that closes on its line without an escape - the usual case - is exactly its source bytes, so it is
+        // found in one search; any other scalar continues byte by byte from where that search stopped.
+        int start = _pos;
+        ReadOnlySpan<byte> rest = _source.AsSpan(start, _length - start);
+        int stop = rest.IndexOfAny(s_doubleQuotedStops);
+        if (stop >= 0 && rest[stop] == (byte)'"')
+        {
+            _pos = start + stop + 1;
+            return Utf8(start, stop);
+        }
+
+        int verbatim = stop < 0 ? rest.Length : stop;
+        var buf = new List<byte>(verbatim + 16);
+        buf.AddRange(rest[..verbatim]);
+        _pos = start + verbatim;
         int pendingBreaks = 0;
 
         // Bytes contributed by an escape are content and must survive trailing-whitespace folding; the protected length
