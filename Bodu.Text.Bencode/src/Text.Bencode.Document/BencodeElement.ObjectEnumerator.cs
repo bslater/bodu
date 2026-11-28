@@ -59,14 +59,8 @@ public readonly partial struct BencodeElement
         /// Gets the property at the enumerator's current position.
         /// </summary>
         /// <value>The current property.</value>
-        public readonly BencodeProperty Current
-        {
-            get
-            {
-                (string? name, int valueRow, _) = _document.GetPair(_currentKeyRow);
-                return new BencodeProperty(name, _document, _currentKeyRow, new BencodeElement(_document, valueRow));
-            }
-        }
+        public readonly BencodeProperty Current =>
+            _document.CreateProperty(_currentKeyRow);
 
         /// <summary>
         /// Gets the property at the enumerator's current position.
@@ -112,8 +106,9 @@ public readonly partial struct BencodeElement
             if (_consumed >= _count)
                 return false;
 
+            // Only the position advances here; the key is decoded when Current is read, not once per move as well.
             _currentKeyRow = _nextKeyRow;
-            (_, _, _nextKeyRow) = _document.GetPair(_currentKeyRow);
+            _nextKeyRow = _document.NextPairRow(_currentKeyRow);
             _consumed++;
             return true;
         }
