@@ -35,6 +35,12 @@ public sealed class CurrencyPairJsonConverter
     /// <summary>The property names the object form reads, compared ignoring case.</summary>
     private static readonly string[] s_propertyNames = ["from", "to"];
 
+    /// <summary>The <c>"from"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_fromName = JsonEncodedText.Encode("from");
+
+    /// <summary>The <c>"to"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_toName = JsonEncodedText.Encode("to");
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;
 
@@ -82,8 +88,8 @@ public sealed class CurrencyPairJsonConverter
         }
 
         writer.WriteStartObject();
-        writer.WriteString("from", from);
-        writer.WriteString("to", to);
+        writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_fromName), from);
+        writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_toName), to);
         writer.WriteEndObject();
     }
 

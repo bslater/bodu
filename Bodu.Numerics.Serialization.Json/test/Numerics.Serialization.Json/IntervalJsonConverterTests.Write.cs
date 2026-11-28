@@ -4,13 +4,42 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Numerics;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Unicode;
 
 namespace Bodu.Numerics.Serialization.Json;
 
 public partial class IntervalJsonConverterTests
 {
+    /// <summary>
+    /// Verifies that the property names of the object form are escaped as the writer's encoder escapes text, so an
+    /// encoder that escapes even ASCII letters escapes the names, as it does a name written as a string.
+    /// </summary>
+    [TestMethod]
+    public void Write_WhenEncoderEscapesLetters_ShouldEscapePropertyNamesAsTheEncoderDoes()
+    {
+        JavaScriptEncoder encoder = JavaScriptEncoder.Create(UnicodeRanges.None);
+        var options = new JsonSerializerOptions { Encoder = encoder }.AddNumericsJsonConverters();
+
+        var expected = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(expected, new JsonWriterOptions { Encoder = encoder }))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("lower", 1);
+            writer.WriteBoolean("upperUnbounded", true);
+            writer.WriteBoolean("lowerInclusive", true);
+            writer.WriteEndObject();
+        }
+
+        string json = JsonSerializer.Serialize(Interval<int>.AtLeast(1), options);
+
+        Assert.AreEqual(Encoding.UTF8.GetString(expected.WrittenSpan), json);
+    }
+
     /// <summary>
     /// Verifies that the four half-bounded intervals over <see cref="double" /> anchored at the far infinity are written
     /// under every policy exactly as <see cref="Interval{T}.Empty" /> is, and read back as it.

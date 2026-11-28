@@ -29,6 +29,12 @@ public sealed class CalculatedMoneyJsonConverter
     /// <summary>The property names the object form reads, compared ignoring case.</summary>
     private static readonly string[] s_propertyNames = ["amount", "currency"];
 
+    /// <summary>The <c>"amount"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_amountName = JsonEncodedText.Encode("amount");
+
+    /// <summary>The <c>"currency"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_currencyName = JsonEncodedText.Encode("currency");
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;
 
@@ -76,8 +82,8 @@ public sealed class CalculatedMoneyJsonConverter
 
         // Write the amount verbatim: CalculatedMoney is unrounded, so its decimal already carries every significant
         // digit and any trailing zeros, and System.Text.Json renders a decimal at its stored scale.
-        writer.WriteNumber("amount", value.Amount);
-        writer.WriteString("currency", value.Code == CurrencyCode.None ? string.Empty : value.Code.ToString());
+        writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_amountName), value.Amount);
+        writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_currencyName), value.Code == CurrencyCode.None ? string.Empty : value.Code.ToString());
         writer.WriteEndObject();
     }
 

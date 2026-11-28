@@ -52,6 +52,12 @@ public sealed class BigDecimalJsonConverter
     /// <summary>The property names the object form reads, compared ignoring case.</summary>
     private static readonly string[] s_propertyNames = ["unscaledValue", "scale"];
 
+    /// <summary>The <c>"unscaledValue"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_unscaledValueName = JsonEncodedText.Encode("unscaledValue");
+
+    /// <summary>The <c>"scale"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_scaleName = JsonEncodedText.Encode("scale");
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;
 
@@ -99,9 +105,9 @@ public sealed class BigDecimalJsonConverter
         }
 
         writer.WriteStartObject();
-        writer.WritePropertyName("unscaledValue");
+        writer.WritePropertyName(JsonTokenWriter.EncodedFor(writer, s_unscaledValueName));
         JsonNumberWriter.WriteNumberValue(writer, value.UnscaledValue);
-        writer.WriteNumber("scale", value.Scale);
+        writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_scaleName), value.Scale);
         writer.WriteEndObject();
     }
 

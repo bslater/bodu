@@ -77,6 +77,33 @@ public sealed class ExchangeRateJsonConverter
     private static readonly string[] s_propertyNames =
         ["from", "to", "pair", "date", "rate", "provider", "isInverted", "observedRate", "fetchedAtUtc"];
 
+    /// <summary>The <c>"from"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_fromName = JsonEncodedText.Encode("from");
+
+    /// <summary>The <c>"to"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_toName = JsonEncodedText.Encode("to");
+
+    /// <summary>The <c>"pair"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_pairName = JsonEncodedText.Encode("pair");
+
+    /// <summary>The <c>"date"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_dateName = JsonEncodedText.Encode("date");
+
+    /// <summary>The <c>"rate"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_rateName = JsonEncodedText.Encode("rate");
+
+    /// <summary>The <c>"provider"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_providerName = JsonEncodedText.Encode("provider");
+
+    /// <summary>The <c>"isInverted"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_isInvertedName = JsonEncodedText.Encode("isInverted");
+
+    /// <summary>The <c>"observedRate"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_observedRateName = JsonEncodedText.Encode("observedRate");
+
+    /// <summary>The <c>"fetchedAtUtc"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_fetchedAtUtcName = JsonEncodedText.Encode("fetchedAtUtc");
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;
 
@@ -233,32 +260,32 @@ public sealed class ExchangeRateJsonConverter
 
         if (_policy == FinancialJsonPolicy.Compact)
         {
-            writer.WriteString("pair", $"{from}/{to}");
-            writer.WriteString("date", value.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-            writer.WriteNumber("rate", value.Rate);
-            writer.WriteString("provider", value.Provider);
+            writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_pairName), $"{from}/{to}");
+            writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_dateName), value.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_rateName), value.Rate);
+            writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_providerName), value.Provider);
             if (value.IsInverted)
             {
-                writer.WriteBoolean("isInverted", true);
-                writer.WriteNumber("observedRate", value.ObservedRate);
+                writer.WriteBoolean(JsonTokenWriter.EncodedFor(writer, s_isInvertedName), true);
+                writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_observedRateName), value.ObservedRate);
             }
 
             if (value.FetchedAtUtc is { } fetched)
-                writer.WriteString("fetchedAtUtc", fetched.ToString("O", CultureInfo.InvariantCulture));
+                writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_fetchedAtUtcName), fetched.ToString("O", CultureInfo.InvariantCulture));
         }
         else
         {
-            writer.WriteString("from", from);
-            writer.WriteString("to", to);
-            writer.WriteString("date", value.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-            writer.WriteNumber("rate", value.Rate);
-            writer.WriteString("provider", value.Provider);
-            writer.WriteBoolean("isInverted", value.IsInverted);
+            writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_fromName), from);
+            writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_toName), to);
+            writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_dateName), value.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_rateName), value.Rate);
+            writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_providerName), value.Provider);
+            writer.WriteBoolean(JsonTokenWriter.EncodedFor(writer, s_isInvertedName), value.IsInverted);
             if (value.IsInverted)
-                writer.WriteNumber("observedRate", value.ObservedRate);
+                writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_observedRateName), value.ObservedRate);
 
             if (value.FetchedAtUtc is { } fetched)
-                writer.WriteString("fetchedAtUtc", fetched.ToString("O", CultureInfo.InvariantCulture));
+                writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_fetchedAtUtcName), fetched.ToString("O", CultureInfo.InvariantCulture));
         }
 
         writer.WriteEndObject();

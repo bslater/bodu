@@ -57,6 +57,12 @@ public sealed class ComplexJsonConverter<T>
     /// <summary>The property names the object form reads, compared ignoring case.</summary>
     private static readonly string[] s_propertyNames = ["real", "imaginary"];
 
+    /// <summary>The <c>"real"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_realName = JsonEncodedText.Encode("real");
+
+    /// <summary>The <c>"imaginary"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_imaginaryName = JsonEncodedText.Encode("imaginary");
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;
 
@@ -104,9 +110,9 @@ public sealed class ComplexJsonConverter<T>
         }
 
         writer.WriteStartObject();
-        writer.WritePropertyName("real");
+        writer.WritePropertyName(JsonTokenWriter.EncodedFor(writer, s_realName));
         JsonNumberWriter.WriteNumberValue(writer, value.Real);
-        writer.WritePropertyName("imaginary");
+        writer.WritePropertyName(JsonTokenWriter.EncodedFor(writer, s_imaginaryName));
         JsonNumberWriter.WriteNumberValue(writer, value.Imaginary);
         writer.WriteEndObject();
     }

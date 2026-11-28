@@ -53,6 +53,15 @@ public sealed class MoneyJsonConverter
     /// <summary>The property names the object form reads, compared ignoring case.</summary>
     private static readonly string[] s_propertyNames = ["amount", "currency", "scale"];
 
+    /// <summary>The <c>"amount"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_amountName = JsonEncodedText.Encode("amount");
+
+    /// <summary>The <c>"currency"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_currencyName = JsonEncodedText.Encode("currency");
+
+    /// <summary>The <c>"scale"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_scaleName = JsonEncodedText.Encode("scale");
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;
 
@@ -97,15 +106,15 @@ public sealed class MoneyJsonConverter
         }
 
         writer.WriteStartObject();
-        writer.WriteNumber("amount", value.Amount);
-        writer.WriteString("currency", value.Code == CurrencyCode.None ? string.Empty : value.Code.ToString());
+        writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_amountName), value.Amount);
+        writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_currencyName), value.Code == CurrencyCode.None ? string.Empty : value.Code.ToString());
 
         // A value materialised at a precision other than its currency's registered minor units - a unit price
         // carried at, say, six decimal places - reports that explicit scale from Money.MinorUnits. Emit it so the
         // reader can rebuild the precision, including trailing zeros that decimal.Round drops from the stored amount.
         // Ordinary money, whose reported minor units already match the registry, keeps the historical two-field shape.
         if (value.Code != CurrencyCode.None && value.MinorUnits != Money.Zero(value.Code).MinorUnits)
-            writer.WriteNumber("scale", value.MinorUnits);
+            writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_scaleName), value.MinorUnits);
 
         writer.WriteEndObject();
     }

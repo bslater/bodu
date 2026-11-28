@@ -95,6 +95,27 @@ public sealed class IntervalJsonConverter<T>
     private static readonly string[] s_propertyNames =
         ["lower", "upper", "lowerInclusive", "upperInclusive", "lowerUnbounded", "upperUnbounded", "empty", "min", "max"];
 
+    /// <summary>The <c>"lower"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_lowerName = JsonEncodedText.Encode("lower");
+
+    /// <summary>The <c>"upper"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_upperName = JsonEncodedText.Encode("upper");
+
+    /// <summary>The <c>"lowerInclusive"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_lowerInclusiveName = JsonEncodedText.Encode("lowerInclusive");
+
+    /// <summary>The <c>"upperInclusive"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_upperInclusiveName = JsonEncodedText.Encode("upperInclusive");
+
+    /// <summary>The <c>"lowerUnbounded"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_lowerUnboundedName = JsonEncodedText.Encode("lowerUnbounded");
+
+    /// <summary>The <c>"upperUnbounded"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_upperUnboundedName = JsonEncodedText.Encode("upperUnbounded");
+
+    /// <summary>The <c>"empty"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_emptyName = JsonEncodedText.Encode("empty");
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;
 
@@ -144,7 +165,7 @@ public sealed class IntervalJsonConverter<T>
         if (value.IsEmpty)
         {
             writer.WriteStartObject();
-            writer.WriteBoolean("empty", true);
+            writer.WriteBoolean(JsonTokenWriter.EncodedFor(writer, s_emptyName), true);
             writer.WriteEndObject();
             return;
         }
@@ -156,29 +177,29 @@ public sealed class IntervalJsonConverter<T>
         // only its marker - an infinite endpoint has no value and no inclusion.
         if (value.LowerUnbounded)
         {
-            writer.WriteBoolean("lowerUnbounded", true);
+            writer.WriteBoolean(JsonTokenWriter.EncodedFor(writer, s_lowerUnboundedName), true);
         }
         else
         {
-            writer.WritePropertyName("lower");
+            writer.WritePropertyName(JsonTokenWriter.EncodedFor(writer, s_lowerName));
             JsonNumberWriter.WriteNumberValue(writer, value.Lower);
         }
 
         if (value.UpperUnbounded)
         {
-            writer.WriteBoolean("upperUnbounded", true);
+            writer.WriteBoolean(JsonTokenWriter.EncodedFor(writer, s_upperUnboundedName), true);
         }
         else
         {
-            writer.WritePropertyName("upper");
+            writer.WritePropertyName(JsonTokenWriter.EncodedFor(writer, s_upperName));
             JsonNumberWriter.WriteNumberValue(writer, value.Upper);
         }
 
         if (!value.LowerUnbounded)
-            writer.WriteBoolean("lowerInclusive", value.LowerInclusive);
+            writer.WriteBoolean(JsonTokenWriter.EncodedFor(writer, s_lowerInclusiveName), value.LowerInclusive);
 
         if (!value.UpperUnbounded)
-            writer.WriteBoolean("upperInclusive", value.UpperInclusive);
+            writer.WriteBoolean(JsonTokenWriter.EncodedFor(writer, s_upperInclusiveName), value.UpperInclusive);
 
         writer.WriteEndObject();
     }

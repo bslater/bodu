@@ -56,6 +56,12 @@ public sealed class FractionJsonConverter<T>
     /// <summary>The property names the object form reads, compared ignoring case.</summary>
     private static readonly string[] s_propertyNames = ["numerator", "denominator"];
 
+    /// <summary>The <c>"numerator"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_numeratorName = JsonEncodedText.Encode("numerator");
+
+    /// <summary>The <c>"denominator"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_denominatorName = JsonEncodedText.Encode("denominator");
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;
 
@@ -103,9 +109,9 @@ public sealed class FractionJsonConverter<T>
         }
 
         writer.WriteStartObject();
-        writer.WritePropertyName("numerator");
+        writer.WritePropertyName(JsonTokenWriter.EncodedFor(writer, s_numeratorName));
         JsonNumberWriter.WriteNumberValue(writer, value.Numerator);
-        writer.WritePropertyName("denominator");
+        writer.WritePropertyName(JsonTokenWriter.EncodedFor(writer, s_denominatorName));
         JsonNumberWriter.WriteNumberValue(writer, value.Denominator);
         writer.WriteEndObject();
     }

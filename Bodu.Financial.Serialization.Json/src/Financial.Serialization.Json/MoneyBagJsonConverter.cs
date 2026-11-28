@@ -38,6 +38,9 @@ public sealed class MoneyBagJsonConverter
     /// <summary>The property names the wrapped form reads, compared ignoring case.</summary>
     private static readonly string[] s_propertyNames = ["balances"];
 
+    /// <summary>The <c>"balances"</c> property name, encoded once for writing.</summary>
+    private static readonly JsonEncodedText s_balancesName = JsonEncodedText.Encode("balances");
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;
 
@@ -89,7 +92,7 @@ public sealed class MoneyBagJsonConverter
         }
 
         writer.WriteStartObject();
-        writer.WriteStartObject("balances");
+        writer.WriteStartObject(JsonTokenWriter.EncodedFor(writer, s_balancesName));
         foreach (Money balance in value)
             writer.WriteNumber(balance.Code.ToString(), balance.Amount);
         writer.WriteEndObject();
