@@ -47,7 +47,7 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
 
         List<TElement> items = [];
         while (reader.Read() && reader.TokenType != BencodeTokenType.EndList)
-            items.Add((TElement)_elementConverter.ReadAsObject(ref reader, typeof(TElement), options)!);
+            items.Add(_elementConverter.Read(ref reader, options));
 
         return Materialize(items);
     }
@@ -73,7 +73,7 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
             if (element is null)
                 throw new BencodeSerializationException(BencodeResourceStrings.Op_NotSupported_NullCollectionElement);
 
-            _elementConverter.WriteAsObject(writer, element, options);
+            _elementConverter.Write(writer, element, options);
             if (state is { HasFailure: true })
                 return;
         }

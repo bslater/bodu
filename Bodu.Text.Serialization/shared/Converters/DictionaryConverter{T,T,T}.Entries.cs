@@ -20,7 +20,7 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 internal sealed partial class DictionaryConverter<TDictionary, TKey, TValue>
 {
     /// <summary>The converter for the value type.</summary>
-    private readonly FormatConverter _valueConverter;
+    private readonly TypedConverter<TValue> _valueConverter;
 
     /// <summary>The kind of key conversion applied between <typeparamref name="TKey" /> and the key's text.</summary>
     private readonly DictionaryKeyKind _keyKind;
@@ -55,7 +55,7 @@ internal sealed partial class DictionaryConverter<TDictionary, TKey, TValue>
         ThrowHelper.ThrowIfNull(valueConverter);
         if (keyKind == DictionaryKeyKind.Enum) ThrowHelper.ThrowIfNull(enumKeys);
 
-        _valueConverter = valueConverter;
+        _valueConverter = new TypedConverter<TValue>(valueConverter);
         _keyKind = keyKind;
         _concrete = concrete && typeof(TDictionary) != typeof(Dictionary<TKey, TValue>);
         _enumKeys = enumKeys;

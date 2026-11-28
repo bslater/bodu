@@ -67,7 +67,7 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
             reader.Read();
             try
             {
-                entries[key] = (TValue)_valueConverter.ReadAsObject(ref reader, typeof(TValue), options)!;
+                entries[key] = _valueConverter.Read(ref reader, options);
             }
             catch (TomlSerializationException ex)
             {
@@ -113,7 +113,7 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
                 writer.WritePropertyName(keyText);
 
                 state?.PushPath(keyText);
-                _valueConverter.WriteAsObject(writer, entry.Value, options);
+                _valueConverter.Write(writer, entry.Value, options);
                 if (state is { HasFailure: true })
                     return;
                 state?.PopPath();

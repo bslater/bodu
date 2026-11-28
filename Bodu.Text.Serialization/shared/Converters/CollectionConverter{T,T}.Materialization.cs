@@ -17,7 +17,7 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 internal sealed partial class CollectionConverter<TCollection, TElement>
 {
     /// <summary>The converter for the element type.</summary>
-    private readonly FormatConverter _elementConverter;
+    private readonly TypedConverter<TElement> _elementConverter;
 
     /// <summary>The strategy used to materialize the collection when reading.</summary>
     private readonly CollectionStrategy _strategy;
@@ -37,7 +37,7 @@ internal sealed partial class CollectionConverter<TCollection, TElement>
     public CollectionConverter(FormatConverter elementConverter, CollectionStrategy strategy)
     {
         ThrowHelper.ThrowIfNull(elementConverter);
-        _elementConverter = elementConverter;
+        _elementConverter = new TypedConverter<TElement>(elementConverter);
         _strategy = strategy == CollectionStrategy.ConcreteCollection && typeof(TCollection) == typeof(List<TElement>)
             ? CollectionStrategy.ListAssignable
             : strategy;

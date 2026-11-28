@@ -50,7 +50,7 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
         {
             try
             {
-                items.Add((TElement)_elementConverter.ReadAsObject(ref reader, typeof(TElement), options)!);
+                items.Add(_elementConverter.Read(ref reader, options));
             }
             catch (TomlSerializationException ex)
             {
@@ -96,7 +96,7 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
                     throw new TomlSerializationException(TomlResourceStrings.Op_NotSupported_NullCollectionElement);
 
                 state?.PushPath("[" + index.ToString(CultureInfo.InvariantCulture) + "]");
-                _elementConverter.WriteAsObject(writer, element, options);
+                _elementConverter.Write(writer, element, options);
                 if (state is { HasFailure: true })
                     return;
                 state?.PopPath();

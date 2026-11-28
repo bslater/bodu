@@ -51,6 +51,80 @@ internal static class ChildBinder
     }
 
     /// <summary>
+    /// Reads a child value of <typeparamref name="T" /> keyed by a member or mapping-key segment, without boxing it
+    /// when the converter has a typed form.
+    /// </summary>
+    /// <typeparam name="T">The child's declared type.</typeparam>
+    /// <param name="reader">The reader positioned on the child value's first token.</param>
+    /// <param name="converter">The converter for the child's declared type.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <param name="segment">The path segment for this child (a member or key name).</param>
+    /// <returns>The bound value.</returns>
+    /// <exception cref="YamlSerializationException">The child cannot be bound to the target type.</exception>
+    /// <remarks>
+    /// A converter with no typed form is read through
+    /// <see cref="Read(ref Utf8YamlReader, YamlConverter, Type, YamlSerializerOptions, string)" />, and its result cast
+    /// to <typeparamref name="T" /> outside the binding failure handling, as the container converters always cast it.
+    /// </remarks>
+    internal static T Read<T>(ref Utf8YamlReader reader, in TypedConverter<T> converter, YamlSerializerOptions options, string segment)
+    {
+        if (!converter.IsTyped)
+            return (T)Read(ref reader, converter.Converter, typeof(T), options, segment)!;
+
+        try
+        {
+            return converter.Read(ref reader, options);
+        }
+        catch (YamlSerializationException ex)
+        {
+            reader.StampPosition(ex);
+            ex.Path = YamlSerializationException.CombinePath(segment, ex.Path);
+            throw;
+        }
+        catch (Exception ex) when (ex is (FormatException and not YamlFormatException) or OverflowException or InvalidCastException or ArgumentException)
+        {
+            throw Wrap(ref reader, typeof(T), ex, segment);
+        }
+    }
+
+    /// <summary>
+    /// Reads a child value of <typeparamref name="T" /> keyed by a sequence index, without boxing it when the converter
+    /// has a typed form. The <c>[i]</c> segment text is produced only when a failure occurs.
+    /// </summary>
+    /// <typeparam name="T">The element's declared type.</typeparam>
+    /// <param name="reader">The reader positioned on the child value's first token.</param>
+    /// <param name="converter">The converter for the element's declared type.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <param name="index">The zero-based sequence index of this child.</param>
+    /// <returns>The bound value.</returns>
+    /// <exception cref="YamlSerializationException">The child cannot be bound to the target type.</exception>
+    /// <remarks>
+    /// A converter with no typed form is read through
+    /// <see cref="Read(ref Utf8YamlReader, YamlConverter, Type, YamlSerializerOptions, int)" />, and its result cast to
+    /// <typeparamref name="T" /> outside the binding failure handling, as the container converters always cast it.
+    /// </remarks>
+    internal static T Read<T>(ref Utf8YamlReader reader, in TypedConverter<T> converter, YamlSerializerOptions options, int index)
+    {
+        if (!converter.IsTyped)
+            return (T)Read(ref reader, converter.Converter, typeof(T), options, index)!;
+
+        try
+        {
+            return converter.Read(ref reader, options);
+        }
+        catch (YamlSerializationException ex)
+        {
+            reader.StampPosition(ex);
+            ex.Path = YamlSerializationException.CombinePath(IndexSegment(index), ex.Path);
+            throw;
+        }
+        catch (Exception ex) when (ex is (FormatException and not YamlFormatException) or OverflowException or InvalidCastException or ArgumentException)
+        {
+            throw Wrap(ref reader, typeof(T), ex, IndexSegment(index));
+        }
+    }
+
+    /// <summary>
     /// Reads a child mapping into an <see cref="ObjectPopulation" /> for a member populated under
     /// <see cref="Text.Serialization.ObjectCreationHandling.Populate" />, attaching the member's path segment to any
     /// binding failure.

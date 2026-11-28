@@ -60,7 +60,7 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
             string keyText = reader.GetString();
             TKey key = ParseKey(keyText);
             reader.Read();
-            entries[key] = (TValue)ChildBinder.Read(ref reader, _valueConverter, typeof(TValue), options, keyText)!;
+            entries[key] = ChildBinder.Read(ref reader, _valueConverter, options, keyText);
         }
 
         return Materialize(entries);
@@ -96,7 +96,7 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
 
                 state?.PushPath(keyText);
                 writer.WritePropertyName(keyText);
-                _valueConverter.WriteAsObject(writer, entry.Value, options);
+                _valueConverter.Write(writer, entry.Value, options);
                 state?.PopPath();
             }
 

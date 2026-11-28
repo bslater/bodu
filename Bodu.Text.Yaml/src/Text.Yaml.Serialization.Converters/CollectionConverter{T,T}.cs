@@ -49,7 +49,7 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
         int index = 0;
         while (reader.Read() && reader.TokenType != YamlTokenType.EndSequence)
         {
-            items.Add((TElement)ChildBinder.Read(ref reader, _elementConverter, typeof(TElement), options, index)!);
+            items.Add(ChildBinder.Read(ref reader, _elementConverter, options, index));
             index++;
         }
 
@@ -78,7 +78,7 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
                     break;
 
                 state?.PushPath(index);
-                _elementConverter.WriteAsObject(writer, element, options);
+                _elementConverter.Write(writer, element, options);
                 state?.PopPath();
 
                 index++;

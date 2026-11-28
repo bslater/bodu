@@ -156,4 +156,27 @@ public abstract class YamlConverter<T>
 
         Write(writer, (T)value!, options);
     }
+
+    /// <summary>
+    /// Writes a value of type <typeparamref name="T" /> without boxing it, applying the same checks as
+    /// <see cref="WriteAsObject" /> before calling <see cref="Write" />.
+    /// </summary>
+    /// <param name="writer">The destination writer.</param>
+    /// <param name="value">The value to write.</param>
+    /// <param name="options">The serializer options in effect.</param>
+    internal void WriteValue(FormatWriter writer, T value, FormatOptions options)
+    {
+        if (writer.WriteStack is { HasFailure: true })
+            return;
+
+#if YAML
+        if (value is null)
+        {
+            writer.WriteNull();
+            return;
+        }
+#endif
+
+        Write(writer, value, options);
+    }
 }

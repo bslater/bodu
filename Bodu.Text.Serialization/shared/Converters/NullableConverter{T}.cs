@@ -24,7 +24,7 @@ internal sealed class NullableConverter<T>
     where T : struct
 {
     /// <summary>The converter for the underlying type.</summary>
-    private readonly FormatConverter _inner;
+    private readonly TypedConverter<T> _inner;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="NullableConverter{T}" /> class.
@@ -36,14 +36,14 @@ internal sealed class NullableConverter<T>
     public NullableConverter(FormatConverter inner)
     {
         ThrowHelper.ThrowIfNull(inner);
-        _inner = inner;
+        _inner = new TypedConverter<T>(inner);
     }
 
     /// <inheritdoc />
     public override T? Read(ref FormatReader reader, Type typeToConvert, FormatOptions options) =>
-        (T)_inner.ReadAsObject(ref reader, typeof(T), options)!;
+        _inner.Read(ref reader, options);
 
     /// <inheritdoc />
     public override void Write(FormatWriter writer, T? value, FormatOptions options) =>
-        _inner.WriteAsObject(writer, value!.Value, options);
+        _inner.Write(writer, value!.Value, options);
 }
