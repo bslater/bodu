@@ -307,7 +307,7 @@ public ref partial struct Utf8TomlWriter
         ThrowHelper.ThrowIfNull(value);
         ThrowIfUnpairedSurrogate(value);
 
-        Emit(new TomlScalarWriterNode(TomlTokenType.String, value));
+        Emit(TomlScalarWriterNode.FromString(value));
     }
 
     /// <summary>
@@ -319,7 +319,7 @@ public ref partial struct Utf8TomlWriter
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
     public readonly void WriteInteger(long value) =>
-        Emit(new TomlScalarWriterNode(TomlTokenType.Integer, value));
+        Emit(TomlScalarWriterNode.FromInt64(value));
 
     /// <summary>
     /// Writes an IEEE 754 binary64 floating-point value.
@@ -330,7 +330,7 @@ public ref partial struct Utf8TomlWriter
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
     public readonly void WriteFloat(double value) =>
-        Emit(new TomlScalarWriterNode(TomlTokenType.Float, value));
+        Emit(TomlScalarWriterNode.FromDouble(value));
 
     /// <summary>
     /// Writes a Boolean value.
@@ -341,7 +341,7 @@ public ref partial struct Utf8TomlWriter
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
     public readonly void WriteBoolean(bool value) =>
-        Emit(new TomlScalarWriterNode(TomlTokenType.Boolean, value));
+        Emit(TomlScalarWriterNode.FromBoolean(value));
 
     /// <summary>
     /// Writes an offset date-time value in RFC 3339 form.
@@ -352,7 +352,7 @@ public ref partial struct Utf8TomlWriter
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
     public readonly void WriteOffsetDateTime(DateTimeOffset value) =>
-        Emit(new TomlScalarWriterNode(TomlTokenType.OffsetDateTime, value));
+        Emit(TomlScalarWriterNode.FromDateTimeOffset(value));
 
     /// <summary>
     /// Writes a local date-time value in RFC 3339 form, without any offset.
@@ -363,7 +363,7 @@ public ref partial struct Utf8TomlWriter
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
     public readonly void WriteLocalDateTime(DateTime value) =>
-        Emit(new TomlScalarWriterNode(TomlTokenType.LocalDateTime, value));
+        Emit(TomlScalarWriterNode.FromDateTime(value));
 
     /// <summary>
     /// Writes a local date value in RFC 3339 form.
@@ -374,7 +374,7 @@ public ref partial struct Utf8TomlWriter
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
     public readonly void WriteLocalDate(DateOnly value) =>
-        Emit(new TomlScalarWriterNode(TomlTokenType.LocalDate, value));
+        Emit(TomlScalarWriterNode.FromDateOnly(value));
 
     /// <summary>
     /// Writes a local time value in RFC 3339 form.
@@ -385,7 +385,7 @@ public ref partial struct Utf8TomlWriter
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
     public readonly void WriteLocalTime(TimeOnly value) =>
-        Emit(new TomlScalarWriterNode(TomlTokenType.LocalTime, value));
+        Emit(TomlScalarWriterNode.FromTimeOnly(value));
 
     /// <summary>
     /// Throws when the document root has already been completed.
