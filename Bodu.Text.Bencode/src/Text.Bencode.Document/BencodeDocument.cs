@@ -562,13 +562,20 @@ public sealed partial class BencodeDocument
         if (!reader.Read())
             throw new BencodeFormatException(BencodeResourceStrings.Format_Invalid_BencodeUnexpectedEndOfData, 0);
 
-        List<Row> rows = [];
-        ReadValue(ref reader, rows, valueStart: 0);
+        var rows = new RowBuilder();
+        try
+        {
+            ReadValue(ref reader, ref rows, valueStart: 0);
 
-        // The reader rejects trailing bytes on the next Read, completing root validation.
-        reader.Read();
+            // The reader rejects trailing bytes on the next Read, completing root validation.
+            reader.Read();
 
-        return [.. rows];
+            return rows.ToArray();
+        }
+        finally
+        {
+            rows.Dispose();
+        }
     }
 
     /// <summary>
@@ -576,7 +583,7 @@ public sealed partial class BencodeDocument
     /// <paramref name="rows" />.
     /// </summary>
     /// <param name="reader">The reader, positioned on the value's first token.</param>
-    /// <param name="rows">The growing flat metadata index to append to.</param>
+    /// <param name="rows">The builder accumulating the flat metadata index.</param>
     /// <param name="valueStart">
     /// The byte offset where the value's encoded form begins - the reader's consumed count captured before the read
     /// that produced the current token.
@@ -584,7 +591,7 @@ public sealed partial class BencodeDocument
     /// <exception cref="BencodeFormatException">
     /// Thrown when the reader is positioned on an unexpected token.
     /// </exception>
-    private static void ReadValue(ref Utf8BencodeReader reader, List<Row> rows, int valueStart)
+    private static void ReadValue(ref Utf8BencodeReader reader, ref RowBuilder rows, int valueStart)
     {
         switch (reader.TokenType)
         {
@@ -595,7 +602,7 @@ public sealed partial class BencodeDocument
                 return;
 
             case BencodeTokenType.ByteString:
-                rows.Add(Row.Bytes(reader.BytesConsumed - reader.ValueSpan.Length, reader.ValueSpan.Length, valueStart, reader.BytesConsumed - valueStart));
+                rows.Add(Row.Bytes(reader.ValueSpan.Length, valueStart, reader.BytesConsumed - valueStart));
                 return;
 
             case BencodeTokenType.StartList:
@@ -610,11 +617,11 @@ public sealed partial class BencodeDocument
                     if (!reader.Read() || reader.TokenType == BencodeTokenType.EndList)
                         break;
 
-                    ReadValue(ref reader, rows, childStart);
+                    ReadValue(ref reader, ref rows, childStart);
                     count++;
                 }
 
-                rows[self] = Row.Container(BencodeValueKind.Array, childCount: count, numberOfRows: rows.Count - self, rawLocation: valueStart, rawLength: reader.BytesConsumed - valueStart);
+                rows.Set(self, Row.Container(BencodeValueKind.Array, childCount: count, numberOfRows: rows.Count - self, rawLocation: valueStart, rawLength: reader.BytesConsumed - valueStart));
                 return;
             }
 
@@ -631,15 +638,15 @@ public sealed partial class BencodeDocument
                         break;
 
                     // The key is a property-name token; store it as a byte-string row.
-                    rows.Add(Row.Bytes(reader.BytesConsumed - reader.ValueSpan.Length, reader.ValueSpan.Length, keyStart, reader.BytesConsumed - keyStart));
+                    rows.Add(Row.Bytes(reader.ValueSpan.Length, keyStart, reader.BytesConsumed - keyStart));
 
                     int pairValueStart = reader.BytesConsumed;
                     reader.Read();
-                    ReadValue(ref reader, rows, pairValueStart);
+                    ReadValue(ref reader, ref rows, pairValueStart);
                     pairs++;
                 }
 
-                rows[self] = Row.Container(BencodeValueKind.Object, childCount: pairs, numberOfRows: rows.Count - self, rawLocation: valueStart, rawLength: reader.BytesConsumed - valueStart);
+                rows.Set(self, Row.Container(BencodeValueKind.Object, childCount: pairs, numberOfRows: rows.Count - self, rawLocation: valueStart, rawLength: reader.BytesConsumed - valueStart));
                 return;
             }
 

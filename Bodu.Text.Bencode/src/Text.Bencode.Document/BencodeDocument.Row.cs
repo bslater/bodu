@@ -25,76 +25,105 @@ public sealed partial class BencodeDocument
     /// <see cref="NumberOfRows" /> records the length of that contiguous run, which is what allows a sibling to be
     /// located by skipping the whole of the preceding subtree in constant time per hop.
     /// </para>
+    /// <para>
+    /// A row holds only what its kind needs, in two 32-bit fields beside the value's encoded extent: a byte string's
+    /// content length (its content ends where its encoded form ends), an integer's 64-bit value, or a container's row
+    /// and child counts. Keeping a row to 20 bytes keeps the index, which has a row for every token, small beside the
+    /// source it describes.
+    /// </para>
     /// </remarks>
     private readonly struct Row
     {
+        /// <summary>The absolute byte offset of the value's complete encoded form.</summary>
+        private readonly int _rawLocation;
+
+        /// <summary>The byte length of the value's complete encoded form.</summary>
+        private readonly int _rawLength;
+
+        /// <summary>A byte string's content length, the low 32 bits of an integer, or a container's subtree row count.</summary>
+        private readonly int _first;
+
+        /// <summary>The high 32 bits of an integer, or a container's child count; otherwise zero.</summary>
+        private readonly int _second;
+
+        /// <summary>The <see cref="BencodeValueKind" /> of the row, narrowed to a byte.</summary>
+        private readonly byte _kind;
+
+        /// <summary>Whether an integer row holds the unchecked bit pattern of an unsigned value above <see cref="long.MaxValue" />.</summary>
+        private readonly bool _integerExceedsInt64;
+
         /// <summary>
         /// Initializes a new instance of the <see cref="Row" /> struct.
         /// </summary>
         /// <param name="kind">The kind of value the row represents.</param>
-        /// <param name="location">The absolute byte offset of a byte string's content; otherwise zero.</param>
-        /// <param name="length">The byte length of a byte string's content; otherwise zero.</param>
-        /// <param name="integer">The decoded value of an integer; otherwise zero.</param>
-        /// <param name="numberOfRows">The number of rows occupied by this value's subtree, including this row.</param>
-        /// <param name="childCount">
-        /// The element count of an array or the pair count of an object; otherwise zero.
+        /// <param name="first">
+        /// A byte string's content length, the low 32 bits of an integer, or a container's subtree row count.
         /// </param>
+        /// <param name="second">The high 32 bits of an integer, or a container's child count; otherwise zero.</param>
         /// <param name="rawLocation">The absolute byte offset of the value's complete encoded form.</param>
         /// <param name="rawLength">The byte length of the value's complete encoded form.</param>
         /// <param name="integerExceedsInt64">
-        /// Whether <paramref name="integer" /> holds the unchecked bit pattern of an unsigned value above
+        /// Whether an integer row holds the unchecked bit pattern of an unsigned value above
         /// <see cref="long.MaxValue" />.
         /// </param>
-        private Row(BencodeValueKind kind, int location, int length, long integer, int numberOfRows, int childCount, int rawLocation, int rawLength, bool integerExceedsInt64)
+        private Row(BencodeValueKind kind, int first, int second, int rawLocation, int rawLength, bool integerExceedsInt64)
         {
-            Kind = kind;
-            Location = location;
-            Length = length;
-            Integer = integer;
-            NumberOfRows = numberOfRows;
-            ChildCount = childCount;
-            RawLocation = rawLocation;
-            RawLength = rawLength;
-            IntegerExceedsInt64 = integerExceedsInt64;
+            _kind = (byte)kind;
+            _first = first;
+            _second = second;
+            _rawLocation = rawLocation;
+            _rawLength = rawLength;
+            _integerExceedsInt64 = integerExceedsInt64;
         }
 
         /// <summary>
         /// Gets the kind of value this row represents.
         /// </summary>
         /// <value>The value kind.</value>
-        public BencodeValueKind Kind { get; }
+        public BencodeValueKind Kind =>
+            (BencodeValueKind)_kind;
 
         /// <summary>
         /// Gets the absolute byte offset of a byte string's content within the owning document's buffer.
         /// </summary>
-        /// <value>The content offset for a <see cref="BencodeValueKind.ByteString" /> row; otherwise zero.</value>
-        public int Location { get; }
+        /// <value>
+        /// The content offset of a <see cref="BencodeValueKind.ByteString" /> row, which is where its length prefix and
+        /// separator end; meaningful only for that kind.
+        /// </value>
+        public int Location =>
+            _rawLocation + _rawLength - _first;
 
         /// <summary>
         /// Gets the byte length of a byte string's content.
         /// </summary>
-        /// <value>The content length for a <see cref="BencodeValueKind.ByteString" /> row; otherwise zero.</value>
-        public int Length { get; }
+        /// <value>
+        /// The content length of a <see cref="BencodeValueKind.ByteString" /> row; meaningful only for that kind.
+        /// </value>
+        public int Length =>
+            _first;
 
         /// <summary>
         /// Gets the decoded value of an integer. When <see cref="IntegerExceedsInt64" /> is set, the property holds the
         /// unchecked bit pattern of an unsigned value above <see cref="long.MaxValue" />.
         /// </summary>
-        /// <value>The value for a <see cref="BencodeValueKind.Integer" /> row; otherwise zero.</value>
-        public long Integer { get; }
+        /// <value>The value of a <see cref="BencodeValueKind.Integer" /> row; meaningful only for that kind.</value>
+        public long Integer =>
+            ((long)_second << 32) | (uint)_first;
 
         /// <summary>
         /// Gets a value indicating whether the integer exceeds <see cref="long.MaxValue" /> and is therefore
         /// representable only as <see cref="ulong" />.
         /// </summary>
         /// <value><see langword="true" /> when <see cref="Integer" /> holds an unsigned bit pattern.</value>
-        public bool IntegerExceedsInt64 { get; }
+        public bool IntegerExceedsInt64 =>
+            _integerExceedsInt64;
 
         /// <summary>
         /// Gets the number of rows occupied by this value's subtree, including this row.
         /// </summary>
         /// <value>The subtree row count, which is always at least one.</value>
-        public int NumberOfRows { get; }
+        public int NumberOfRows =>
+            IsContainer ? _first : 1;
 
         /// <summary>
         /// Gets the number of direct children this value contains.
@@ -103,20 +132,30 @@ public sealed partial class BencodeDocument
         /// The element count for a <see cref="BencodeValueKind.Array" /> row, the key/value pair count for a
         /// <see cref="BencodeValueKind.Object" /> row; otherwise zero.
         /// </value>
-        public int ChildCount { get; }
+        public int ChildCount =>
+            IsContainer ? _second : 0;
 
         /// <summary>
         /// Gets the absolute byte offset of the value's complete encoded form within the owning document's buffer,
         /// including the framing tokens (the <c>i…e</c>, length prefix, or container delimiters).
         /// </summary>
         /// <value>The raw start offset.</value>
-        public int RawLocation { get; }
+        public int RawLocation =>
+            _rawLocation;
 
         /// <summary>
         /// Gets the byte length of the value's complete encoded form.
         /// </summary>
         /// <value>The raw byte length.</value>
-        public int RawLength { get; }
+        public int RawLength =>
+            _rawLength;
+
+        /// <summary>
+        /// Gets a value indicating whether the row describes an array or an object.
+        /// </summary>
+        /// <value><see langword="true" /> for a container row; otherwise <see langword="false" />.</value>
+        private bool IsContainer =>
+            _kind is (byte)BencodeValueKind.Array or (byte)BencodeValueKind.Object;
 
         /// <summary>
         /// Creates a row describing an integer value.
@@ -126,7 +165,7 @@ public sealed partial class BencodeDocument
         /// <param name="rawLength">The byte length of the encoded token.</param>
         /// <returns>A scalar row whose subtree is a single row.</returns>
         public static Row Int(long value, int rawLocation, int rawLength) =>
-            new(BencodeValueKind.Integer, location: 0, length: 0, integer: value, numberOfRows: 1, childCount: 0, rawLocation: rawLocation, rawLength: rawLength, integerExceedsInt64: false);
+            new(BencodeValueKind.Integer, first: (int)value, second: (int)(value >> 32), rawLocation, rawLength, integerExceedsInt64: false);
 
         /// <summary>
         /// Creates a row describing an unsigned integer value above <see cref="long.MaxValue" />.
@@ -136,18 +175,17 @@ public sealed partial class BencodeDocument
         /// <param name="rawLength">The byte length of the encoded token.</param>
         /// <returns>A scalar row whose subtree is a single row.</returns>
         public static Row UInt(ulong value, int rawLocation, int rawLength) =>
-            new(BencodeValueKind.Integer, location: 0, length: 0, integer: unchecked((long)value), numberOfRows: 1, childCount: 0, rawLocation: rawLocation, rawLength: rawLength, integerExceedsInt64: true);
+            new(BencodeValueKind.Integer, first: (int)value, second: (int)(value >> 32), rawLocation, rawLength, integerExceedsInt64: true);
 
         /// <summary>
         /// Creates a row describing a byte string, used both for byte-string values and for dictionary keys.
         /// </summary>
-        /// <param name="location">The absolute byte offset of the content within the owning document's buffer.</param>
-        /// <param name="length">The byte length of the content.</param>
+        /// <param name="length">The byte length of the content, which ends where the encoded form ends.</param>
         /// <param name="rawLocation">The absolute byte offset of the encoded form, including the length prefix.</param>
         /// <param name="rawLength">The byte length of the encoded form.</param>
         /// <returns>A scalar row whose subtree is a single row.</returns>
-        public static Row Bytes(int location, int length, int rawLocation, int rawLength) =>
-            new(BencodeValueKind.ByteString, location: location, length: length, integer: 0, numberOfRows: 1, childCount: 0, rawLocation: rawLocation, rawLength: rawLength, integerExceedsInt64: false);
+        public static Row Bytes(int length, int rawLocation, int rawLength) =>
+            new(BencodeValueKind.ByteString, first: length, second: 0, rawLocation, rawLength, integerExceedsInt64: false);
 
         /// <summary>
         /// Creates a row describing a container, either an array or an object.
@@ -163,6 +201,6 @@ public sealed partial class BencodeDocument
         /// <param name="rawLength">The byte length of the encoded container, including both delimiters.</param>
         /// <returns>A container row spanning the supplied number of subtree rows.</returns>
         public static Row Container(BencodeValueKind kind, int childCount, int numberOfRows, int rawLocation, int rawLength) =>
-            new(kind, location: 0, length: 0, integer: 0, numberOfRows: numberOfRows, childCount: childCount, rawLocation: rawLocation, rawLength: rawLength, integerExceedsInt64: false);
+            new(kind, first: numberOfRows, second: childCount, rawLocation, rawLength, integerExceedsInt64: false);
     }
 }
