@@ -6,6 +6,8 @@
 
 using System.Buffers;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using Bodu.Text.Toml.Reader;
 
@@ -258,8 +260,8 @@ public sealed partial class TomlDocument
     /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
     internal TomlValueKind GetKind(int index)
     {
-        List<TomlReaderRow> rows = EnsureNotDisposed();
-        return ToValueKind(rows[index]);
+        ref readonly TomlReaderRow row = ref RowAt(index);
+        return ToValueKind(row.Kind, row.TokenType);
     }
 
     /// <summary>
@@ -271,7 +273,7 @@ public sealed partial class TomlDocument
     /// <exception cref="InvalidOperationException">Thrown when the element is not a string.</exception>
     internal string GetString(int index)
     {
-        TomlReaderRow row = ScalarRow(index, TomlValueKind.String);
+        ref readonly TomlReaderRow row = ref ScalarRow(index, TomlValueKind.String);
         return Utf8TomlReader.DecodeString(_source!.AsSpan(row.StringContentStart, row.StringContentLength), row.StringHasEscapes);
     }
 
@@ -353,14 +355,14 @@ public sealed partial class TomlDocument
     /// <returns>The scalar row, from which the typed value is decoded by the caller.</returns>
     /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
     /// <exception cref="InvalidOperationException">Thrown when the element is not of the required kind.</exception>
-    private TomlReaderRow ScalarRow(int index, TomlValueKind required)
+    private ref readonly TomlReaderRow ScalarRow(int index, TomlValueKind required)
     {
-        List<TomlReaderRow> rows = EnsureNotDisposed();
-        TomlValueKind kind = ToValueKind(rows[index]);
+        ref readonly TomlReaderRow row = ref RowAt(index);
+        TomlValueKind kind = ToValueKind(row.Kind, row.TokenType);
         if (kind != required)
             throw KindMismatch(required, kind);
 
-        return rows[index];
+        return ref row;
     }
 
     /// <summary>
@@ -372,11 +374,11 @@ public sealed partial class TomlDocument
     /// <exception cref="InvalidOperationException">Thrown when the element is not an array.</exception>
     internal int GetArrayLength(int index)
     {
-        List<TomlReaderRow> rows = EnsureNotDisposed();
-        if (rows[index].Kind != TomlReaderNodeKind.Array)
-            throw KindMismatch(TomlValueKind.Array, ToValueKind(rows[index]));
+        ref readonly TomlReaderRow row = ref RowAt(index);
+        if (row.Kind != TomlReaderNodeKind.Array)
+            throw KindMismatch(TomlValueKind.Array, ToValueKind(row.Kind, row.TokenType));
 
-        return rows[index].ChildCount;
+        return row.ChildCount;
     }
 
     /// <summary>
@@ -392,16 +394,16 @@ public sealed partial class TomlDocument
     /// </exception>
     internal int GetArrayElementRow(int index, int elementIndex)
     {
-        List<TomlReaderRow> rows = EnsureNotDisposed();
-        if (rows[index].Kind != TomlReaderNodeKind.Array)
-            throw KindMismatch(TomlValueKind.Array, ToValueKind(rows[index]));
+        ref readonly TomlReaderRow array = ref RowAt(index);
+        if (array.Kind != TomlReaderNodeKind.Array)
+            throw KindMismatch(TomlValueKind.Array, ToValueKind(array.Kind, array.TokenType));
 
         // Report the public element indexer's parameter name, which is the caller-facing contract for this guard.
-        ThrowHelper.ThrowIfGreaterThanOrEqual((uint)elementIndex, (uint)rows[index].ChildCount, nameof(index));
+        ThrowHelper.ThrowIfGreaterThanOrEqual((uint)elementIndex, (uint)array.ChildCount, nameof(index));
 
-        int child = rows[index].FirstChild;
+        int child = array.FirstChild;
         for (int i = 0; i < elementIndex; i++)
-            child = rows[child].NextSibling;
+            child = RowAt(child).NextSibling;
 
         return child;
     }
@@ -415,11 +417,11 @@ public sealed partial class TomlDocument
     /// <exception cref="InvalidOperationException">Thrown when the element is not a table.</exception>
     internal int GetTablePairCount(int index)
     {
-        List<TomlReaderRow> rows = EnsureNotDisposed();
-        if (rows[index].Kind != TomlReaderNodeKind.Table)
-            throw KindMismatch(TomlValueKind.Table, ToValueKind(rows[index]));
+        ref readonly TomlReaderRow row = ref RowAt(index);
+        if (row.Kind != TomlReaderNodeKind.Table)
+            throw KindMismatch(TomlValueKind.Table, ToValueKind(row.Kind, row.TokenType));
 
-        return rows[index].ChildCount;
+        return row.ChildCount;
     }
 
     /// <summary>
@@ -429,7 +431,7 @@ public sealed partial class TomlDocument
     /// <returns>The row index of the first child, or <c>-1</c> when the container is empty.</returns>
     /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
     internal int FirstChildRow(int index) =>
-        EnsureNotDisposed()[index].FirstChild;
+        RowAt(index).FirstChild;
 
     /// <summary>
     /// Gets the row index of the sibling that follows the value at the supplied row index.
@@ -438,7 +440,7 @@ public sealed partial class TomlDocument
     /// <returns>The row index of the next sibling, or <c>-1</c> when it is the last child.</returns>
     /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
     internal int NextSiblingRow(int index) =>
-        EnsureNotDisposed()[index].NextSibling;
+        RowAt(index).NextSibling;
 
     /// <summary>
     /// Reads a table pair given the row of its value, returning the key, the value's row, and the row of the next pair.
@@ -450,8 +452,8 @@ public sealed partial class TomlDocument
     /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
     internal (string Name, int ValueRow, int NextPairRow) GetPair(int pairRow)
     {
-        List<TomlReaderRow> rows = EnsureNotDisposed();
-        return ((string)rows[pairRow].Key!, pairRow, rows[pairRow].NextSibling);
+        ref readonly TomlReaderRow row = ref RowAt(pairRow);
+        return ((string)row.Key!, pairRow, row.NextSibling);
     }
 
     /// <summary>
@@ -467,9 +469,9 @@ public sealed partial class TomlDocument
     /// <exception cref="InvalidOperationException">Thrown when the element is not a table.</exception>
     internal bool TryGetProperty(int tableIndex, string name, out int valueRow)
     {
-        List<TomlReaderRow> rows = EnsureNotDisposed();
-        if (rows[tableIndex].Kind != TomlReaderNodeKind.Table)
-            throw KindMismatch(TomlValueKind.Table, ToValueKind(rows[tableIndex]));
+        ref readonly TomlReaderRow table = ref RowAt(tableIndex);
+        if (table.Kind != TomlReaderNodeKind.Table)
+            throw KindMismatch(TomlValueKind.Table, ToValueKind(table.Kind, table.TokenType));
 
         // A table the builder indexed resolves the key through the inherited hash index; small tables scan.
         if (_indexedParents is not null && _indexedParents.Contains(tableIndex))
@@ -484,16 +486,17 @@ public sealed partial class TomlDocument
             return false;
         }
 
-        int child = rows[tableIndex].FirstChild;
+        int child = table.FirstChild;
         while (child >= 0)
         {
-            if (string.Equals(rows[child].Key, name, StringComparison.Ordinal))
+            ref readonly TomlReaderRow row = ref RowAt(child);
+            if (string.Equals(row.Key, name, StringComparison.Ordinal))
             {
                 valueRow = child;
                 return true;
             }
 
-            child = rows[child].NextSibling;
+            child = row.NextSibling;
         }
 
         valueRow = 0;
@@ -503,14 +506,15 @@ public sealed partial class TomlDocument
     /// <summary>
     /// Maps a row's node kind and scalar token type to the public value kind.
     /// </summary>
-    /// <param name="row">The row to classify.</param>
+    /// <param name="kind">The row's node kind.</param>
+    /// <param name="tokenType">The row's scalar token type, which distinguishes the scalar kinds.</param>
     /// <returns>The value kind.</returns>
-    private static TomlValueKind ToValueKind(TomlReaderRow row) =>
-        row.Kind switch
+    private static TomlValueKind ToValueKind(TomlReaderNodeKind kind, TomlTokenType tokenType) =>
+        kind switch
         {
             TomlReaderNodeKind.Table => TomlValueKind.Table,
             TomlReaderNodeKind.Array => TomlValueKind.Array,
-            _ => row.TokenType switch
+            _ => tokenType switch
             {
                 TomlTokenType.String => TomlValueKind.String,
                 TomlTokenType.Integer => TomlValueKind.Integer,
@@ -530,6 +534,37 @@ public sealed partial class TomlDocument
     /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
     private List<TomlReaderRow> EnsureNotDisposed() =>
         _rows ?? throw new ObjectDisposedException(nameof(TomlDocument));
+
+    /// <summary>
+    /// Gets a read-only reference to the row at the supplied index, so that reading a field does not copy the whole row
+    /// out of the store.
+    /// </summary>
+    /// <param name="index">The row index.</param>
+    /// <returns>A reference to the row in the store.</returns>
+    /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="index" /> is outside the store, by the store's own indexer as before.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ref readonly TomlReaderRow RowAt(int index)
+    {
+        List<TomlReaderRow> rows = EnsureNotDisposed();
+        Span<TomlReaderRow> span = CollectionsMarshal.AsSpan(rows);
+        if ((uint)index >= (uint)span.Length)
+            ThrowIndexOutOfRange(rows, index);
+
+        return ref span[index];
+    }
+
+    /// <summary>
+    /// Throws the exception the row store's indexer throws for an index outside the store.
+    /// </summary>
+    /// <param name="rows">The row store.</param>
+    /// <param name="index">The index outside the store.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Always.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowIndexOutOfRange(List<TomlReaderRow> rows, int index) =>
+        _ = rows[index];
 
     /// <summary>
     /// Creates the exception thrown when an accessor is invoked on an element of the wrong kind.
