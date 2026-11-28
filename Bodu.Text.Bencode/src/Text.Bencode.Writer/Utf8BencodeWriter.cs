@@ -190,7 +190,7 @@ public ref struct Utf8BencodeWriter
 
         IBufferWriter<byte> sink = CurrentSink();
         sink.Write("l"u8);
-        _frames.Add(new ListFrame(sink));
+        _frames.Add(_root.RentListFrame(sink));
     }
 
     /// <summary>
@@ -208,6 +208,7 @@ public ref struct Utf8BencodeWriter
 
         _frames.RemoveAt(_frames.Count - 1);
         frame.ContentSink.Write("e"u8);
+        _root.ReturnListFrame(frame);
         CompleteValue();
     }
 
@@ -232,7 +233,7 @@ public ref struct Utf8BencodeWriter
         if (_frames.Count >= _maxDepth)
             throw new BencodeSerializationException(string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Op_Invalid_WriterMaxDepthExceeded, _maxDepth));
 
-        _frames.Add(new DictionaryFrame(CurrentSink()));
+        _frames.Add(_root.RentDictionaryFrame(CurrentSink()));
     }
 
     /// <summary>
@@ -291,7 +292,7 @@ public ref struct Utf8BencodeWriter
         }
 
         sink.Write("e"u8);
-        frame.Buffer.Dispose();
+        _root.ReturnDictionaryFrame(frame);
         CompleteValue();
     }
 
@@ -833,11 +834,18 @@ public ref struct Utf8BencodeWriter
 
     /// <summary>
     /// Records the completion of a value: when the enclosing container is a dictionary, the pending key and the byte
-    /// range the value occupies in the dictionary's buffer become a finished entry.
+    /// range the value occupies in the dictionary's buffer become a finished entry, and when the value is the root, the
+    /// frames kept for reuse release their pooled buffers.
     /// </summary>
     private readonly void CompleteValue()
     {
-        if (_frames.Count > 0 && _frames[^1] is DictionaryFrame { HasPendingKey: true } frame)
+        if (_frames.Count == 0)
+        {
+            _root.ReleaseSpareFrames();
+            return;
+        }
+
+        if (_frames[^1] is DictionaryFrame { HasPendingKey: true } frame)
         {
             frame.Entries.Add(new DictionaryEntry(
                 frame.PendingKeyStart,
@@ -865,6 +873,83 @@ public ref struct Utf8BencodeWriter
         /// </summary>
         /// <value>The attached write state, or <see langword="null" />.</value>
         internal BencodeWriteStack? WriteStack { get; set; }
+
+        /// <summary>
+        /// Gets or sets the dictionary frames closed since the root value began, kept so that the next dictionary
+        /// reuses one, its pooled buffer and entry list included, instead of allocating its own.
+        /// </summary>
+        /// <value>The spare dictionary frames, or <see langword="null" /> before the first dictionary closes.</value>
+        private List<DictionaryFrame>? SpareDictionaries { get; set; }
+
+        /// <summary>
+        /// Gets or sets the list frames closed so far, kept so that the next list reuses one.
+        /// </summary>
+        /// <value>The spare list frames, or <see langword="null" /> before the first list closes.</value>
+        private List<ListFrame>? SpareLists { get; set; }
+
+        /// <summary>
+        /// Gets a frame for a dictionary opening over the supplied sink, reusing a spare frame when one is kept.
+        /// </summary>
+        /// <param name="sink">The buffer that receives the dictionary's emission when it closes.</param>
+        /// <returns>An empty dictionary frame over <paramref name="sink" />.</returns>
+        internal DictionaryFrame RentDictionaryFrame(IBufferWriter<byte> sink)
+        {
+            if (SpareDictionaries is not { Count: > 0 } spares)
+                return new DictionaryFrame(sink);
+
+            DictionaryFrame frame = spares[^1];
+            spares.RemoveAt(spares.Count - 1);
+            frame.Sink = sink;
+            return frame;
+        }
+
+        /// <summary>
+        /// Keeps a closed dictionary's frame for reuse, emptied but holding on to its pooled buffer.
+        /// </summary>
+        /// <param name="frame">The frame of the dictionary that has just been emitted.</param>
+        internal void ReturnDictionaryFrame(DictionaryFrame frame)
+        {
+            frame.Clear();
+            (SpareDictionaries ??= []).Add(frame);
+        }
+
+        /// <summary>
+        /// Gets a frame for a list opening over the supplied sink, reusing a spare frame when one is kept.
+        /// </summary>
+        /// <param name="contentSink">The buffer that receives the list's bytes.</param>
+        /// <returns>A list frame over <paramref name="contentSink" />.</returns>
+        internal ListFrame RentListFrame(IBufferWriter<byte> contentSink)
+        {
+            if (SpareLists is not { Count: > 0 } spares)
+                return new ListFrame(contentSink);
+
+            ListFrame frame = spares[^1];
+            spares.RemoveAt(spares.Count - 1);
+            frame.ContentSink = contentSink;
+            return frame;
+        }
+
+        /// <summary>
+        /// Keeps a closed list's frame for reuse.
+        /// </summary>
+        /// <param name="frame">The frame of the list that has just been closed.</param>
+        internal void ReturnListFrame(ListFrame frame) =>
+            (SpareLists ??= []).Add(frame);
+
+        /// <summary>
+        /// Returns the spare dictionary frames' pooled buffers to the pool and drops the frames, once the root value is
+        /// complete, so that the buffers are not held for as long as the writer lives.
+        /// </summary>
+        internal void ReleaseSpareFrames()
+        {
+            if (SpareDictionaries is not { Count: > 0 } spares)
+                return;
+
+            foreach (DictionaryFrame frame in spares)
+                frame.Buffer.Dispose();
+
+            spares.Clear();
+        }
     }
 
     /// <summary>
@@ -891,11 +976,11 @@ public ref struct Utf8BencodeWriter
         }
 
         /// <summary>
-        /// Gets the buffer that receives the list's bytes - the innermost enclosing dictionary's buffer, or the
+        /// Gets or sets the buffer that receives the list's bytes - the innermost enclosing dictionary's buffer, or the
         /// destination output when no dictionary is open above the list.
         /// </summary>
         /// <value>The list's content sink.</value>
-        internal IBufferWriter<byte> ContentSink { get; }
+        internal IBufferWriter<byte> ContentSink { get; set; }
     }
 
     /// <summary>
@@ -915,14 +1000,14 @@ public ref struct Utf8BencodeWriter
         }
 
         /// <summary>
-        /// Gets the buffer that receives the dictionary's emission when it closes.
+        /// Gets or sets the buffer that receives the dictionary's emission when it closes.
         /// </summary>
         /// <value>The dictionary's destination sink.</value>
-        internal IBufferWriter<byte> Sink { get; }
+        internal IBufferWriter<byte> Sink { get; set; }
 
         /// <summary>
         /// Gets the pooled buffer holding the encoded bytes of every entry key and value, in write order; its backing
-        /// array is returned to the pool when the dictionary closes.
+        /// array is returned to the pool once the root value is complete.
         /// </summary>
         /// <value>The dictionary's entry buffer.</value>
         internal PooledBufferBuilder<byte> Buffer { get; } = new();
@@ -957,6 +1042,16 @@ public ref struct Utf8BencodeWriter
         /// </summary>
         /// <value>The pending value's start offset.</value>
         internal int PendingValueStart { get; set; }
+
+        /// <summary>
+        /// Empties the frame for reuse by another dictionary, keeping its buffer's pooled storage.
+        /// </summary>
+        internal void Clear()
+        {
+            Buffer.Reset();
+            Entries.Clear();
+            PendingKeyStart = -1;
+        }
     }
 
     /// <summary>
