@@ -54,8 +54,8 @@ internal sealed class TypeMetadata
     /// <summary>The default value supplied for each constructor parameter when its member is absent.</summary>
     private readonly object?[] _constructorDefaults;
 
-    /// <summary>The compiled construction plan, or <see langword="null" /> when the type cannot be constructed.</summary>
-    private readonly Func<object?[]?, object>? _factory;
+    /// <summary>The compiled construction plan, which takes the read member values and their presence, or <see langword="null" /> when the type cannot be constructed.</summary>
+    private readonly Func<object?[], bool[], object>? _factory;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TypeMetadata" /> class.
@@ -90,7 +90,6 @@ internal sealed class TypeMetadata
         _constructorParameters = constructorParameters;
         _constructorDefaults = constructorDefaults;
         ExtensionData = extensionData;
-        _factory = BuildFactory();
 
         // Members are first expected in write order, the order every format's writer emits them in unless the format
         // reorders keys itself.
@@ -106,6 +105,9 @@ internal sealed class TypeMetadata
         }
 
         _successors[properties.Length] = properties.Length;
+
+        // The plan reads each bound argument from its member's slot, so it is built once the slots are assigned.
+        _factory = BuildFactory();
     }
 
     /// <summary>
@@ -155,12 +157,6 @@ internal sealed class TypeMetadata
     /// <see langword="true" /> when a parameterized constructor is used; otherwise <see langword="false" />.
     /// </value>
     internal bool UsesParameterizedConstructor => _constructor is not null && _constructorParameters.Length > 0;
-
-    /// <summary>
-    /// Gets the number of parameters of the deserialization constructor.
-    /// </summary>
-    /// <value>The constructor parameter count, or zero when a parameterless construction is used.</value>
-    internal int ConstructorParameterCount => _constructorParameters.Length;
 
     /// <summary>
     /// Gets a value indicating whether the type can be instantiated during deserialization.
@@ -247,30 +243,14 @@ internal sealed class TypeMetadata
 #endif
 
     /// <summary>
-    /// Gets the member bound to the constructor parameter at the specified position.
+    /// Constructs an instance of the type from the read member values, passing a parameterized constructor each bound
+    /// member's value, or the parameter's default when that member was not read.
     /// </summary>
-    /// <param name="index">The constructor parameter position.</param>
-    /// <returns>The bound member, or <see langword="null" /> when the parameter is unmapped.</returns>
-    internal PropertyMetadata? GetConstructorParameter(int index) =>
-        _constructorParameters[index];
-
-    /// <summary>
-    /// Gets the default value for the constructor parameter at the specified position.
-    /// </summary>
-    /// <param name="index">The constructor parameter position.</param>
-    /// <returns>The default value.</returns>
-    internal object? GetConstructorDefault(int index) =>
-        _constructorDefaults[index];
-
-    /// <summary>
-    /// Constructs an instance of the type using the supplied constructor arguments.
-    /// </summary>
-    /// <param name="arguments">
-    /// The constructor arguments, or <see langword="null" /> for a parameterless construction.
-    /// </param>
+    /// <param name="values">The read member values, indexed by member slot.</param>
+    /// <param name="present">Whether each member slot was read from the input.</param>
     /// <returns>The new instance.</returns>
-    internal object Construct(object?[]? arguments) =>
-        _factory is not null ? _factory(arguments) : Activator.CreateInstance(Type)!;
+    internal object Construct(object?[] values, bool[] present) =>
+        _factory is not null ? _factory(values, present) : Activator.CreateInstance(Type)!;
 
     /// <summary>
     /// Determines whether the type declares a public parameterless constructor.
@@ -286,17 +266,21 @@ internal sealed class TypeMetadata
     /// <see cref="Activator.CreateInstance(Type)" /> on the deserialization hot path.
     /// </summary>
     /// <returns>
-    /// A delegate constructing an instance from a boxed argument array, or <see langword="null" /> when the type has no
-    /// construction plan (the <see cref="CanConstruct" /> guard rejects such types before construction).
+    /// A delegate constructing an instance from the read member values and their presence, or <see langword="null" />
+    /// when the type has no construction plan (the <see cref="CanConstruct" /> guard rejects such types before
+    /// construction).
     /// </returns>
     /// <remarks>
-    /// A <see langword="null" /> argument assigns the parameter type's default for a non-nullable value-type parameter,
-    /// matching the documented coercion of reflection invocation. Compiled expression trees fall back to the expression
-    /// interpreter where runtime code generation is unavailable.
+    /// A parameter bound to a member takes the member's read value, and the parameter's default when the member was not
+    /// read; an unbound parameter takes its default. The plan reads them in place, so constructing an instance
+    /// allocates no argument array. A <see langword="null" /> argument assigns the parameter type's default for a
+    /// non-nullable value-type parameter, matching the documented coercion of reflection invocation. Compiled
+    /// expression trees fall back to the expression interpreter where runtime code generation is unavailable.
     /// </remarks>
-    private Func<object?[]?, object>? BuildFactory()
+    private Func<object?[], bool[], object>? BuildFactory()
     {
-        ParameterExpression args = Expression.Parameter(typeof(object?[]), "arguments");
+        ParameterExpression values = Expression.Parameter(typeof(object?[]), "values");
+        ParameterExpression present = Expression.Parameter(typeof(bool[]), "present");
 
         if (_constructor is not null && _constructorParameters.Length > 0)
         {
@@ -304,7 +288,14 @@ internal sealed class TypeMetadata
             var arguments = new Expression[parameters.Length];
             for (int i = 0; i < parameters.Length; i++)
             {
-                Expression item = Expression.ArrayIndex(args, Expression.Constant(i));
+                Expression fallback = Expression.ArrayIndex(Expression.Constant(_constructorDefaults), Expression.Constant(i));
+                PropertyMetadata? bound = _constructorParameters[i];
+                Expression item = bound is null
+                    ? fallback
+                    : Expression.Condition(
+                        Expression.ArrayIndex(present, Expression.Constant(bound.SlotIndex)),
+                        Expression.ArrayIndex(values, Expression.Constant(bound.SlotIndex)),
+                        fallback);
                 Type parameterType = parameters[i].ParameterType;
                 arguments[i] = parameterType.IsValueType && Nullable.GetUnderlyingType(parameterType) is null
                     ? Expression.Condition(
@@ -314,8 +305,8 @@ internal sealed class TypeMetadata
                     : Expression.Convert(item, parameterType);
             }
 
-            return Expression.Lambda<Func<object?[]?, object>>(
-                Expression.Convert(Expression.New(_constructor, arguments), typeof(object)), args).Compile();
+            return Expression.Lambda<Func<object?[], bool[], object>>(
+                Expression.Convert(Expression.New(_constructor, arguments), typeof(object)), values, present).Compile();
         }
 
         // Prefer the declared parameterless constructor so a struct that declares one has it invoked (Expression.New
@@ -329,6 +320,6 @@ internal sealed class TypeMetadata
 
         return construct is null
             ? null
-            : Expression.Lambda<Func<object?[]?, object>>(Expression.Convert(construct, typeof(object)), args).Compile();
+            : Expression.Lambda<Func<object?[], bool[], object>>(Expression.Convert(construct, typeof(object)), values, present).Compile();
     }
 }

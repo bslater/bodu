@@ -52,24 +52,8 @@ internal static class ObjectBinder
     /// to each parameter's default), so an <see cref="IOnDeserializing" /> callback necessarily observes those
     /// arguments already applied; for a parameterless constructor the instance is created empty.
     /// </remarks>
-    internal static object Construct(TypeMetadata metadata, object?[] values, bool[] present)
-    {
-        if (metadata.UsesParameterizedConstructor)
-        {
-            object?[] arguments = new object?[metadata.ConstructorParameterCount];
-            for (int i = 0; i < arguments.Length; i++)
-            {
-                PropertyMetadata? parameter = metadata.GetConstructorParameter(i);
-                arguments[i] = parameter is not null && present[parameter.SlotIndex]
-                    ? values[parameter.SlotIndex]
-                    : metadata.GetConstructorDefault(i);
-            }
-
-            return metadata.Construct(arguments);
-        }
-
-        return metadata.Construct(null);
-    }
+    internal static object Construct(TypeMetadata metadata, object?[] values, bool[] present) =>
+        metadata.Construct(values, present);
 
     /// <summary>
     /// Determines whether a member is read into an <see cref="ObjectPopulation" />, so that the members read for it are
