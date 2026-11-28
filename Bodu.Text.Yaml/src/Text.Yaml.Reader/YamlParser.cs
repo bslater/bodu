@@ -19,6 +19,9 @@ namespace Bodu.Text.Yaml.Reader;
 /// </remarks>
 internal sealed partial class YamlParser
 {
+    /// <summary>The most keys a finished mapping's key index may hold and still be kept for reuse by a later mapping.</summary>
+    private const int ReusableKeyIndexCount = 64;
+
     /// <summary>The UTF-8 source buffer being parsed.</summary>
     private readonly byte[] _source;
 
@@ -66,6 +69,9 @@ internal sealed partial class YamlParser
 
     /// <summary>The anchor names the current document has defined, or <see langword="null" /> until a document defines one.</summary>
     private HashSet<string>? _anchorNames;
+
+    /// <summary>The key indexes of finished mappings, kept for the next mapping to reuse; a mapping being parsed holds its own.</summary>
+    private List<Dictionary<string, int>>? _spareKeyIndexes;
 
     /// <summary>Indicates whether a leading <c>---</c> document-start marker has already been consumed.</summary>
     private bool _documentStartConsumed;
@@ -419,7 +425,7 @@ internal sealed partial class YamlParser
     private int ParseBlockMappingCore(int indent, string? anchor, string? tag)
     {
         int mapping = NewContainer(YamlReaderNodeKind.Mapping, _pos, anchor, tag);
-        var keyIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        Dictionary<string, int> keyIndex = RentKeyIndex();
 
         while (true)
         {
@@ -448,6 +454,7 @@ internal sealed partial class YamlParser
             AddMappingChild(mapping, valueRow, keyText, keyOffset, mergeKey, keyIndex);
         }
 
+        ReturnKeyIndex(keyIndex);
         return mapping;
     }
 
@@ -803,6 +810,37 @@ internal sealed partial class YamlParser
 
         AppendChild(mapping, valueRow);
         index[keyText] = valueRow;
+    }
+
+    /// <summary>
+    /// Gets an empty key index for a mapping about to be parsed, reusing one a finished mapping kept.
+    /// </summary>
+    /// <returns>An empty, ordinal key index.</returns>
+    private Dictionary<string, int> RentKeyIndex()
+    {
+        if (_spareKeyIndexes is not { Count: > 0 } spares)
+            return new Dictionary<string, int>(StringComparer.Ordinal);
+
+        Dictionary<string, int> index = spares[^1];
+        spares.RemoveAt(spares.Count - 1);
+        return index;
+    }
+
+    /// <summary>
+    /// Keeps a finished mapping's key index for the next mapping to reuse, emptied.
+    /// </summary>
+    /// <param name="index">The key index of the mapping that has just been parsed.</param>
+    /// <remarks>
+    /// The index of a mapping with more than <see cref="ReusableKeyIndexCount" /> keys is left to the garbage collector
+    /// instead, since emptying it for each later mapping would cost its whole capacity every time.
+    /// </remarks>
+    private void ReturnKeyIndex(Dictionary<string, int> index)
+    {
+        if (index.Count > ReusableKeyIndexCount)
+            return;
+
+        index.Clear();
+        (_spareKeyIndexes ??= []).Add(index);
     }
 
     /// <summary>

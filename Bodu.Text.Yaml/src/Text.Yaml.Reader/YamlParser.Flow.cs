@@ -229,7 +229,6 @@ internal sealed partial class YamlParser
     private int ParseFlowMappingCore()
     {
         int mapping = NewContainer(YamlReaderNodeKind.Mapping, _pos, null, null);
-        var keyIndex = new Dictionary<string, int>(StringComparer.Ordinal);
         Advance(); // '{'
         SkipFlowWhitespace();
 
@@ -238,6 +237,8 @@ internal sealed partial class YamlParser
             Advance();
             return mapping;
         }
+
+        Dictionary<string, int> keyIndex = RentKeyIndex();
 
         while (true)
         {
@@ -297,6 +298,7 @@ internal sealed partial class YamlParser
             throw Error(YamlResourceStrings.Format_Invalid_YamlInvalidFlow);
         }
 
+        ReturnKeyIndex(keyIndex);
         return mapping;
     }
 
