@@ -46,6 +46,37 @@ namespace Bodu.Financial.Serialization.Json;
 public sealed class ExchangeRateJsonConverter
     : JsonConverter<ExchangeRate>
 {
+    /// <summary>The index of <c>"from"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int FromProperty = 0;
+
+    /// <summary>The index of <c>"to"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int ToProperty = 1;
+
+    /// <summary>The index of <c>"pair"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int PairProperty = 2;
+
+    /// <summary>The index of <c>"date"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int DateProperty = 3;
+
+    /// <summary>The index of <c>"rate"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int RateProperty = 4;
+
+    /// <summary>The index of <c>"provider"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int ProviderProperty = 5;
+
+    /// <summary>The index of <c>"isInverted"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int IsInvertedProperty = 6;
+
+    /// <summary>The index of <c>"observedRate"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int ObservedRateProperty = 7;
+
+    /// <summary>The index of <c>"fetchedAtUtc"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int FetchedAtUtcProperty = 8;
+
+    /// <summary>The property names the canonical and compact shapes read, compared ignoring case.</summary>
+    private static readonly string[] s_propertyNames =
+        ["from", "to", "pair", "date", "rate", "provider", "isInverted", "observedRate", "fetchedAtUtc"];
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;
 
@@ -96,83 +127,75 @@ public sealed class ExchangeRateJsonConverter
         bool seenObservedRate = false;
         bool seenFetchedAtUtc = false;
 
-        while (reader.Read())
+        while (JsonTokenReader.TryReadProperty(ref reader, s_propertyNames, out int property))
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                break;
+            switch (property)
+            {
+                case FromProperty:
+                    if (seenFrom || seenPair) throw JsonTokenReader.DuplicateProperty("from");
+                    seenFrom = true;
+                    from = ReadStringProperty(ref reader, "from");
+                    break;
 
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedPropertyName);
+                case ToProperty:
+                    if (seenTo || seenPair) throw JsonTokenReader.DuplicateProperty("to");
+                    seenTo = true;
+                    to = ReadStringProperty(ref reader, "to");
+                    break;
 
-            string propertyName = reader.GetString()!;
-            if (!reader.Read())
-                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_UnexpectedEnd);
+                case PairProperty:
+                    if (seenPair || seenFrom || seenTo) throw JsonTokenReader.DuplicateProperty("pair");
+                    seenPair = true;
+                    (from, to) = ReadCompactPair(ref reader);
+                    break;
 
-            if (string.Equals(propertyName, "from", StringComparison.OrdinalIgnoreCase))
-            {
-                if (seenFrom || seenPair) throw DuplicateProperty("from");
-                seenFrom = true;
-                from = ReadStringProperty(ref reader, "from");
-            }
-            else if (string.Equals(propertyName, "to", StringComparison.OrdinalIgnoreCase))
-            {
-                if (seenTo || seenPair) throw DuplicateProperty("to");
-                seenTo = true;
-                to = ReadStringProperty(ref reader, "to");
-            }
-            else if (string.Equals(propertyName, "pair", StringComparison.OrdinalIgnoreCase))
-            {
-                if (seenPair || seenFrom || seenTo) throw DuplicateProperty("pair");
-                seenPair = true;
-                (from, to) = ReadCompactPair(ref reader);
-            }
-            else if (string.Equals(propertyName, "date", StringComparison.OrdinalIgnoreCase))
-            {
-                if (seenDate) throw DuplicateProperty("date");
-                seenDate = true;
-                date = ReadDateProperty(ref reader, "date");
-            }
-            else if (string.Equals(propertyName, "rate", StringComparison.OrdinalIgnoreCase))
-            {
-                if (seenRate) throw DuplicateProperty("rate");
-                seenRate = true;
-                rate = ReadDecimalProperty(ref reader, "rate");
-            }
-            else if (string.Equals(propertyName, "provider", StringComparison.OrdinalIgnoreCase))
-            {
-                if (seenProvider) throw DuplicateProperty("provider");
-                seenProvider = true;
-                provider = ReadStringProperty(ref reader, "provider");
-            }
-            else if (string.Equals(propertyName, "isInverted", StringComparison.OrdinalIgnoreCase))
-            {
-                if (seenIsInverted) throw DuplicateProperty("isInverted");
-                seenIsInverted = true;
-                isInverted = ReadBoolProperty(ref reader, "isInverted");
-            }
-            else if (string.Equals(propertyName, "observedRate", StringComparison.OrdinalIgnoreCase))
-            {
-                if (seenObservedRate) throw DuplicateProperty("observedRate");
-                seenObservedRate = true;
-                observedRate = ReadDecimalProperty(ref reader, "observedRate");
-            }
-            else if (string.Equals(propertyName, "fetchedAtUtc", StringComparison.OrdinalIgnoreCase))
-            {
-                if (seenFetchedAtUtc) throw DuplicateProperty("fetchedAtUtc");
-                seenFetchedAtUtc = true;
-                fetchedAtUtc = ReadInstantProperty(ref reader, "fetchedAtUtc");
-            }
-            else
-            {
-                reader.Skip();
+                case DateProperty:
+                    if (seenDate) throw JsonTokenReader.DuplicateProperty("date");
+                    seenDate = true;
+                    date = ReadDateProperty(ref reader, "date");
+                    break;
+
+                case RateProperty:
+                    if (seenRate) throw JsonTokenReader.DuplicateProperty("rate");
+                    seenRate = true;
+                    rate = ReadDecimalProperty(ref reader, "rate");
+                    break;
+
+                case ProviderProperty:
+                    if (seenProvider) throw JsonTokenReader.DuplicateProperty("provider");
+                    seenProvider = true;
+                    provider = ReadStringProperty(ref reader, "provider");
+                    break;
+
+                case IsInvertedProperty:
+                    if (seenIsInverted) throw JsonTokenReader.DuplicateProperty("isInverted");
+                    seenIsInverted = true;
+                    isInverted = JsonTokenReader.ReadBoolean(ref reader, "isInverted");
+                    break;
+
+                case ObservedRateProperty:
+                    if (seenObservedRate) throw JsonTokenReader.DuplicateProperty("observedRate");
+                    seenObservedRate = true;
+                    observedRate = ReadDecimalProperty(ref reader, "observedRate");
+                    break;
+
+                case FetchedAtUtcProperty:
+                    if (seenFetchedAtUtc) throw JsonTokenReader.DuplicateProperty("fetchedAtUtc");
+                    seenFetchedAtUtc = true;
+                    fetchedAtUtc = ReadInstantProperty(ref reader, "fetchedAtUtc");
+                    break;
+
+                default:
+                    reader.Skip();
+                    break;
             }
         }
 
-        if (from is null) throw MissingRequiredProperty("from");
-        if (to is null) throw MissingRequiredProperty("to");
-        if (date is null) throw MissingRequiredProperty("date");
-        if (rate is null) throw MissingRequiredProperty("rate");
-        if (provider is null) throw MissingRequiredProperty("provider");
+        if (from is null) throw JsonTokenReader.MissingProperty("from");
+        if (to is null) throw JsonTokenReader.MissingProperty("to");
+        if (date is null) throw JsonTokenReader.MissingProperty("date");
+        if (rate is null) throw JsonTokenReader.MissingProperty("rate");
+        if (provider is null) throw JsonTokenReader.MissingProperty("provider");
 
         if (_policy == FinancialJsonPolicy.Lenient)
         {
@@ -295,8 +318,7 @@ public sealed class ExchangeRateJsonConverter
                 return parsed;
         }
 
-        throw new JsonException(
-            string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_PropertyMustBeNumber, propertyName));
+        throw JsonTokenReader.PropertyMustBeNumber(propertyName);
     }
 
     /// <summary>
@@ -345,34 +367,4 @@ public sealed class ExchangeRateJsonConverter
             : throw new JsonException(
                 string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_PropertyMustBeDateString, propertyName));
     }
-
-    /// <summary>
-    /// Reads a boolean property.
-    /// </summary>
-    /// <param name="reader">The reader positioned at the value.</param>
-    /// <param name="propertyName">The originating property name (used in the error message).</param>
-    /// <returns>The boolean value.</returns>
-    private static bool ReadBoolProperty(ref Utf8JsonReader reader, string propertyName)
-    {
-        return reader.TokenType is JsonTokenType.True or JsonTokenType.False
-            ? reader.GetBoolean()
-            : throw new JsonException(
-                string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_PropertyMustBeBoolean, propertyName));
-    }
-
-    /// <summary>
-    /// Builds a <see cref="JsonException" /> for a duplicate object property.
-    /// </summary>
-    /// <param name="propertyName">The duplicated property name.</param>
-    /// <returns>The exception to throw.</returns>
-    private static JsonException DuplicateProperty(string propertyName) =>
-        new(string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_DuplicateProperty, propertyName));
-
-    /// <summary>
-    /// Builds a <see cref="JsonException" /> for a missing required property.
-    /// </summary>
-    /// <param name="propertyName">The missing property name.</param>
-    /// <returns>The exception to throw.</returns>
-    private static JsonException MissingRequiredProperty(string propertyName) =>
-        new(string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_MissingRequiredProperty, propertyName));
 }

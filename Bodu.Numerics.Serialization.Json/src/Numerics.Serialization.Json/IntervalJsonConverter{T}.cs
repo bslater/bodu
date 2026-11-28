@@ -66,6 +66,37 @@ public sealed class IntervalJsonConverter<T>
     : JsonConverter<Interval<T>>
     where T : INumber<T>
 {
+    /// <summary>The index of <c>"lower"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int LowerProperty = 0;
+
+    /// <summary>The index of <c>"upper"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int UpperProperty = 1;
+
+    /// <summary>The index of <c>"lowerInclusive"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int LowerInclusiveProperty = 2;
+
+    /// <summary>The index of <c>"upperInclusive"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int UpperInclusiveProperty = 3;
+
+    /// <summary>The index of <c>"lowerUnbounded"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int LowerUnboundedProperty = 4;
+
+    /// <summary>The index of <c>"upperUnbounded"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int UpperUnboundedProperty = 5;
+
+    /// <summary>The index of <c>"empty"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int EmptyProperty = 6;
+
+    /// <summary>The index of <c>"min"</c>, the <see cref="NumericsJsonPolicy.Lenient" /> alias of <c>"lower"</c>, in <see cref="s_propertyNames" />.</summary>
+    private const int MinProperty = 7;
+
+    /// <summary>The index of <c>"max"</c>, the <see cref="NumericsJsonPolicy.Lenient" /> alias of <c>"upper"</c>, in <see cref="s_propertyNames" />.</summary>
+    private const int MaxProperty = 8;
+
+    /// <summary>The property names the object form reads, compared ignoring case; the aliases are honored only under <see cref="NumericsJsonPolicy.Lenient" />.</summary>
+    private static readonly string[] s_propertyNames =
+        ["lower", "upper", "lowerInclusive", "upperInclusive", "lowerUnbounded", "upperUnbounded", "empty", "min", "max"];
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;
 
@@ -216,70 +247,66 @@ public sealed class IntervalJsonConverter<T>
         bool upperUnboundedSeen = false;
         bool emptySeen = false;
 
-        while (reader.Read())
+        bool lenient = _policy == NumericsJsonPolicy.Lenient;
+
+        while (JsonTokenReader.TryReadProperty(ref reader, s_propertyNames, out int property))
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                break;
+            switch (property)
+            {
+                case LowerProperty:
+                case MinProperty when lenient:
+                    if (lowerSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateLower);
+                    lowerSeen = true;
+                    lower = ReadEndpointValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_LowerMustBeNumber);
+                    break;
 
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_ExpectedPropertyName);
+                case UpperProperty:
+                case MaxProperty when lenient:
+                    if (upperSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateUpper);
+                    upperSeen = true;
+                    upper = ReadEndpointValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_UpperMustBeNumber);
+                    break;
 
-            string propertyName = reader.GetString()!;
-            if (!reader.Read())
-                throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_UnexpectedEnd);
+                case LowerInclusiveProperty:
+                    if (lowerInclusiveSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateLowerInclusive);
+                    lowerInclusiveSeen = true;
+                    lowerInclusive = JsonTokenReader.ReadBoolean(ref reader, "lowerInclusive");
+                    break;
 
-            if (IsLowerPropertyName(propertyName))
-            {
-                if (lowerSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateLower);
-                lowerSeen = true;
-                lower = ReadEndpointValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_LowerMustBeNumber);
-            }
-            else if (IsUpperPropertyName(propertyName))
-            {
-                if (upperSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateUpper);
-                upperSeen = true;
-                upper = ReadEndpointValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_UpperMustBeNumber);
-            }
-            else if (string.Equals(propertyName, "lowerInclusive", StringComparison.OrdinalIgnoreCase))
-            {
-                if (lowerInclusiveSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateLowerInclusive);
-                lowerInclusiveSeen = true;
-                lowerInclusive = ReadBooleanValue(ref reader, "lowerInclusive");
-            }
-            else if (string.Equals(propertyName, "upperInclusive", StringComparison.OrdinalIgnoreCase))
-            {
-                if (upperInclusiveSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateUpperInclusive);
-                upperInclusiveSeen = true;
-                upperInclusive = ReadBooleanValue(ref reader, "upperInclusive");
-            }
-            else if (string.Equals(propertyName, "lowerUnbounded", StringComparison.OrdinalIgnoreCase))
-            {
-                if (lowerUnboundedSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateLowerUnbounded);
-                lowerUnboundedSeen = true;
-                lowerUnbounded = ReadBooleanValue(ref reader, "lowerUnbounded");
-            }
-            else if (string.Equals(propertyName, "upperUnbounded", StringComparison.OrdinalIgnoreCase))
-            {
-                if (upperUnboundedSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateUpperUnbounded);
-                upperUnboundedSeen = true;
-                upperUnbounded = ReadBooleanValue(ref reader, "upperUnbounded");
-            }
-            else if (string.Equals(propertyName, "empty", StringComparison.OrdinalIgnoreCase))
-            {
-                if (emptySeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateEmpty);
-                emptySeen = true;
-                empty = ReadBooleanValue(ref reader, "empty");
-            }
-            else
-            {
-                reader.Skip();
+                case UpperInclusiveProperty:
+                    if (upperInclusiveSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateUpperInclusive);
+                    upperInclusiveSeen = true;
+                    upperInclusive = JsonTokenReader.ReadBoolean(ref reader, "upperInclusive");
+                    break;
+
+                case LowerUnboundedProperty:
+                    if (lowerUnboundedSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateLowerUnbounded);
+                    lowerUnboundedSeen = true;
+                    lowerUnbounded = JsonTokenReader.ReadBoolean(ref reader, "lowerUnbounded");
+                    break;
+
+                case UpperUnboundedProperty:
+                    if (upperUnboundedSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateUpperUnbounded);
+                    upperUnboundedSeen = true;
+                    upperUnbounded = JsonTokenReader.ReadBoolean(ref reader, "upperUnbounded");
+                    break;
+
+                case EmptyProperty:
+                    if (emptySeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateEmpty);
+                    emptySeen = true;
+                    empty = JsonTokenReader.ReadBoolean(ref reader, "empty");
+                    break;
+
+                default:
+                    reader.Skip();
+                    break;
             }
         }
 
@@ -314,7 +341,7 @@ public sealed class IntervalJsonConverter<T>
 
         if (!lowerIsUnbounded)
         {
-            if (_policy == NumericsJsonPolicy.Lenient)
+            if (lenient)
             {
                 resolvedLowerInclusive = !lowerInclusiveSeen || lowerInclusive;
             }
@@ -328,7 +355,7 @@ public sealed class IntervalJsonConverter<T>
 
         if (!upperIsUnbounded)
         {
-            if (_policy == NumericsJsonPolicy.Lenient)
+            if (lenient)
             {
                 resolvedUpperInclusive = !upperInclusiveSeen || upperInclusive;
             }
@@ -359,28 +386,6 @@ public sealed class IntervalJsonConverter<T>
     /// <returns>The formatted message.</returns>
     private static string FormatEndpointNaNMessage(string propertyName) =>
         string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_IntervalEndpointNaN, propertyName);
-
-    /// <summary>
-    /// Determines whether <paramref name="propertyName" /> matches the lower-endpoint property name, accepting the
-    /// <c>"min"</c> alias when the active policy is <see cref="NumericsJsonPolicy.Lenient" />.
-    /// </summary>
-    /// <param name="propertyName">The property name read from the JSON object.</param>
-    /// <returns><see langword="true" /> when the name matches; otherwise <see langword="false" />.</returns>
-    private bool IsLowerPropertyName(string propertyName) =>
-        string.Equals(propertyName, "lower", StringComparison.OrdinalIgnoreCase)
-        || (_policy == NumericsJsonPolicy.Lenient
-            && string.Equals(propertyName, "min", StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>
-    /// Determines whether <paramref name="propertyName" /> matches the upper-endpoint property name, accepting the
-    /// <c>"max"</c> alias when the active policy is <see cref="NumericsJsonPolicy.Lenient" />.
-    /// </summary>
-    /// <param name="propertyName">The property name read from the JSON object.</param>
-    /// <returns><see langword="true" /> when the name matches; otherwise <see langword="false" />.</returns>
-    private bool IsUpperPropertyName(string propertyName) =>
-        string.Equals(propertyName, "upper", StringComparison.OrdinalIgnoreCase)
-        || (_policy == NumericsJsonPolicy.Lenient
-            && string.Equals(propertyName, "max", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Reads a <typeparamref name="T" />-typed endpoint value from either a JSON number or a JSON string token, using
@@ -417,27 +422,6 @@ public sealed class IntervalJsonConverter<T>
         }
 
         throw new JsonException(typeMismatchMessage);
-    }
-
-    /// <summary>
-    /// Reads a boolean property value, reporting a contract violation when the token is not a JSON boolean.
-    /// </summary>
-    /// <param name="reader">The reader positioned at the value to convert.</param>
-    /// <param name="propertyName">The property name being read, embedded in the error message.</param>
-    /// <returns>The boolean value.</returns>
-    /// <exception cref="JsonException">The token is not <c>true</c> or <c>false</c>.</exception>
-    private static bool ReadBooleanValue(ref Utf8JsonReader reader, string propertyName)
-    {
-        if (reader.TokenType == JsonTokenType.True)
-            return true;
-
-        return reader.TokenType == JsonTokenType.False
-            ? false
-            : throw new JsonException(
-            string.Format(
-                CultureInfo.CurrentCulture,
-                NumericsJsonResourceStrings.Json_Invalid_PropertyMustBeBoolean,
-                propertyName));
     }
 
     /// <summary>

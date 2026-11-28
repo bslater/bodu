@@ -49,6 +49,15 @@ public sealed class FractionJsonConverter<T>
     : JsonConverter<Fraction<T>>
     where T : IBinaryInteger<T>
 {
+    /// <summary>The index of <c>"numerator"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int NumeratorProperty = 0;
+
+    /// <summary>The index of <c>"denominator"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int DenominatorProperty = 1;
+
+    /// <summary>The property names the object form reads, compared ignoring case.</summary>
+    private static readonly string[] s_propertyNames = ["numerator", "denominator"];
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;
 
@@ -153,37 +162,29 @@ public sealed class FractionJsonConverter<T>
         bool numeratorSeen = false;
         bool denominatorSeen = false;
 
-        while (reader.Read())
+        while (JsonTokenReader.TryReadProperty(ref reader, s_propertyNames, out int property))
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                break;
-
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_ExpectedPropertyName);
-
-            string propertyName = reader.GetString()!;
-            if (!reader.Read())
-                throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_UnexpectedEnd);
-
-            if (string.Equals(propertyName, "numerator", StringComparison.OrdinalIgnoreCase))
+            switch (property)
             {
-                if (numeratorSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateNumerator);
-                numeratorSeen = true;
+                case NumeratorProperty:
+                    if (numeratorSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateNumerator);
+                    numeratorSeen = true;
 
-                numerator = ReadIntegerValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_NumeratorMustBeNumber);
-            }
-            else if (string.Equals(propertyName, "denominator", StringComparison.OrdinalIgnoreCase))
-            {
-                if (denominatorSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateDenominator);
-                denominatorSeen = true;
+                    numerator = ReadIntegerValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_NumeratorMustBeNumber);
+                    break;
 
-                denominator = ReadIntegerValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_DenominatorMustBeNumber);
-            }
-            else
-            {
-                reader.Skip();
+                case DenominatorProperty:
+                    if (denominatorSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateDenominator);
+                    denominatorSeen = true;
+
+                    denominator = ReadIntegerValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_DenominatorMustBeNumber);
+                    break;
+
+                default:
+                    reader.Skip();
+                    break;
             }
         }
 

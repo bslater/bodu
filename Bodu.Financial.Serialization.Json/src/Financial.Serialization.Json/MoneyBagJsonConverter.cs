@@ -32,6 +32,12 @@ namespace Bodu.Financial.Serialization.Json;
 public sealed class MoneyBagJsonConverter
     : JsonConverter<MoneyBag>
 {
+    /// <summary>The index of <c>"balances"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int BalancesProperty = 0;
+
+    /// <summary>The property names the wrapped form reads, compared ignoring case.</summary>
+    private static readonly string[] s_propertyNames = ["balances"];
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;
 
@@ -103,37 +109,22 @@ public sealed class MoneyBagJsonConverter
         List<Money> entries = new();
         bool balancesSeen = false;
 
-        while (reader.Read())
+        while (JsonTokenReader.TryReadProperty(ref reader, s_propertyNames, out int property))
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                break;
-
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedPropertyName);
-
-            string propertyName = reader.GetString()!;
-            if (!reader.Read())
-                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_UnexpectedEnd);
-
-            if (string.Equals(propertyName, "balances", StringComparison.OrdinalIgnoreCase))
-            {
-                if (balancesSeen)
-                {
-                    throw new JsonException(
-                        string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_DuplicateProperty, "balances"));
-                }
-
-                balancesSeen = true;
-
-                if (reader.TokenType != JsonTokenType.StartObject)
-                    throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_BalancesMustBeObject);
-
-                ReadBalanceMap(ref reader, entries);
-            }
-            else
+            if (property != BalancesProperty)
             {
                 reader.Skip();
+                continue;
             }
+
+            if (balancesSeen)
+                throw JsonTokenReader.DuplicateProperty("balances");
+            balancesSeen = true;
+
+            if (reader.TokenType != JsonTokenType.StartObject)
+                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_BalancesMustBeObject);
+
+            ReadBalanceMap(ref reader, entries);
         }
 
         return new MoneyBag(entries);
@@ -210,10 +201,7 @@ public sealed class MoneyBagJsonConverter
             }
 
             if (!seen.Add(code))
-            {
-                throw new JsonException(
-                    string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_DuplicateProperty, iso));
-            }
+                throw JsonTokenReader.DuplicateProperty(iso);
 
             entries.Add(new Money(amount, code));
         }

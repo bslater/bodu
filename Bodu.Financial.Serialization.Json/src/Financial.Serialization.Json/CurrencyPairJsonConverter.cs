@@ -26,6 +26,15 @@ namespace Bodu.Financial.Serialization.Json;
 public sealed class CurrencyPairJsonConverter
     : JsonConverter<CurrencyPair>
 {
+    /// <summary>The index of <c>"from"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int FromProperty = 0;
+
+    /// <summary>The index of <c>"to"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int ToProperty = 1;
+
+    /// <summary>The property names the object form reads, compared ignoring case.</summary>
+    private static readonly string[] s_propertyNames = ["from", "to"];
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;
 
@@ -127,40 +136,32 @@ public sealed class CurrencyPairJsonConverter
         bool fromSeen = false;
         bool toSeen = false;
 
-        while (reader.Read())
+        while (JsonTokenReader.TryReadProperty(ref reader, s_propertyNames, out int property))
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                break;
-
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedPropertyName);
-
-            string propertyName = reader.GetString()!;
-            if (!reader.Read())
-                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_UnexpectedEnd);
-
-            if (string.Equals(propertyName, "from", StringComparison.OrdinalIgnoreCase))
+            switch (property)
             {
-                if (fromSeen)
-                    throw DuplicateProperty("from");
-                fromSeen = true;
-                from = ReadIsoString(ref reader, "from");
-            }
-            else if (string.Equals(propertyName, "to", StringComparison.OrdinalIgnoreCase))
-            {
-                if (toSeen)
-                    throw DuplicateProperty("to");
-                toSeen = true;
-                to = ReadIsoString(ref reader, "to");
-            }
-            else
-            {
-                reader.Skip();
+                case FromProperty:
+                    if (fromSeen)
+                        throw JsonTokenReader.DuplicateProperty("from");
+                    fromSeen = true;
+                    from = ReadIsoString(ref reader, "from");
+                    break;
+
+                case ToProperty:
+                    if (toSeen)
+                        throw JsonTokenReader.DuplicateProperty("to");
+                    toSeen = true;
+                    to = ReadIsoString(ref reader, "to");
+                    break;
+
+                default:
+                    reader.Skip();
+                    break;
             }
         }
 
-        if (from is null) throw MissingRequiredProperty("from");
-        if (to is null) throw MissingRequiredProperty("to");
+        if (from is null) throw JsonTokenReader.MissingProperty("from");
+        if (to is null) throw JsonTokenReader.MissingProperty("to");
 
         if (_policy == FinancialJsonPolicy.Lenient)
         {
@@ -191,22 +192,6 @@ public sealed class CurrencyPairJsonConverter
                 string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_PropertyMustBeString, propertyName))
             : reader.GetString()!;
     }
-
-    /// <summary>
-    /// Builds a <see cref="JsonException" /> for a duplicate object property.
-    /// </summary>
-    /// <param name="propertyName">The duplicated property name.</param>
-    /// <returns>The exception to throw.</returns>
-    private static JsonException DuplicateProperty(string propertyName) =>
-        new(string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_DuplicateProperty, propertyName));
-
-    /// <summary>
-    /// Builds a <see cref="JsonException" /> for a missing required property.
-    /// </summary>
-    /// <param name="propertyName">The missing property name.</param>
-    /// <returns>The exception to throw.</returns>
-    private static JsonException MissingRequiredProperty(string propertyName) =>
-        new(string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_MissingRequiredProperty, propertyName));
 
     /// <summary>
     /// Builds a <see cref="JsonException" /> describing an invalid compact pair string.

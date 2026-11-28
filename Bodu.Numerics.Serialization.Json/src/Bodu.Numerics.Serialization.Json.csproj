@@ -17,6 +17,16 @@
         </AssemblyAttribute>
     </ItemGroup>
 
+    <!-- Namespace and resource-string selector for the shared System.Text.Json source compiled in below. -->
+    <PropertyGroup>
+        <DefineConstants>$(DefineConstants);NUMERICS_JSON</DefineConstants>
+    </PropertyGroup>
+
+    <!-- JSON token helpers shared with Bodu.Financial.Serialization.Json, source-compiled (no package dependency). -->
+    <ItemGroup>
+        <Compile Include="..\..\shared\Serialization.Json\*.cs" Link="shared\%(Filename)%(Extension)" />
+    </ItemGroup>
+
     <!-- Bodu project dependencies. -->
     <ItemGroup>
         <ProjectReference Include="..\..\Bodu.Numerics\src\Bodu.Numerics.csproj" />

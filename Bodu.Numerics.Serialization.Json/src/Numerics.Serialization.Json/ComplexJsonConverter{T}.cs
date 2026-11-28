@@ -50,6 +50,15 @@ public sealed class ComplexJsonConverter<T>
     : JsonConverter<Complex<T>>
     where T : IFloatingPointIeee754<T>
 {
+    /// <summary>The index of <c>"real"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int RealProperty = 0;
+
+    /// <summary>The index of <c>"imaginary"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int ImaginaryProperty = 1;
+
+    /// <summary>The property names the object form reads, compared ignoring case.</summary>
+    private static readonly string[] s_propertyNames = ["real", "imaginary"];
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;
 
@@ -144,43 +153,35 @@ public sealed class ComplexJsonConverter<T>
         bool realSeen = false;
         bool imaginarySeen = false;
 
-        while (reader.Read())
+        while (JsonTokenReader.TryReadProperty(ref reader, s_propertyNames, out int property))
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                break;
-
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_ExpectedPropertyName);
-
-            string propertyName = reader.GetString()!;
-            if (!reader.Read())
-                throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_UnexpectedEnd);
-
-            if (string.Equals(propertyName, "real", StringComparison.OrdinalIgnoreCase))
+            switch (property)
             {
-                if (realSeen)
-                    throw Duplicate("real");
-                realSeen = true;
-                real = ReadComponent(ref reader, "real");
-            }
-            else if (string.Equals(propertyName, "imaginary", StringComparison.OrdinalIgnoreCase))
-            {
-                if (imaginarySeen)
-                    throw Duplicate("imaginary");
-                imaginarySeen = true;
-                imaginary = ReadComponent(ref reader, "imaginary");
-            }
-            else
-            {
-                reader.Skip();
+                case RealProperty:
+                    if (realSeen)
+                        throw JsonTokenReader.DuplicateProperty("real");
+                    realSeen = true;
+                    real = ReadComponent(ref reader, "real");
+                    break;
+
+                case ImaginaryProperty:
+                    if (imaginarySeen)
+                        throw JsonTokenReader.DuplicateProperty("imaginary");
+                    imaginarySeen = true;
+                    imaginary = ReadComponent(ref reader, "imaginary");
+                    break;
+
+                default:
+                    reader.Skip();
+                    break;
             }
         }
 
         if (!realSeen)
-            throw Missing("real");
+            throw JsonTokenReader.MissingProperty("real");
 
         if (!imaginarySeen)
-            throw Missing("imaginary");
+            throw JsonTokenReader.MissingProperty("imaginary");
 
         return new Complex<T>(real, imaginary);
     }
@@ -205,7 +206,7 @@ public sealed class ComplexJsonConverter<T>
 
             return T.TryParse(text.AsSpan(), NumberStyles.Float, CultureInfo.InvariantCulture, out T? parsed)
                 ? parsed
-                : throw MustBeNumber(propertyName);
+                : throw JsonTokenReader.PropertyMustBeNumber(propertyName);
         }
 
         if (reader.TokenType == JsonTokenType.String)
@@ -214,10 +215,10 @@ public sealed class ComplexJsonConverter<T>
             return text is not null
                 && T.TryParse(text.AsSpan(), NumberStyles.Float, CultureInfo.InvariantCulture, out T? parsed)
                 ? parsed
-                : throw MustBeNumber(propertyName);
+                : throw JsonTokenReader.PropertyMustBeNumber(propertyName);
         }
 
-        throw MustBeNumber(propertyName);
+        throw JsonTokenReader.PropertyMustBeNumber(propertyName);
     }
 
     /// <summary>
@@ -235,28 +236,4 @@ public sealed class ComplexJsonConverter<T>
         else
             writer.WriteStringValue(text);
     }
-
-    /// <summary>
-    /// Creates the missing-property exception for <paramref name="propertyName" />.
-    /// </summary>
-    /// <param name="propertyName">The missing property name.</param>
-    /// <returns>The exception to throw.</returns>
-    private static JsonException Missing(string propertyName) =>
-        new(string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_MissingProperty, propertyName));
-
-    /// <summary>
-    /// Creates the duplicate-property exception for <paramref name="propertyName" />.
-    /// </summary>
-    /// <param name="propertyName">The duplicated property name.</param>
-    /// <returns>The exception to throw.</returns>
-    private static JsonException Duplicate(string propertyName) =>
-        new(string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_DuplicateProperty, propertyName));
-
-    /// <summary>
-    /// Creates the type-mismatch exception for <paramref name="propertyName" />.
-    /// </summary>
-    /// <param name="propertyName">The offending property name.</param>
-    /// <returns>The exception to throw.</returns>
-    private static JsonException MustBeNumber(string propertyName) =>
-        new(string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_PropertyMustBeNumber, propertyName));
 }

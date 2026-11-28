@@ -20,6 +20,15 @@ namespace Bodu.Financial.Serialization.Json;
 public sealed class CalculatedMoneyJsonConverter
     : JsonConverter<CalculatedMoney>
 {
+    /// <summary>The index of <c>"amount"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int AmountProperty = 0;
+
+    /// <summary>The index of <c>"currency"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int CurrencyProperty = 1;
+
+    /// <summary>The property names the object form reads, compared ignoring case.</summary>
+    private static readonly string[] s_propertyNames = ["amount", "currency"];
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;
 
@@ -116,53 +125,46 @@ public sealed class CalculatedMoneyJsonConverter
         bool amountSeen = false;
         bool currencySeen = false;
 
-        while (reader.Read())
+        while (JsonTokenReader.TryReadProperty(ref reader, s_propertyNames, out int property))
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                break;
-
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedPropertyName);
-
-            string propertyName = reader.GetString()!;
-            if (!reader.Read())
-                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_UnexpectedEnd);
-
-            if (string.Equals(propertyName, "amount", StringComparison.OrdinalIgnoreCase))
+            switch (property)
             {
-                if (amountSeen)
-                    throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_DuplicateAmount);
-                amountSeen = true;
+                case AmountProperty:
+                    if (amountSeen)
+                        throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_DuplicateAmount);
+                    amountSeen = true;
 
-                if (reader.TokenType == JsonTokenType.String)
-                {
-                    string? text = reader.GetString();
-                    if (text is null || !decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal parsed))
+                    if (reader.TokenType == JsonTokenType.String)
+                    {
+                        string? text = reader.GetString();
+                        if (text is null || !decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal parsed))
+                            throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_AmountMustBeNumber);
+                        amount = parsed;
+                    }
+                    else if (reader.TokenType == JsonTokenType.Number)
+                    {
+                        amount = reader.GetDecimal();
+                    }
+                    else
+                    {
                         throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_AmountMustBeNumber);
-                    amount = parsed;
-                }
-                else if (reader.TokenType == JsonTokenType.Number)
-                {
-                    amount = reader.GetDecimal();
-                }
-                else
-                {
-                    throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_AmountMustBeNumber);
-                }
-            }
-            else if (string.Equals(propertyName, "currency", StringComparison.OrdinalIgnoreCase))
-            {
-                if (currencySeen)
-                    throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_DuplicateCurrency);
-                currencySeen = true;
+                    }
 
-                if (reader.TokenType != JsonTokenType.String)
-                    throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_CurrencyMustBeString);
-                currency = reader.GetString();
-            }
-            else
-            {
-                reader.Skip();
+                    break;
+
+                case CurrencyProperty:
+                    if (currencySeen)
+                        throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_DuplicateCurrency);
+                    currencySeen = true;
+
+                    if (reader.TokenType != JsonTokenType.String)
+                        throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_CurrencyMustBeString);
+                    currency = reader.GetString();
+                    break;
+
+                default:
+                    reader.Skip();
+                    break;
             }
         }
 
