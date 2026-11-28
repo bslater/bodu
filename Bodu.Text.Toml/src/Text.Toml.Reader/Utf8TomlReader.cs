@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
+using System.Diagnostics;
 using System.Text;
 
 namespace Bodu.Text.Toml.Reader;
@@ -521,6 +522,11 @@ public ref partial struct Utf8TomlReader
     /// </remarks>
     public bool Read()
     {
+        // Every point that reports a token cut short by the end of the buffer requires a non-final block, so a final
+        // block never rewinds: it is read without the copy of the whole reader the rewind needs.
+        if (_isFinalBlock)
+            return ReadCore();
+
         Utf8TomlReader snapshot = this;
         if (ReadCore())
             return true;
@@ -845,8 +851,14 @@ public ref partial struct Utf8TomlReader
     /// pre-read snapshot.
     /// </summary>
     /// <returns><see langword="false" />, for use as the failing return value at the detection site.</returns>
+    /// <remarks>
+    /// Every caller first establishes that the block is not final, which is what lets <see cref="Read" /> skip the
+    /// snapshot for a final block.
+    /// </remarks>
     private bool NeedMoreData()
     {
+        Debug.Assert(!_isFinalBlock, "A final block never ends mid-token.");
+
         _needMoreData = true;
         return false;
     }
