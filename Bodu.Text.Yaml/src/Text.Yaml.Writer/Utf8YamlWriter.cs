@@ -312,22 +312,25 @@ public ref struct Utf8YamlWriter
             string empty = isMapping ? "{}" : "[]";
             if (frame.IsRoot)
             {
-                WriteRaw(empty);
-                WriteNewLine();
+                WriteLine(0, empty, default, default);
             }
             else if (frame.LeadKey is not null)
             {
-                WriteKey(frame.LeadIndent, frame.LeadKey);
-                WriteRaw(" ");
-                WriteRaw(empty);
-                WriteNewLine();
+                if (FitsImplicitKey(frame.LeadKey))
+                {
+                    WriteLine(frame.LeadIndent, frame.LeadKey, ": ", empty);
+                }
+                else
+                {
+                    WriteKey(frame.LeadIndent, frame.LeadKey);
+                    WriteRaw(" ");
+                    WriteRaw(empty);
+                    WriteNewLine();
+                }
             }
             else
             {
-                WriteIndent(frame.LeadIndent);
-                WriteRaw("- ");
-                WriteRaw(empty);
-                WriteNewLine();
+                WriteLine(frame.LeadIndent, "- ", empty, default);
             }
         }
     }
@@ -344,8 +347,7 @@ public ref struct Utf8YamlWriter
                 throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterDocumentComplete);
 
             _state.RootWritten = true;
-            WriteRaw(text);
-            WriteNewLine();
+            WriteLine(0, text, default, default);
             return;
         }
 
@@ -355,17 +357,21 @@ public ref struct Utf8YamlWriter
         {
             string key = frame.PendingKey ?? throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterValueWithoutKey);
             frame.PendingKey = null;
-            WriteKey(frame.EntryIndent, key);
-            WriteRaw(" ");
-            WriteRaw(text);
-            WriteNewLine();
+            if (FitsImplicitKey(key))
+            {
+                WriteLine(frame.EntryIndent, key, ": ", text);
+            }
+            else
+            {
+                WriteKey(frame.EntryIndent, key);
+                WriteRaw(" ");
+                WriteRaw(text);
+                WriteNewLine();
+            }
         }
         else
         {
-            WriteIndent(frame.EntryIndent);
-            WriteRaw("- ");
-            WriteRaw(text);
-            WriteNewLine();
+            WriteLine(frame.EntryIndent, "- ", text, default);
         }
     }
 
@@ -385,14 +391,19 @@ public ref struct Utf8YamlWriter
 
         if (frame.LeadKey is not null)
         {
-            WriteKey(frame.LeadIndent, frame.LeadKey);
-            WriteNewLine();
+            if (FitsImplicitKey(frame.LeadKey))
+            {
+                WriteLine(frame.LeadIndent, frame.LeadKey, ":", default);
+            }
+            else
+            {
+                WriteKey(frame.LeadIndent, frame.LeadKey);
+                WriteNewLine();
+            }
         }
         else if (frame.LeadDash)
         {
-            WriteIndent(frame.LeadIndent);
-            WriteRaw("-");
-            WriteNewLine();
+            WriteLine(frame.LeadIndent, "-", default, default);
         }
     }
 
@@ -666,6 +677,28 @@ public ref struct Utf8YamlWriter
         Span<byte> span = _output.GetSpan(count);
         span[..count].Fill((byte)' ');
         _output.Advance(count);
+    }
+
+    /// <summary>
+    /// Writes a whole line - the indentation, up to three pieces of text, and the line break - through a single span of
+    /// the output buffer, rather than requesting and advancing a span for each piece.
+    /// </summary>
+    /// <param name="indent">The number of indentation spaces.</param>
+    /// <param name="first">The first piece of text after the indentation.</param>
+    /// <param name="second">The second piece of text, or an empty span.</param>
+    /// <param name="third">The third piece of text, or an empty span.</param>
+    private readonly void WriteLine(int indent, scoped ReadOnlySpan<char> first, scoped ReadOnlySpan<char> second, scoped ReadOnlySpan<char> third)
+    {
+        // The span is requested at the encoding's worst case for the whole line, as WriteRaw requests one per piece.
+        int indentation = Math.Max(indent, 0);
+        Span<byte> span = _output.GetSpan(indentation + Encoding.UTF8.GetMaxByteCount(first.Length + second.Length + third.Length + _newLine.Length));
+        span[..indentation].Fill((byte)' ');
+        int written = indentation;
+        written += Encoding.UTF8.GetBytes(first, span[written..]);
+        written += Encoding.UTF8.GetBytes(second, span[written..]);
+        written += Encoding.UTF8.GetBytes(third, span[written..]);
+        written += Encoding.UTF8.GetBytes(_newLine, span[written..]);
+        _output.Advance(written);
     }
 
     /// <summary>
