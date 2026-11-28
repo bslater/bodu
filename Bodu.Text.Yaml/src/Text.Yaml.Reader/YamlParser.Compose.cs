@@ -19,18 +19,47 @@ internal sealed partial class YamlParser
     /// <summary>
     /// Runs the composition passes over the current row store in dependency order.
     /// </summary>
+    /// <remarks>
+    /// One scan of the rows first finds which passes have anything to do. A document with no alias is a plain tree:
+    /// there is nothing to resolve, no cycle to find, and its expansion is its row count, so the alias passes and the
+    /// budget are skipped unless the store alone could exceed the budget. A document with no tag has nothing to coerce,
+    /// and one with no merge key nothing to merge. The passes that run do so in the original order, so a document that
+    /// needs them fails at the same point as before.
+    /// </remarks>
     private void Compose()
     {
-        ResolveAliases();
-        DetectAliasCycles();
-        EnforceExpansionBudget();
-        CoerceTags();
+        bool hasAliases = false;
+        bool hasTags = false;
+        bool hasMergeKeys = false;
+        for (int i = 0; i < _rows.Count; i++)
+        {
+            ref YamlReaderRow row = ref _rows[i];
+            if (row.Kind == YamlReaderNodeKind.Alias)
+                hasAliases = true;
+            else if (row.Tag is not null)
+                hasTags = true;
+
+            if ((row.Flags & YamlReaderRowFlags.MergeKey) != 0)
+                hasMergeKeys = true;
+        }
+
+        if (hasAliases)
+        {
+            ResolveAliases();
+            DetectAliasCycles();
+        }
+
+        if (hasAliases || _rows.Count > YamlLimits.AbsoluteMaxExpandedNodes)
+            EnforceExpansionBudget();
+
+        if (hasTags)
+            CoerceTags();
 
         // Merge expansion appends alias rows, so the budget is re-checked over the post-injection store. Expansion
         // cannot introduce a cycle - aliases only ever point backward, and a merge source whose subtree contains the
         // receiving mapping is already rejected above through the merge key's own alias - so cycle detection is not
         // re-run.
-        if (ExpandMergeKeys())
+        if (hasMergeKeys && ExpandMergeKeys())
             EnforceExpansionBudget();
     }
 
