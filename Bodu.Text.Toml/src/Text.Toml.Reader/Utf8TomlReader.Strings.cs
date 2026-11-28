@@ -11,6 +11,15 @@ namespace Bodu.Text.Toml.Reader;
 
 public ref partial struct Utf8TomlReader
 {
+    /// <summary>The bytes of a basic string that need no check beyond their own value: tab and the printable ASCII characters other than the quotation mark and the backslash.</summary>
+    private static readonly SearchValues<byte> s_plainBasicStringBytes = CreatePlainTextBytes("\"\\"u8);
+
+    /// <summary>The bytes of a literal string that need no check beyond their own value: tab and the printable ASCII characters other than the apostrophe.</summary>
+    private static readonly SearchValues<byte> s_plainLiteralStringBytes = CreatePlainTextBytes("'"u8);
+
+    /// <summary>The bytes of a comment that need no check beyond their own value: tab and the printable ASCII characters.</summary>
+    private static readonly SearchValues<byte> s_plainCommentBytes = CreatePlainTextBytes([]);
+
     /// <summary>
     /// Scans a single-line basic string (its opening quote at the cursor), validating escapes, control characters, and
     /// UTF-8 without materializing the value.
@@ -26,6 +35,10 @@ public ref partial struct Utf8TomlReader
         bool escapes = false;
         while (true)
         {
+            // A run of bytes that need no check beyond their own value is passed over at once, so the checks below see
+            // only the bytes that end a run.
+            SkipPlainBytes(s_plainBasicStringBytes);
+
             if (Eof)
             {
                 if (!_isFinalBlock)
@@ -87,6 +100,10 @@ public ref partial struct Utf8TomlReader
         int start = _pos;
         while (true)
         {
+            // A run of bytes that need no check beyond their own value is passed over at once, so the checks below see
+            // only the bytes that end a run.
+            SkipPlainBytes(s_plainLiteralStringBytes);
+
             if (Eof)
             {
                 if (!_isFinalBlock)
@@ -145,6 +162,10 @@ public ref partial struct Utf8TomlReader
         bool escapes = false;
         while (true)
         {
+            // A run of bytes that need no check beyond their own value is passed over at once, so the checks below see
+            // only the bytes that end a run.
+            SkipPlainBytes(s_plainBasicStringBytes);
+
             if (Eof)
             {
                 if (!_isFinalBlock)
@@ -240,6 +261,10 @@ public ref partial struct Utf8TomlReader
         int start = _pos;
         while (true)
         {
+            // A run of bytes that need no check beyond their own value is passed over at once, so the checks below see
+            // only the bytes that end a run.
+            SkipPlainBytes(s_plainLiteralStringBytes);
+
             if (Eof)
             {
                 if (!_isFinalBlock)
@@ -523,5 +548,25 @@ public ref partial struct Utf8TomlReader
         Span<char> pair = stackalloc char[2];
         int written = new Rune(value).EncodeToUtf16(pair);
         sb.Append(pair[..written]);
+    }
+
+    /// <summary>
+    /// Creates the set of bytes that text content may hold with no check beyond their own value: tab and the printable
+    /// ASCII characters, less the delimiters in <paramref name="excluded" />.
+    /// </summary>
+    /// <param name="excluded">The printable ASCII characters that end a run of plain content.</param>
+    /// <returns>The search values for the plain content bytes.</returns>
+    private static SearchValues<byte> CreatePlainTextBytes(ReadOnlySpan<byte> excluded)
+    {
+        Span<byte> bytes = stackalloc byte[1 + (0x7E - 0x20 + 1)];
+        int count = 0;
+        bytes[count++] = 0x09;
+        for (int b = 0x20; b <= 0x7E; b++)
+        {
+            if (!excluded.Contains((byte)b))
+                bytes[count++] = (byte)b;
+        }
+
+        return SearchValues.Create(bytes[..count]);
     }
 }

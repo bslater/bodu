@@ -1225,6 +1225,16 @@ public ref partial struct Utf8TomlReader
     }
 
     /// <summary>
+    /// Advances the cursor past the run of bytes drawn from <paramref name="plainBytes" /> that begins at it.
+    /// </summary>
+    /// <param name="plainBytes">The bytes the run may hold, none of them a line ending.</param>
+    private void SkipPlainBytes(SearchValues<byte> plainBytes)
+    {
+        int run = _source[_pos..].IndexOfAnyExcept(plainBytes);
+        _pos = run < 0 ? _source.Length : _pos + run;
+    }
+
+    /// <summary>
     /// Validates and consumes one multi-byte UTF-8 sequence at the cursor.
     /// </summary>
     /// <returns>
@@ -1266,6 +1276,10 @@ public ref partial struct Utf8TomlReader
         int start = _pos;
         while (true)
         {
+            // A run of bytes that need no check beyond their own value is passed over at once, so the checks below see
+            // only the bytes that end a run.
+            SkipPlainBytes(s_plainCommentBytes);
+
             if (Eof)
             {
                 if (!_isFinalBlock)
