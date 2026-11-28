@@ -293,8 +293,10 @@ Its additions, each on an existing type or beside one:
 - **Block reads for the line formats.** `DelimitedReaderState`,
   `DotEnvReaderState` and `IniReaderState` let the three token readers
   resume across input blocks, as `TomlReaderState` lets `Utf8TomlReader`.
-- **AOT declarations.** `Bodu.IO.Compound` and `Bodu.Text.Encoding`
-  declare `IsAotCompatible`, so the trim and AOT analyzers check them.
+- **AOT declarations.** `Bodu.IO.Compound`, `Bodu.Text.Encoding`,
+  `Bodu.Text.Toml`, `Bodu.Text.Bencode` and `Bodu.Text.Yaml` declare
+  `IsAotCompatible`, so the trim and AOT analyzers check them; the shared
+  converter engine annotates its reflection where it happens.
 
 **1.5.0.** The additive items the per-project sections list, foremost
 packaging `Bodu.Text.Formats.Generators`, deciding whether to publish
@@ -1603,10 +1605,18 @@ Current state:
 - **Declared AOT-compatible** (`IsAotCompatible`, so the trim and AOT
   analyzers run on every build): `Bodu.Core`, `Bodu.Collections`,
   `Bodu.Collections.Concurrent`, `Bodu.IO.Hashing`, `Bodu.IO.Compound`,
-  `Bodu.Text.Encoding`, `Bodu.Security.Cryptography`, `Bodu.Numerics`,
+  `Bodu.Text.Encoding`, `Bodu.Text.Toml`, `Bodu.Text.Bencode`,
+  `Bodu.Text.Yaml`, `Bodu.Security.Cryptography`, `Bodu.Numerics`,
   `Bodu.Numerics.Serialization.Json`,
   `Bodu.Financial.Serialization.Json`, and
-  `Bodu.Globalization.Recurrence`.
+  `Bodu.Globalization.Recurrence`. `Bodu.IO.Compound`,
+  `Bodu.Text.Encoding` and the three serializers were declared for
+  1.4.0; for the serializers that meant annotating the shared converter
+  engine where it reflects: its built-in converters, factories and
+  metadata carry `[RequiresUnreferencedCode]` and `[RequiresDynamicCode]`,
+  which only the already-annotated serializer entry points reach, and the
+  collection, dictionary and enumeration converters annotate the members
+  they create or read.
 - **Verified by a NativeAOT smoke app:** `Bodu.Numerics/aot`, published
   and run by the `numerics-aot-smoke` workflow, the only such app. It
   surfaced that `Fraction<T>`'s bounded-type probe used
