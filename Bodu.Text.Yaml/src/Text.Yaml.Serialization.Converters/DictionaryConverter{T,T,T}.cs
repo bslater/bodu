@@ -78,10 +78,11 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
             return;
         }
 
+        // The set that detects two keys with the same text is reused across the write's dictionaries.
+        HashSet<string> seen = state?.RentKeySet() ?? new HashSet<string>(StringComparer.Ordinal);
         try
         {
             writer.WriteStartMapping();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (KeyValuePair<TKey, TValue> entry in (IEnumerable<KeyValuePair<TKey, TValue>>)value)
             {
                 if (state is { HasFailure: true })
@@ -108,7 +109,10 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
         finally
         {
             if (state is not null)
+            {
                 state.ExitReference(value);
+                state.ReturnKeySet(seen);
+            }
         }
     }
 }

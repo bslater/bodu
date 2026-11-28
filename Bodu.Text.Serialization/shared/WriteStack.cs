@@ -49,12 +49,38 @@ internal sealed class YamlWriteStack
     /// <summary>The first failure recorded during the write, or <see langword="null" /> while none has occurred.</summary>
     private FormatSerializationException? _failure;
 
+#if YAML
+    /// <summary>The emptied key sets returned by the dictionaries already written, reused by the ones written after them; created by the first dictionary written.</summary>
+    private Stack<HashSet<string>>? _keySets;
+#endif
+
     /// <summary>
     /// Gets a value indicating whether a failure has been recorded, after which converters cooperatively stop work and
     /// unwind.
     /// </summary>
     /// <value><see langword="true" /> when a failure has been recorded; otherwise <see langword="false" />.</value>
     internal bool HasFailure => _failure is not null;
+
+#if YAML
+    /// <summary>
+    /// Takes an empty ordinal key set for a dictionary about to be written, to detect two of its keys whose text is the
+    /// same, reusing one an earlier dictionary of the same write returned.
+    /// </summary>
+    /// <returns>An empty set of strings compared ordinally.</returns>
+    internal HashSet<string> RentKeySet() =>
+        _keySets is not null && _keySets.TryPop(out HashSet<string>? set) ? set : new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Empties a key set taken by <see cref="RentKeySet" /> once its dictionary has been written, so a dictionary
+    /// written after it reuses the set.
+    /// </summary>
+    /// <param name="set">The set to return.</param>
+    internal void ReturnKeySet(HashSet<string> set)
+    {
+        set.Clear();
+        (_keySets ??= new Stack<HashSet<string>>()).Push(set);
+    }
+#endif
 
     /// <summary>
     /// Pushes a path segment for a container the writer is about to descend into.
