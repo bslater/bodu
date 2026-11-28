@@ -30,32 +30,6 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 internal sealed partial class ObjectConverter<T>
     : YamlConverter<T>, IPopulatingConverter
 {
-    /// <inheritdoc />
-    public override T Read(ref Utf8YamlReader reader, Type typeToConvert, YamlSerializerOptions options)
-    {
-        ThrowHelper.ThrowIfNull(options);
-
-        if (reader.TokenType == YamlTokenType.Null)
-            return default!;
-
-        TypeMetadata metadata = ReadMembers(ref reader, options, out object?[] values, out bool[] present, out Dictionary<string, object?>? extensionEntries);
-
-        // Keep the constructed instance boxed through every mutation. For a value type, unboxing to a local T and
-        // then passing it to the assignment helpers re-boxes a throwaway copy, so all settable-member and
-        // extension-data writes (and any mutating deserialization callback) would be silently lost. Threading the
-        // single box through and unboxing only at the return preserves those writes.
-        object boxed = ObjectBinder.Construct(metadata, values, present);
-        Bind(metadata, values, present, extensionEntries, boxed, options);
-        return (T)boxed;
-    }
-
-    /// <inheritdoc />
-    ObjectPopulation IPopulatingConverter.ReadPopulation(ref Utf8YamlReader reader, YamlSerializerOptions options)
-    {
-        TypeMetadata metadata = ReadMembers(ref reader, options, out object?[] values, out bool[] present, out Dictionary<string, object?>? extensionEntries);
-        return new Population(metadata, values, present, extensionEntries, options);
-    }
-
     /// <summary>
     /// Reads the members of the mapping at the reader's position into slot-indexed buffers, without constructing an
     /// instance.
@@ -138,32 +112,6 @@ internal sealed partial class ObjectConverter<T>
         }
 
         return metadata;
-    }
-
-    /// <summary>
-    /// Binds read members to an instance: runs its <see cref="IOnDeserializing" /> callback, assigns the members, adds
-    /// the unmatched entries to its extension data, and runs its <see cref="IOnDeserialized" /> callback.
-    /// </summary>
-    /// <param name="metadata">The type metadata.</param>
-    /// <param name="values">The read member values, indexed by member slot.</param>
-    /// <param name="present">Whether each member slot was read from the input.</param>
-    /// <param name="extensionEntries">The entries no member matched, or <see langword="null" />.</param>
-    /// <param name="instance">
-    /// The instance to bind to, boxed when its type is a value type: a new one, or the one a populated member holds.
-    /// </param>
-    /// <param name="options">The serializer options.</param>
-    private static void Bind(
-        TypeMetadata metadata,
-        object?[] values,
-        bool[] present,
-        Dictionary<string, object?>? extensionEntries,
-        object instance,
-        YamlSerializerOptions options)
-    {
-        (instance as IOnDeserializing)?.OnDeserializing();
-        ObjectBinder.AssignMembers(metadata, values, present, instance, options.PreferredObjectCreationHandling);
-        PopulateExtensionData(metadata, instance, extensionEntries);
-        (instance as IOnDeserialized)?.OnDeserialized();
     }
 
     /// <inheritdoc />
@@ -281,35 +229,6 @@ internal sealed partial class ObjectConverter<T>
 
             state?.PopPath();
         }
-    }
-
-    /// <summary>
-    /// Assigns the captured unmatched entries to the type's extension-data member, reusing the dictionary the member
-    /// already holds or assigning a fresh one through the setter.
-    /// </summary>
-    /// <param name="metadata">The type metadata.</param>
-    /// <param name="instance">The constructed instance.</param>
-    /// <param name="entries">The captured unmatched entries, or <see langword="null" /> when none were read.</param>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "The extension-data member may hold any IDictionary<string, object?>, as MetadataResolver accepts; only the fallback is a Dictionary, so narrowing the pattern would stop other dictionaries matching.")]
-    private static void PopulateExtensionData(TypeMetadata metadata, object instance, Dictionary<string, object?>? entries)
-    {
-        if (metadata.ExtensionData is not { } member)
-            return;
-
-        if (member.GetValue(instance) is not IDictionary<string, object?> dictionary)
-        {
-            if (!member.CanSet)
-                return;
-
-            dictionary = new Dictionary<string, object?>(StringComparer.Ordinal);
-            member.SetValue(instance, dictionary);
-        }
-
-        if (entries is null)
-            return;
-
-        foreach (KeyValuePair<string, object?> entry in entries)
-            dictionary[entry.Key] = entry.Value;
     }
 
     /// <summary>

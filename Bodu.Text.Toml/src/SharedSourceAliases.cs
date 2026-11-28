@@ -10,6 +10,7 @@
 // ordinary C# while binding to this format's ref-struct-bound surface.
 global using FormatConverter = Bodu.Text.Toml.Serialization.TomlConverter;
 global using FormatConverterFactory = Bodu.Text.Toml.Serialization.TomlConverterFactory;
+global using FormatExtensionValue = Bodu.Text.Toml.Nodes.TomlNode;
 global using FormatNode = Bodu.Text.Toml.Nodes.TomlNode;
 global using FormatObject = Bodu.Text.Toml.Nodes.TomlObject;
 global using FormatOptions = Bodu.Text.Toml.TomlSerializerOptions;

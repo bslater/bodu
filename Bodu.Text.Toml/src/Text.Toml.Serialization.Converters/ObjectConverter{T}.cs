@@ -29,29 +29,6 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 internal sealed partial class ObjectConverter<T>
     : TomlConverter<T>, IPopulatingConverter
 {
-    /// <inheritdoc />
-    public override T Read(ref TomlDocumentReader reader, Type typeToConvert, TomlSerializerOptions options)
-    {
-        ThrowHelper.ThrowIfNull(options);
-
-        TypeMetadata metadata = ReadMembers(ref reader, options, out object?[] values, out bool[] present, out Dictionary<string, TomlNode?>? extensionEntries);
-
-        // Keep the constructed instance boxed through every mutation. For a value type, unboxing to a local T and
-        // then passing it to the reflection-based assignment helpers re-boxes a throwaway copy, so all settable-member
-        // and extension-data writes (and any mutating deserialization callback) would be silently lost. Threading the
-        // single box through and unboxing only at the return preserves those writes.
-        object boxed = ObjectBinder.Construct(metadata, values, present);
-        Bind(metadata, values, present, extensionEntries, boxed, options);
-        return (T)boxed;
-    }
-
-    /// <inheritdoc />
-    ObjectPopulation IPopulatingConverter.ReadPopulation(ref TomlDocumentReader reader, TomlSerializerOptions options)
-    {
-        TypeMetadata metadata = ReadMembers(ref reader, options, out object?[] values, out bool[] present, out Dictionary<string, TomlNode?>? extensionEntries);
-        return new Population(metadata, values, present, extensionEntries, options);
-    }
-
     /// <summary>
     /// Reads the members of the table at the reader's position into slot-indexed buffers, without constructing an
     /// instance.
@@ -152,32 +129,6 @@ internal sealed partial class ObjectConverter<T>
         }
 
         return metadata;
-    }
-
-    /// <summary>
-    /// Binds read members to an instance: runs its <see cref="IOnDeserializing" /> callback, assigns the members, adds
-    /// the unmatched entries to its extension data, and runs its <see cref="IOnDeserialized" /> callback.
-    /// </summary>
-    /// <param name="metadata">The type metadata.</param>
-    /// <param name="values">The read member values, indexed by member slot.</param>
-    /// <param name="present">Whether each member slot was read from the input.</param>
-    /// <param name="extensionEntries">The entries no member matched, or <see langword="null" />.</param>
-    /// <param name="instance">
-    /// The instance to bind to, boxed when its type is a value type: a new one, or the one a populated member holds.
-    /// </param>
-    /// <param name="options">The serializer options.</param>
-    private static void Bind(
-        TypeMetadata metadata,
-        object?[] values,
-        bool[] present,
-        Dictionary<string, TomlNode?>? extensionEntries,
-        object instance,
-        TomlSerializerOptions options)
-    {
-        (instance as IOnDeserializing)?.OnDeserializing();
-        ObjectBinder.AssignMembers(metadata, values, present, instance, options.PreferredObjectCreationHandling);
-        PopulateExtensionData(metadata, instance, extensionEntries);
-        (instance as IOnDeserialized)?.OnDeserialized();
     }
 
     /// <inheritdoc />
@@ -282,34 +233,6 @@ internal sealed partial class ObjectConverter<T>
 
             writer.WritePropertyName(entry.Key);
             entry.Value.WriteTo(writer);
-        }
-    }
-
-    /// <summary>
-    /// Assigns the captured unmatched entries to the type's extension-data member, materializing the member's declared
-    /// type or adding into a pre-initialized instance when the member is get-only.
-    /// </summary>
-    /// <param name="metadata">The type metadata.</param>
-    /// <param name="instance">The constructed instance.</param>
-    /// <param name="entries">The captured unmatched entries, or <see langword="null" /> when none were read.</param>
-    private static void PopulateExtensionData(TypeMetadata metadata, object instance, Dictionary<string, TomlNode?>? entries)
-    {
-        if (entries is null || entries.Count == 0 || metadata.ExtensionData is not { } member)
-            return;
-
-        if (member.CanSet)
-        {
-            object materialized = member.PropertyType == typeof(TomlObject)
-                ? new TomlObject(entries)
-                : entries;
-            member.SetValue(instance, materialized);
-            return;
-        }
-
-        if (member.GetValue(instance) is IDictionary<string, TomlNode?> existing)
-        {
-            foreach (KeyValuePair<string, TomlNode?> entry in entries)
-                existing[entry.Key] = entry.Value;
         }
     }
 

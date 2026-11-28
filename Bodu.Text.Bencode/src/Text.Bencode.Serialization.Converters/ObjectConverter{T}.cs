@@ -31,27 +31,6 @@ namespace Bodu.Text.Bencode.Serialization.Converters;
 internal sealed partial class ObjectConverter<T>
     : BencodeConverter<T>, IPopulatingConverter
 {
-    /// <inheritdoc />
-    public override T Read(ref Utf8BencodeReader reader, Type typeToConvert, BencodeSerializerOptions options)
-    {
-        ThrowHelper.ThrowIfNull(options);
-
-        TypeMetadata metadata = ReadMembers(ref reader, options, out object?[] values, out bool[] present, out Dictionary<string, BencodeNode?>? extensionEntries);
-
-        // Keep the instance boxed for the whole assignment phase. For a value type each member assignment must target
-        // the same box, so unboxing to T before assignment would mutate a throwaway copy and lose the values.
-        object instance = ObjectBinder.Construct(metadata, values, present);
-        Bind(metadata, values, present, extensionEntries, instance, options);
-        return (T)instance;
-    }
-
-    /// <inheritdoc />
-    ObjectPopulation IPopulatingConverter.ReadPopulation(ref Utf8BencodeReader reader, BencodeSerializerOptions options)
-    {
-        TypeMetadata metadata = ReadMembers(ref reader, options, out object?[] values, out bool[] present, out Dictionary<string, BencodeNode?>? extensionEntries);
-        return new Population(metadata, values, present, extensionEntries, options);
-    }
-
     /// <summary>
     /// Reads the members of the dictionary at the reader's position into slot-indexed buffers, without constructing an
     /// instance.
@@ -157,32 +136,6 @@ internal sealed partial class ObjectConverter<T>
         return metadata;
     }
 
-    /// <summary>
-    /// Binds read members to an instance: runs its <see cref="IOnDeserializing" /> callback, assigns the members, adds
-    /// the unmatched entries to its extension data, and runs its <see cref="IOnDeserialized" /> callback.
-    /// </summary>
-    /// <param name="metadata">The type metadata.</param>
-    /// <param name="values">The read member values, indexed by member slot.</param>
-    /// <param name="present">Whether each member slot was read from the input.</param>
-    /// <param name="extensionEntries">The entries no member matched, or <see langword="null" />.</param>
-    /// <param name="instance">
-    /// The instance to bind to, boxed when its type is a value type: a new one, or the one a populated member holds.
-    /// </param>
-    /// <param name="options">The serializer options.</param>
-    private static void Bind(
-        TypeMetadata metadata,
-        object?[] values,
-        bool[] present,
-        Dictionary<string, BencodeNode?>? extensionEntries,
-        object instance,
-        BencodeSerializerOptions options)
-    {
-        (instance as IOnDeserializing)?.OnDeserializing();
-        ObjectBinder.AssignMembers(metadata, values, present, instance, options.PreferredObjectCreationHandling);
-        PopulateExtensionData(metadata, instance, extensionEntries);
-        (instance as IOnDeserialized)?.OnDeserialized();
-    }
-
     /// <inheritdoc />
     public override void Write(Utf8BencodeWriter writer, T value, BencodeSerializerOptions options)
     {
@@ -250,34 +203,6 @@ internal sealed partial class ObjectConverter<T>
 
             writer.WritePropertyName(entry.Key);
             entry.Value.WriteTo(writer);
-        }
-    }
-
-    /// <summary>
-    /// Assigns the captured unmatched entries to the type's extension-data member, materializing the member's declared
-    /// type or adding into a pre-initialized instance when the member is get-only.
-    /// </summary>
-    /// <param name="metadata">The type metadata.</param>
-    /// <param name="instance">The constructed instance, boxed.</param>
-    /// <param name="entries">The captured unmatched entries, or <see langword="null" /> when none were read.</param>
-    private static void PopulateExtensionData(TypeMetadata metadata, object instance, Dictionary<string, BencodeNode?>? entries)
-    {
-        if (entries is null || entries.Count == 0 || metadata.ExtensionData is not { } member)
-            return;
-
-        if (member.CanSet)
-        {
-            object materialized = member.PropertyType == typeof(BencodeObject)
-                ? new BencodeObject(entries)
-                : entries;
-            member.SetValue(instance, materialized);
-            return;
-        }
-
-        if (member.GetValue(instance) is IDictionary<string, BencodeNode?> existing)
-        {
-            foreach (KeyValuePair<string, BencodeNode?> entry in entries)
-                existing[entry.Key] = entry.Value;
         }
     }
 

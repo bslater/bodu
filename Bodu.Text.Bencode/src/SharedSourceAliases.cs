@@ -10,6 +10,7 @@
 // ordinary C# while binding to this format's ref-struct-bound surface.
 global using FormatConverter = Bodu.Text.Bencode.Serialization.BencodeConverter;
 global using FormatConverterFactory = Bodu.Text.Bencode.Serialization.BencodeConverterFactory;
+global using FormatExtensionValue = Bodu.Text.Bencode.Nodes.BencodeNode;
 global using FormatNode = Bodu.Text.Bencode.Nodes.BencodeNode;
 global using FormatObject = Bodu.Text.Bencode.Nodes.BencodeObject;
 global using FormatOptions = Bodu.Text.Bencode.BencodeSerializerOptions;
