@@ -45,6 +45,11 @@ internal sealed partial class DictionaryConverter<TDictionary, TKey, TValue>
     /// Thrown when <paramref name="valueConverter" /> is <see langword="null" />, or when <paramref name="keyKind" />
     /// is <see cref="DictionaryKeyKind.Enum" /> and <paramref name="enumKeys" /> is <see langword="null" />.
     /// </exception>
+    /// <remarks>
+    /// A concrete dictionary of exactly <see cref="Dictionary{TKey, TValue}" /> is materialized as the dictionary the
+    /// entries were read into, which a new dictionary filled from it, entry by entry in the same order, would only
+    /// copy.
+    /// </remarks>
     public DictionaryConverter(FormatConverter valueConverter, DictionaryKeyKind keyKind, bool concrete, IEnumKeyConverter<TKey>? enumKeys)
     {
         ThrowHelper.ThrowIfNull(valueConverter);
@@ -52,7 +57,7 @@ internal sealed partial class DictionaryConverter<TDictionary, TKey, TValue>
 
         _valueConverter = valueConverter;
         _keyKind = keyKind;
-        _concrete = concrete;
+        _concrete = concrete && typeof(TDictionary) != typeof(Dictionary<TKey, TValue>);
         _enumKeys = enumKeys;
     }
 

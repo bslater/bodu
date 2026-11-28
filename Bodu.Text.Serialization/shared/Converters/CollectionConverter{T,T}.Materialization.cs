@@ -30,11 +30,17 @@ internal sealed partial class CollectionConverter<TCollection, TElement>
     /// <exception cref="ArgumentNullException">
     /// Thrown when <paramref name="elementConverter" /> is <see langword="null" />.
     /// </exception>
+    /// <remarks>
+    /// A concrete collection of exactly <see cref="List{T}" /> is materialized as the list the elements were read into,
+    /// which a new list filled from it, element by element in the same order, would only copy.
+    /// </remarks>
     public CollectionConverter(FormatConverter elementConverter, CollectionStrategy strategy)
     {
         ThrowHelper.ThrowIfNull(elementConverter);
         _elementConverter = elementConverter;
-        _strategy = strategy;
+        _strategy = strategy == CollectionStrategy.ConcreteCollection && typeof(TCollection) == typeof(List<TElement>)
+            ? CollectionStrategy.ListAssignable
+            : strategy;
     }
 
     /// <summary>
