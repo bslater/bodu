@@ -84,13 +84,8 @@ public sealed partial class YamlDocument
     /// <param name="options">The parsing options.</param>
     /// <returns>The parsed document.</returns>
     /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
-    public static YamlDocument Parse(ReadOnlySpan<byte> utf8Yaml, YamlDocumentOptions options)
-    {
-        byte[] buffer = utf8Yaml.ToArray();
-        var parser = new YamlParser(buffer, buffer.Length, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
-        YamlReaderRow[] rows = parser.Parse();
-        return new YamlDocument(rows, parser.Strings.ToArray());
-    }
+    public static YamlDocument Parse(ReadOnlySpan<byte> utf8Yaml, YamlDocumentOptions options) =>
+        ParseOwned(utf8Yaml.ToArray(), options);
 
     /// <summary>
     /// Parses a YAML document from a string.
@@ -113,7 +108,23 @@ public sealed partial class YamlDocument
     public static YamlDocument Parse(string yaml, YamlDocumentOptions options)
     {
         Bodu.ThrowHelper.ThrowIfNull(yaml);
-        return Parse(Encoding.UTF8.GetBytes(yaml), options);
+
+        // The encoded bytes are a fresh array the parser can own, so they are not copied a second time.
+        return ParseOwned(Encoding.UTF8.GetBytes(yaml), options);
+    }
+
+    /// <summary>
+    /// Parses a YAML document from a UTF-8 buffer the parser may keep as its source.
+    /// </summary>
+    /// <param name="buffer">The UTF-8 encoded YAML source, owned by the parse from here on.</param>
+    /// <param name="options">The parsing options.</param>
+    /// <returns>The parsed document.</returns>
+    /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
+    private static YamlDocument ParseOwned(byte[] buffer, YamlDocumentOptions options)
+    {
+        var parser = new YamlParser(buffer, buffer.Length, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
+        YamlReaderRow[] rows = parser.Parse();
+        return new YamlDocument(rows, parser.Strings.ToArray());
     }
 
     /// <summary>
