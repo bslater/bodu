@@ -124,11 +124,10 @@ public sealed class MoneyJsonConverter
         if (reader.TokenType != JsonTokenType.String)
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedCompactString_Money);
 
-        string text = reader.GetString()!;
-        return !Money.TryParse(text.AsSpan(), CultureInfo.InvariantCulture, out Money result)
-            ? throw new JsonException(
-                string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_CompactMoneyForm, text))
-            : result;
+        return JsonTokenReader.TryParseString(ref reader, out Money result)
+            ? result
+            : throw new JsonException(
+                string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_CompactMoneyForm, reader.GetString()));
     }
 
     /// <summary>

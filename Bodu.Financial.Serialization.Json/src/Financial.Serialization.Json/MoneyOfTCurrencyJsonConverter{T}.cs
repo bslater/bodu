@@ -123,15 +123,14 @@ public sealed class MoneyOfTCurrencyJsonConverter<TCurrency>
                     typeof(TCurrency).Name));
         }
 
-        string text = reader.GetString()!;
-        return !Money<TCurrency>.TryParse(text.AsSpan(), CultureInfo.InvariantCulture, out Money<TCurrency> result)
-            ? throw new JsonException(
+        return JsonTokenReader.TryParseString(ref reader, out Money<TCurrency> result)
+            ? result
+            : throw new JsonException(
                 string.Format(
                     CultureInfo.CurrentCulture,
                     FinancialJsonResourceStrings.Json_Invalid_CompactMoneyOfTCurrencyForm,
-                    text,
-                    typeof(TCurrency).Name))
-            : result;
+                    reader.GetString(),
+                    typeof(TCurrency).Name));
     }
 
     /// <summary>

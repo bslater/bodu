@@ -107,7 +107,7 @@ public sealed class BigDecimalJsonConverter
 
     /// <summary>
     /// Reads the compact string form (for example <c>"12.34"</c>) via
-    /// <see cref="BigDecimal.TryParse(string, IFormatProvider, out BigDecimal)" />.
+    /// <see cref="BigDecimal.TryParse(ReadOnlySpan{char}, IFormatProvider, out BigDecimal)" />.
     /// </summary>
     /// <param name="reader">The reader positioned at the value to convert.</param>
     /// <returns>The deserialized value.</returns>
@@ -119,11 +119,10 @@ public sealed class BigDecimalJsonConverter
         if (reader.TokenType != JsonTokenType.String)
             throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_ExpectedCompactString_BigDecimal);
 
-        string text = reader.GetString()!;
-        return BigDecimal.TryParse(text, CultureInfo.InvariantCulture, out BigDecimal result)
+        return JsonTokenReader.TryParseString(ref reader, out BigDecimal result)
             ? result
             : throw new JsonException(
-                string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_CompactBigDecimalForm, text));
+                string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_CompactBigDecimalForm, reader.GetString()));
     }
 
     /// <summary>

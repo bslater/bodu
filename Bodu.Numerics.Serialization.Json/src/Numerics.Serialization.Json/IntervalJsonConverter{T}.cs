@@ -185,7 +185,7 @@ public sealed class IntervalJsonConverter<T>
 
     /// <summary>
     /// Reads the compact string form (e.g. <c>"[1, 5)"</c> or <c>"∅"</c>) and constructs the interval via
-    /// <see cref="Interval{T}.TryParse(string?, IFormatProvider?, out Interval{T})" />.
+    /// <see cref="Interval{T}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out Interval{T})" />.
     /// </summary>
     /// <param name="reader">The reader positioned at the value to convert.</param>
     /// <returns>The deserialized interval.</returns>
@@ -203,15 +203,14 @@ public sealed class IntervalJsonConverter<T>
                     typeof(T).Name));
         }
 
-        string text = reader.GetString()!;
-        return !Interval<T>.TryParse(text, CultureInfo.InvariantCulture, out Interval<T> result)
-            ? throw new JsonException(
+        return JsonTokenReader.TryParseString(ref reader, out Interval<T> result)
+            ? result
+            : throw new JsonException(
                 string.Format(
                     CultureInfo.CurrentCulture,
                     NumericsJsonResourceStrings.Json_Invalid_CompactIntervalForm,
-                    text,
-                    typeof(T).Name))
-            : result;
+                    reader.GetString(),
+                    typeof(T).Name));
     }
 
     /// <summary>

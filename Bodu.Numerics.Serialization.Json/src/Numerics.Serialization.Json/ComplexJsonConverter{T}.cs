@@ -125,11 +125,10 @@ public sealed class ComplexJsonConverter<T>
         if (reader.TokenType != JsonTokenType.String)
             throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_ExpectedCompactString_Complex);
 
-        string text = reader.GetString()!;
-        return Complex<T>.TryParse(text.AsSpan(), CultureInfo.InvariantCulture, out Complex<T> result)
+        return JsonTokenReader.TryParseString(ref reader, out Complex<T> result)
             ? result
             : throw new JsonException(
-                string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_CompactComplexForm, text));
+                string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_CompactComplexForm, reader.GetString()));
     }
 
     /// <summary>

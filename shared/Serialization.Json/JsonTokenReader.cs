@@ -126,6 +126,22 @@ internal static class JsonTokenReader
     }
 
     /// <summary>
+    /// Attempts to parse the text of the current string token as a <typeparamref name="T" /> under the invariant
+    /// culture.
+    /// </summary>
+    /// <typeparam name="T">The type to parse.</typeparam>
+    /// <param name="reader">The reader positioned at a string token.</param>
+    /// <param name="value">When this method returns <see langword="true" />, the parsed value.</param>
+    /// <returns><see langword="true" /> when the text parses; otherwise <see langword="false" />.</returns>
+    internal static bool TryParseString<T>(ref Utf8JsonReader reader, [MaybeNullWhen(false)] out T value)
+        where T : ISpanParsable<T>
+    {
+        int length = GetValueLength(ref reader);
+        Span<char> buffer = length <= StackBufferLength ? stackalloc char[StackBufferLength] : new char[length];
+        return T.TryParse(buffer[..reader.CopyString(buffer)], CultureInfo.InvariantCulture, out value);
+    }
+
+    /// <summary>
     /// Reads the current token as a boolean property value.
     /// </summary>
     /// <param name="reader">The reader positioned at the value.</param>

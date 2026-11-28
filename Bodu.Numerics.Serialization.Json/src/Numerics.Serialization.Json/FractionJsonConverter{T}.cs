@@ -130,15 +130,14 @@ public sealed class FractionJsonConverter<T>
                     typeof(T).Name));
         }
 
-        string text = reader.GetString()!;
-        return !Fraction<T>.TryParse(text.AsSpan(), CultureInfo.InvariantCulture, out Fraction<T> result)
-            ? throw new JsonException(
+        return JsonTokenReader.TryParseString(ref reader, out Fraction<T> result)
+            ? result
+            : throw new JsonException(
                 string.Format(
                     CultureInfo.CurrentCulture,
                     NumericsJsonResourceStrings.Json_Invalid_CompactFractionForm,
-                    text,
-                    typeof(T).Name))
-            : result;
+                    reader.GetString(),
+                    typeof(T).Name));
     }
 
     /// <summary>
