@@ -7,6 +7,9 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
+#if BENCODE
+using System.Text;
+#endif
 using Bodu.Text.Serialization;
 
 #if BENCODE
@@ -80,6 +83,10 @@ internal sealed class PropertyMetadata
         _field = member as FieldInfo;
         _included = included;
         WireName = wireName;
+#if BENCODE
+        byte[] utf8WireName = Encoding.UTF8.GetBytes(wireName);
+        Utf8WireName = Encoding.UTF8.GetString(utf8WireName) == wireName ? utf8WireName : null;
+#endif
         Converter = converter;
         ConditionalIgnore = conditionalIgnore;
         Order = order;
@@ -108,6 +115,24 @@ internal sealed class PropertyMetadata
     /// </summary>
     /// <value>The wire name.</value>
     internal string WireName { get; }
+
+#if BENCODE
+    /// <summary>
+    /// Gets the UTF-8 encoding of <see cref="WireName" />, against which a key's bytes are matched without decoding
+    /// them, or <see langword="null" /> for a wire name that does not survive UTF-8 encoding (one holding a lone
+    /// surrogate), which is matched only as text.
+    /// </summary>
+    /// <value>The UTF-8 wire name, or <see langword="null" />.</value>
+    internal byte[]? Utf8WireName { get; }
+#endif
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a lookup of <see cref="WireName" /> returns this member, which is not
+    /// the case for a member another member's wire name shadows under a case-insensitive lookup; assigned by
+    /// <see cref="TypeMetadata" />.
+    /// </summary>
+    /// <value><see langword="true" /> when the lookup of the wire name returns this member.</value>
+    internal bool IsLookupTarget { get; set; }
 
     /// <summary>
     /// Gets or sets the member's position within its type's ordered member list, assigned by

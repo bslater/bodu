@@ -7,6 +7,9 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
+#if BENCODE
+using System.Text;
+#endif
 using Bodu.Text.Serialization;
 
 #if BENCODE
@@ -36,6 +39,12 @@ internal sealed class TypeMetadata
     /// <summary>The member lookup used when reading, keyed by wire name with the options' configured case sensitivity.</summary>
     private readonly Dictionary<string, PropertyMetadata> _byWireName;
 
+    /// <summary>The comparison <see cref="_byWireName" /> matches keys with: ordinal, or ordinal ignoring case.</summary>
+    private readonly StringComparison _comparison;
+
+    /// <summary>The member read next, by slot, the last time this type was read: entry 0 for the first member, and entry <c>slot + 1</c> for the member after the one in that slot. Each guess is checked before it is used, so the table only saves the name lookup, and a write that races another read of the type costs no more than a missed guess.</summary>
+    private readonly int[] _successors;
+
     /// <summary>The constructor invoked during deserialization, or <see langword="null" /> when a parameterless constructor is used.</summary>
     private readonly ConstructorInfo? _constructor;
 
@@ -54,6 +63,7 @@ internal sealed class TypeMetadata
     /// <param name="type">The described type.</param>
     /// <param name="properties">The serializable members, in write order.</param>
     /// <param name="byWireName">The member lookup keyed by wire name.</param>
+    /// <param name="ignoreCase">Whether <paramref name="byWireName" /> matches keys ignoring case.</param>
     /// <param name="constructor">
     /// The constructor used during deserialization, or <see langword="null" /> for a parameterless construction.
     /// </param>
@@ -66,6 +76,7 @@ internal sealed class TypeMetadata
         Type type,
         PropertyMetadata[] properties,
         Dictionary<string, PropertyMetadata> byWireName,
+        bool ignoreCase,
         ConstructorInfo? constructor,
         PropertyMetadata?[] constructorParameters,
         object?[] constructorDefaults,
@@ -74,14 +85,27 @@ internal sealed class TypeMetadata
         Type = type;
         _properties = properties;
         _byWireName = byWireName;
+        _comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         _constructor = constructor;
         _constructorParameters = constructorParameters;
         _constructorDefaults = constructorDefaults;
         ExtensionData = extensionData;
         _factory = BuildFactory();
 
+        // Members are first expected in write order, the order every format's writer emits them in unless the format
+        // reorders keys itself.
+        _successors = new int[properties.Length + 1];
         for (int i = 0; i < properties.Length; i++)
+        {
             properties[i].SlotIndex = i;
+            _successors[i] = i;
+
+            // A member whose wire name another member's shadows under a case-insensitive lookup is never the one the
+            // lookup returns, so it is never guessed.
+            properties[i].IsLookupTarget = byWireName.TryGetValue(properties[i].WireName, out PropertyMetadata? target) && ReferenceEquals(target, properties[i]);
+        }
+
+        _successors[properties.Length] = properties.Length;
     }
 
     /// <summary>
@@ -147,13 +171,80 @@ internal sealed class TypeMetadata
     internal bool CanConstruct => _constructor is not null || Type.IsValueType || HasParameterlessConstructor();
 
     /// <summary>
-    /// Attempts to find the member that an incoming wire name maps to.
+    /// Attempts to find the member that an incoming wire name maps to, trying the member read after the previous one
+    /// the last time the type was read before looking the name up.
     /// </summary>
     /// <param name="wireName">The wire name read from the input.</param>
+    /// <param name="cursor">
+    /// The read position within the object: zero before its first key, and advanced past each member found.
+    /// </param>
     /// <param name="property">When this method returns <see langword="true" />, the matching member.</param>
     /// <returns><see langword="true" /> when a member matches; otherwise <see langword="false" />.</returns>
-    internal bool TryGetProperty(string wireName, out PropertyMetadata? property) =>
-        _byWireName.TryGetValue(wireName, out property);
+    /// <remarks>
+    /// The guess is taken only when the name lookup would return the same member, so the result never differs from a
+    /// lookup of the name alone.
+    /// </remarks>
+    internal bool TryGetProperty(string wireName, ref int cursor, [NotNullWhen(true)] out PropertyMetadata? property)
+    {
+        int next = _successors[cursor];
+        if ((uint)next < (uint)_properties.Length)
+        {
+            PropertyMetadata candidate = _properties[next];
+            if (candidate.IsLookupTarget && string.Equals(candidate.WireName, wireName, _comparison))
+            {
+                property = candidate;
+                cursor = next + 1;
+                return true;
+            }
+        }
+
+        if (!_byWireName.TryGetValue(wireName, out property))
+            return false;
+
+        _successors[cursor] = property.SlotIndex;
+        cursor = property.SlotIndex + 1;
+        return true;
+    }
+
+#if BENCODE
+    /// <summary>
+    /// Attempts to match the UTF-8 bytes of an incoming key to the member read after the previous one the last time the
+    /// type was read, without decoding the key.
+    /// </summary>
+    /// <param name="utf8WireName">The UTF-8 bytes of the key read from the input.</param>
+    /// <param name="cursor">
+    /// The read position within the object: zero before its first key, and advanced past the member found.
+    /// </param>
+    /// <param name="property">When this method returns <see langword="true" />, the matching member.</param>
+    /// <returns>
+    /// <see langword="true" /> when the key is that member's wire name; otherwise <see langword="false" />, when the
+    /// caller decodes the key and calls <see cref="TryGetProperty(string, ref int, out PropertyMetadata?)" />.
+    /// </returns>
+    /// <remarks>
+    /// The bytes match ordinally, or, ignoring case, only where both the key and the wire name are ASCII, where ordinal
+    /// comparison ignoring case is ASCII case folding; any other key is left to the lookup of its decoded text, so the
+    /// result never differs from it.
+    /// </remarks>
+    internal bool TryGetProperty(ReadOnlySpan<byte> utf8WireName, ref int cursor, [NotNullWhen(true)] out PropertyMetadata? property)
+    {
+        int next = _successors[cursor];
+        if ((uint)next < (uint)_properties.Length)
+        {
+            PropertyMetadata candidate = _properties[next];
+            if (candidate.IsLookupTarget
+                && candidate.Utf8WireName is { } expected
+                && (_comparison == StringComparison.Ordinal ? expected.AsSpan().SequenceEqual(utf8WireName) : Ascii.EqualsIgnoreCase(expected, utf8WireName)))
+            {
+                property = candidate;
+                cursor = next + 1;
+                return true;
+            }
+        }
+
+        property = null;
+        return false;
+    }
+#endif
 
     /// <summary>
     /// Gets the member bound to the constructor parameter at the specified position.

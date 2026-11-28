@@ -222,7 +222,7 @@ internal static class MetadataResolver
         UnmappedMemberHandling? unmappedMemberHandling = type.GetCustomAttribute<UnmappedMemberHandlingAttribute>(inherit: false)?.UnmappedMemberHandling;
         ObjectCreationHandling? typeCreationHandling = type.GetCustomAttribute<ObjectCreationHandlingAttribute>(inherit: false)?.Handling;
 
-        return new TypeMetadata(type, ordered, byWireName, constructor, constructorParameters, constructorDefaults, extensionData)
+        return new TypeMetadata(type, ordered, byWireName, options.PropertyNameCaseInsensitive, constructor, constructorParameters, constructorDefaults, extensionData)
         {
             UnmappedMemberHandling = unmappedMemberHandling,
             CreationHandling = typeCreationHandling,

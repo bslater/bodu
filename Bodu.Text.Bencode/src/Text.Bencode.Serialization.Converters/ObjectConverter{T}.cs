@@ -6,6 +6,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text;
 using System.Text.Unicode;
 using Bodu.Text.Bencode.Nodes;
 using Bodu.Text.Bencode.Reader;
@@ -71,15 +72,25 @@ internal sealed partial class ObjectConverter<T>
         values = new object?[metadata.PropertyCount];
         present = new bool[metadata.PropertyCount];
         extensionEntries = null;
+        int cursor = 0;
         while (reader.Read() && reader.TokenType != BencodeTokenType.EndDictionary)
         {
             // The key's bytes stay addressable after the reader moves on, because they are a slice of the input.
             ReadOnlySpan<byte> nameBytes = reader.ValueSpan;
             int nameOffset = reader.TokenStartIndex;
-            string name = reader.GetString();
+
+            // A key that matches the member expected next is not decoded; any other key is decoded and looked up, so
+            // the name is known in every branch below but the first.
+            string? name = null;
+            if (!metadata.TryGetProperty(nameBytes, ref cursor, out PropertyMetadata? property))
+            {
+                name = reader.GetString();
+                _ = metadata.TryGetProperty(name, ref cursor, out property);
+            }
+
             reader.Read();
 
-            if (metadata.TryGetProperty(name, out PropertyMetadata? property) && property is not null)
+            if (property is not null)
             {
                 // A member populated under ObjectCreationHandling.Populate is read without being constructed,
                 // because the instance it holds can be reached only once this object exists.
@@ -91,7 +102,7 @@ internal sealed partial class ObjectConverter<T>
                 if (!options.AllowDuplicateKeys && present[property.SlotIndex])
                 {
                     throw new BencodeSerializationException(
-                        string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Op_Invalid_DuplicateProperty, name),
+                        string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Op_Invalid_DuplicateProperty, name ?? Encoding.UTF8.GetString(nameBytes)),
                         reader.TokenStartIndex);
                 }
 
@@ -109,12 +120,12 @@ internal sealed partial class ObjectConverter<T>
                 }
 
                 extensionEntries ??= new Dictionary<string, BencodeNode?>(StringComparer.Ordinal);
-                extensionEntries[name] = BencodeNode.ReadFrom(ref reader);
+                extensionEntries[name!] = BencodeNode.ReadFrom(ref reader);
             }
             else if ((metadata.UnmappedMemberHandling ?? options.UnmappedMemberHandling) == UnmappedMemberHandling.Disallow)
             {
                 throw new BencodeSerializationException(
-                    string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Op_Invalid_UnmappedMember, name, typeof(T)),
+                    string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Op_Invalid_UnmappedMember, name!, typeof(T)),
                     reader.TokenStartIndex);
             }
             else

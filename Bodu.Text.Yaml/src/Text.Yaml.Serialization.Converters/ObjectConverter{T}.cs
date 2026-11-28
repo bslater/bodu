@@ -66,12 +66,13 @@ internal sealed partial class ObjectConverter<T>
         values = new object?[metadata.PropertyCount];
         present = new bool[metadata.PropertyCount];
         extensionEntries = null;
+        int cursor = 0;
         while (reader.Read() && reader.TokenType != YamlTokenType.EndMapping)
         {
             string name = reader.GetString();
             reader.Read();
 
-            if (metadata.TryGetProperty(name, out PropertyMetadata? property) && property is not null)
+            if (metadata.TryGetProperty(name, ref cursor, out PropertyMetadata? property))
             {
                 // A member populated under ObjectCreationHandling.Populate is read without being constructed,
                 // because the instance it holds can be reached only once this object exists.
