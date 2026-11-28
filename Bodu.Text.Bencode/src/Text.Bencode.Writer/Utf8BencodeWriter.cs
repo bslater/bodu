@@ -256,8 +256,14 @@ public ref struct Utf8BencodeWriter
 
         _frames.RemoveAt(_frames.Count - 1);
         ReadOnlyMemory<byte> buffered = frame.Buffer.WrittenMemory;
-        frame.Entries.Sort((left, right) =>
-            buffered.Span.Slice(left.KeyStart, left.KeyLength).SequenceCompareTo(buffered.Span.Slice(right.KeyStart, right.KeyLength)));
+
+        // Entries written in key order, as a parsed tree or a type with ordered members writes them, need no sort,
+        // which also spares the comparison closure the sort allocates.
+        if (!AreInKeyOrder(frame.Entries, buffered.Span))
+        {
+            frame.Entries.Sort((left, right) =>
+                buffered.Span.Slice(left.KeyStart, left.KeyLength).SequenceCompareTo(buffered.Span.Slice(right.KeyStart, right.KeyLength)));
+        }
 
         // Validate before emitting: no byte may reach the sink until the dictionary is known to be canonical, so a
         // duplicate-key failure cannot leak a partial document into the caller's destination. Equal keys are
@@ -724,6 +730,32 @@ public ref struct Utf8BencodeWriter
         // that nothing follows the single root value.
         reader.Skip();
         _ = reader.Read();
+    }
+
+    /// <summary>
+    /// Determines whether a dictionary's entries are already in ascending bytewise key order, equal keys included.
+    /// </summary>
+    /// <param name="entries">The dictionary's completed entries, in write order.</param>
+    /// <param name="buffered">The dictionary's buffer, which holds every entry's key bytes.</param>
+    /// <returns>
+    /// <see langword="true" /> when no entry's key sorts before the key of the entry written ahead of it; otherwise
+    /// <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// Sorting entries already in this order leaves the keys in the same sequence, so skipping the sort changes neither
+    /// the bytes emitted nor which duplicate key is reported.
+    /// </remarks>
+    private static bool AreInKeyOrder(List<DictionaryEntry> entries, ReadOnlySpan<byte> buffered)
+    {
+        for (int i = 1; i < entries.Count; i++)
+        {
+            DictionaryEntry previous = entries[i - 1];
+            DictionaryEntry current = entries[i];
+            if (buffered.Slice(previous.KeyStart, previous.KeyLength).SequenceCompareTo(buffered.Slice(current.KeyStart, current.KeyLength)) > 0)
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>
