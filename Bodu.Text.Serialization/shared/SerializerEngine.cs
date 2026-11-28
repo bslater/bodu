@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 #if BENCODE
@@ -20,6 +21,8 @@ namespace Bodu.Text.Toml.Serialization;
 /// This type is the bridge the format's serializer facade calls once it has built a reader over the source bytes or a
 /// writer over its output.
 /// </remarks>
+[RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
 internal static class SerializerEngine
 {
     /// <summary>

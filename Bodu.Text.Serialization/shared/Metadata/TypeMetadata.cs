@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 using Bodu.Text.Serialization;
@@ -25,6 +26,8 @@ namespace Bodu.Text.Yaml.Serialization.Metadata;
 /// either through a public parameterless constructor followed by member assignment, or through a parameterized
 /// constructor (for records and immutable types) whose arguments come from the read members.
 /// </remarks>
+[RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
 internal sealed class TypeMetadata
 {
     /// <summary>The serializable members, in write order.</summary>

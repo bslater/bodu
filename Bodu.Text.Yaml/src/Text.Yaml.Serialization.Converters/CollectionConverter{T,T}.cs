@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Yaml.Reader;
 using Bodu.Text.Yaml.Writer;
@@ -31,7 +32,7 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// in either direction.
 /// </para>
 /// </remarks>
-internal sealed class CollectionConverter<TCollection, TElement>
+internal sealed class CollectionConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TCollection, TElement>
     : YamlConverter<TCollection>
     where TCollection : class
 {

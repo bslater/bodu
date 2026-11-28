@@ -17,4 +17,5 @@ global using FormatOptions = Bodu.Text.Yaml.YamlSerializerOptions;
 global using FormatReader = Bodu.Text.Yaml.Reader.Utf8YamlReader;
 global using FormatResourceStrings = Bodu.YamlResourceStrings;
 global using FormatSerializationException = Bodu.Text.Yaml.YamlSerializationException;
+global using FormatTrimming = Bodu.Text.Yaml.YamlTrimming;
 global using FormatWriter = Bodu.Text.Yaml.Writer.Utf8YamlWriter;

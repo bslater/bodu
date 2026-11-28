@@ -16,5 +16,6 @@ global using FormatOptions = Bodu.Text.Bencode.BencodeSerializerOptions;
 global using FormatReader = Bodu.Text.Bencode.Reader.Utf8BencodeReader;
 global using FormatResourceStrings = Bodu.BencodeResourceStrings;
 global using FormatSerializationException = Bodu.Text.Bencode.BencodeSerializationException;
+global using FormatTrimming = Bodu.Text.Bencode.BencodeTrimming;
 global using FormatWriter = Bodu.Text.Bencode.Writer.Utf8BencodeWriter;
 global using FormatWriteStack = Bodu.Text.Bencode.Serialization.BencodeWriteStack;

@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using Bodu.Text.Serialization;
 
 #if BENCODE
@@ -47,7 +48,7 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// <c>JsonStringEnumConverter</c> refuses to write it when integers are not allowed.
 /// </para>
 /// </remarks>
-internal sealed class EnumConverter<T>
+internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>
     : SharedConverter<T>, IEnumKeyConverter<T>
     where T : struct, Enum
 {

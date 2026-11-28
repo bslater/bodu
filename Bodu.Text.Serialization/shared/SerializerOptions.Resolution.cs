@@ -5,12 +5,10 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using Bodu.Text.Serialization;
-#if BENCODE || TOML || YAML
-using System.Diagnostics.CodeAnalysis;
-#endif
 
 #if BENCODE
 namespace Bodu.Text.Bencode;
@@ -61,16 +59,8 @@ public sealed partial class YamlSerializerOptions
     /// The first call makes the options read-only, as <see cref="MakeReadOnly" /> does, so their settings and converter
     /// list can no longer change. The resolved converter is cached per type.
     /// </remarks>
-#if BENCODE
-    [RequiresUnreferencedCode(BencodeTrimming.RequiresUnreferencedCodeMessage)]
-    [RequiresDynamicCode(BencodeTrimming.RequiresDynamicCodeMessage)]
-#elif TOML
-    [RequiresUnreferencedCode(TomlTrimming.RequiresUnreferencedCodeMessage)]
-    [RequiresDynamicCode(TomlTrimming.RequiresDynamicCodeMessage)]
-#elif YAML
-    [RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
-    [RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
-#endif
+    [RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
     public FormatConverter GetConverter(Type typeToConvert)
     {
         ThrowHelper.ThrowIfNull(typeToConvert);
@@ -93,6 +83,8 @@ public sealed partial class YamlSerializerOptions
     /// </summary>
     /// <param name="type">The type to describe.</param>
     /// <returns>The type metadata.</returns>
+    [RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
     internal Serialization.Metadata.TypeMetadata GetTypeMetadata(Type type) =>
         _metadataCache.GetOrAdd(type, static (t, self) => Serialization.Metadata.MetadataResolver.Resolve(t, self), this);
 
@@ -106,6 +98,8 @@ public sealed partial class YamlSerializerOptions
     /// Thrown when <paramref name="converterType" /> is not a converter type, lacks a public parameterless constructor,
     /// or cannot convert <paramref name="targetType" />.
     /// </exception>
+    [RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
     internal FormatConverter InstantiateConverter(Type converterType, Type targetType)
     {
         if (!typeof(FormatConverter).IsAssignableFrom(converterType))
@@ -124,6 +118,8 @@ public sealed partial class YamlSerializerOptions
     /// <param name="type">The type to resolve a converter for.</param>
     /// <returns>The concrete converter.</returns>
     /// <exception cref="NotSupportedException">Thrown when no converter handles the type.</exception>
+    [RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
     private FormatConverter ResolveConverter(Type type)
     {
         ConverterAttribute? attribute = type.GetCustomAttribute<ConverterAttribute>(inherit: false);

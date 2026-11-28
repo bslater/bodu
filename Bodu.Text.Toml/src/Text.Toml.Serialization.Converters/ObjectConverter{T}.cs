@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Serialization;
 using Bodu.Text.Toml.Nodes;
@@ -23,6 +24,8 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// TOML has no null, so a member whose value is <see langword="null" /> is omitted from the output rather than written
 /// with a placeholder.
 /// </remarks>
+[RequiresUnreferencedCode(TomlTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(TomlTrimming.RequiresDynamicCodeMessage)]
 internal sealed partial class ObjectConverter<T>
     : TomlConverter<T>, IPopulatingConverter
 {

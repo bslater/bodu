@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace Bodu.Text.Bencode.Serialization.Converters;
 
 /// <summary>
@@ -30,6 +32,8 @@ namespace Bodu.Text.Bencode.Serialization.Converters;
 /// surfaces as a missing-converter error.
 /// </para>
 /// </remarks>
+[RequiresUnreferencedCode(BencodeTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(BencodeTrimming.RequiresDynamicCodeMessage)]
 internal static class DefaultConverters
 {
     /// <summary>The built-in converters, in resolution order.</summary>

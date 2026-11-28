@@ -374,6 +374,8 @@ public sealed partial class TomlSerializerOptions
     /// <see cref="object" /> root likewise defers to the writer's own root state machine, because the written kind is
     /// known only at write time.
     /// </remarks>
+    [RequiresUnreferencedCode(TomlTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(TomlTrimming.RequiresDynamicCodeMessage)]
     internal bool RootMapsToTable(Type type)
     {
         if (typeof(Nodes.TomlNode).IsAssignableFrom(type))

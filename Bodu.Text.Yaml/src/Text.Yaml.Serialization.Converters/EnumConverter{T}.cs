@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Serialization;
 using Bodu.Text.Yaml.Reader;
@@ -62,7 +63,7 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// decimal text whatever the rule for integer values says.
 /// </para>
 /// </remarks>
-internal sealed class EnumConverter<T>
+internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>
     : YamlConverter<T>, IEnumKeyConverter<T>
     where T : struct, Enum
 {

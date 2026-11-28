@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 #if BENCODE
@@ -27,6 +28,8 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// earlier in the resolution order, so its rejection here is unreachable through the default list and guards only
 /// against a reordering.
 /// </remarks>
+[RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
 internal sealed class ObjectConverterFactory
     : FormatConverterFactory
 {

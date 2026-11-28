@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Serialization;
 using Bodu.Text.Yaml.Reader;
@@ -24,6 +25,8 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// whose value is <see langword="null" /> writes the YAML null scalar unless the member's ignore condition - or the
 /// serializer-wide <see cref="YamlSerializerOptions.DefaultIgnoreCondition" /> - omits it.
 /// </remarks>
+[RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
 internal sealed partial class ObjectConverter<T>
     : YamlConverter<T>, IPopulatingConverter
 {

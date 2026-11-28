@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Bencode.Reader;
 using Bodu.Text.Bencode.Writer;
@@ -30,7 +31,7 @@ namespace Bodu.Text.Bencode.Serialization.Converters;
 /// in either direction.
 /// </para>
 /// </remarks>
-internal sealed class CollectionConverter<TCollection, TElement>
+internal sealed class CollectionConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TCollection, TElement>
     : BencodeConverter<TCollection>
     where TCollection : class
 {

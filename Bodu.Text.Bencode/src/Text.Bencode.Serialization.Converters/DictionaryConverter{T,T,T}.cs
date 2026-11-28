@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Unicode;
 using Bodu.Text.Bencode.Reader;
@@ -43,7 +44,7 @@ namespace Bodu.Text.Bencode.Serialization.Converters;
 /// written with a placeholder.
 /// </para>
 /// </remarks>
-internal sealed class DictionaryConverter<TDictionary, TKey, TValue>
+internal sealed class DictionaryConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TDictionary, TKey, TValue>
     : BencodeConverter<TDictionary>
     where TDictionary : class
     where TKey : notnull

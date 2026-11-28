@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Serialization;
 using Bodu.Text.Yaml.Reader;
@@ -39,7 +40,7 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// also binds in any case. A key that names no value throws <see cref="YamlSerializationException" />.
 /// </para>
 /// </remarks>
-internal sealed class DictionaryConverter<TDictionary, TKey, TValue>
+internal sealed class DictionaryConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TDictionary, TKey, TValue>
     : YamlConverter<TDictionary>
     where TDictionary : class
     where TKey : notnull

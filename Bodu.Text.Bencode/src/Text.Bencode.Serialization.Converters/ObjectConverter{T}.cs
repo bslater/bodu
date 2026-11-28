@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Unicode;
 using Bodu.Text.Bencode.Nodes;
@@ -25,6 +26,8 @@ namespace Bodu.Text.Bencode.Serialization.Converters;
 /// Bencode has no null token, so a member whose value is <see langword="null" /> is omitted from the output rather than
 /// written with a placeholder.
 /// </remarks>
+[RequiresUnreferencedCode(BencodeTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(BencodeTrimming.RequiresDynamicCodeMessage)]
 internal sealed partial class ObjectConverter<T>
     : BencodeConverter<T>, IPopulatingConverter
 {

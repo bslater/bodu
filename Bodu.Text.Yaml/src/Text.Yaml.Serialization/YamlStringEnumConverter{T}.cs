@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using Bodu.Text.Serialization;
 using Bodu.Text.Yaml.Serialization.Converters;
 
@@ -23,6 +24,13 @@ namespace Bodu.Text.Yaml.Serialization;
 /// converter writes the member name regardless of <see cref="YamlSerializerOptions.WriteEnumsAsStrings" />. An integer
 /// accepted on read must lie within the range of the underlying type of <typeparamref name="TEnum" />; one outside it
 /// throws <see cref="YamlSerializationException" /> rather than being narrowed into that type.
+/// </para>
+/// <para>
+/// Because the enumeration is named at compile time, the factory creates its converter without run-time code
+/// generation, and <typeparamref name="TEnum" /> is annotated so that trimming keeps the public fields that hold the
+/// members and their <see cref="StringEnumMemberNameAttribute" /> names. The non-generic
+/// <see cref="YamlStringEnumConverter" /> does both at run time, and carries
+/// <see cref="RequiresUnreferencedCodeAttribute" /> and <see cref="RequiresDynamicCodeAttribute" /> for it.
 /// </para>
 /// <para>
 /// Names are matched as System.Text.Json's <c>JsonStringEnumConverter</c> matches them. A member's wire name, from
@@ -58,7 +66,7 @@ namespace Bodu.Text.Yaml.Serialization;
 ///]]>
 /// </code>
 /// </example>
-public sealed class YamlStringEnumConverter<TEnum>
+public sealed class YamlStringEnumConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] TEnum>
     : YamlConverterFactory
     where TEnum : struct, Enum
 {

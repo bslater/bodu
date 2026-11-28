@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
+
 #if BENCODE
 namespace Bodu.Text.Bencode.Serialization.Converters;
 #elif TOML
@@ -20,6 +22,8 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// them to the storable range, so a value outside that range surfaces as a serialization error on write rather than
 /// wrapping, and every stored integer reads back exactly.
 /// </remarks>
+[RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
 internal sealed class IntegerConverterFactory
     : FormatConverterFactory
 {

@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using Bodu.Text.Bencode.Nodes;
 using Bodu.Text.Bencode.Serialization.Metadata;
 
@@ -15,6 +16,8 @@ internal sealed partial class ObjectConverter<T>
     /// Holds the members read for a <typeparamref name="T" /> dictionary that a populated member holds, until they are
     /// bound to that instance, or to a new one when the member holds none.
     /// </summary>
+    [RequiresUnreferencedCode(BencodeTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(BencodeTrimming.RequiresDynamicCodeMessage)]
     private sealed class Population
         : ObjectPopulation
     {

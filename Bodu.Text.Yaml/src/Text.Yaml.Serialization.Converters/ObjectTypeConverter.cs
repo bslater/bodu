@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using Bodu.Text.Yaml.Reader;
 using Bodu.Text.Yaml.Writer;
 
@@ -14,6 +15,8 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// and on read the value surfaces as a loosely-typed graph of dictionaries, lists, and primitives (booleans, 64-bit
 /// integers, doubles, and strings, with null scalars as <see langword="null" />).
 /// </summary>
+[RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
 internal sealed class ObjectTypeConverter
     : YamlConverter<object>
 {

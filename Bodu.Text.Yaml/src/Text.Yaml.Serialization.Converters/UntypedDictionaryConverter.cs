@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Yaml.Reader;
 using Bodu.Text.Yaml.Writer;
@@ -21,6 +22,8 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// with <see cref="YamlSerializationException" />, so the serializer never emits a document its own parser would reject
 /// as a duplicate key. Entry values dispatch on their runtime type; a null value writes the null scalar.
 /// </remarks>
+[RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
 internal sealed class UntypedDictionaryConverter
     : YamlConverter<IDictionary>
 {

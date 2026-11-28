@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace Bodu.Text.Yaml.Serialization.Converters;
 
 /// <summary>
@@ -11,6 +13,8 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// no naming policy, integer scalars accepted on read, and names or integers written as
 /// <see cref="YamlSerializerOptions.WriteEnumsAsStrings" /> says.
 /// </summary>
+[RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
 internal sealed class EnumConverterFactory
     : YamlConverterFactory
 {

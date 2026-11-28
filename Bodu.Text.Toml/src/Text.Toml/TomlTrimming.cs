@@ -21,4 +21,8 @@ internal static class TomlTrimming
     /// <summary>The message describing why the serializer is incompatible with native AOT: it constructs converters for collection, dictionary, and nullable types at runtime, which requires dynamic code generation.</summary>
     internal const string RequiresDynamicCodeMessage =
         "TOML serialization and deserialization construct converters for collection, dictionary, and nullable types at runtime, which native AOT cannot do without runtime code generation.";
+
+    /// <summary>The message describing why <see cref="Serialization.TomlStringEnumConverter" /> is incompatible with trimming and native AOT: it reads each enumeration's members, and creates the enumeration's converter, at run time.</summary>
+    internal const string StringEnumConverterMessage =
+        "TomlStringEnumConverter reads the members of each enumeration it converts, and creates that enumeration's converter, at run time, which trimming and native AOT cannot guarantee. Use TomlStringEnumConverter<TEnum> instead.";
 }

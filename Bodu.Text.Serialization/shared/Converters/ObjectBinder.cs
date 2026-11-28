@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Bodu.Text.Serialization;
 #if BENCODE
@@ -33,6 +34,8 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// The object converters of every format share these steps, so they apply one object-creation rule; each converter
 /// keeps its own reading, extension data, and error reporting.
 /// </remarks>
+[RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
 internal static class ObjectBinder
 {
     /// <summary>

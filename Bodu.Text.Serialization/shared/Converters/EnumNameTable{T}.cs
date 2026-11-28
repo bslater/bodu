@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Bodu.Text.Serialization;
@@ -40,7 +41,7 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// name is replaced by its member's wire name, so the flags are written in the order the runtime lists them.
 /// </para>
 /// </remarks>
-internal sealed class EnumNameTable<T>
+internal sealed class EnumNameTable<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>
     where T : struct, Enum
 {
     /// <summary>The separator between the names of a combination of flags, as the runtime writes it.</summary>

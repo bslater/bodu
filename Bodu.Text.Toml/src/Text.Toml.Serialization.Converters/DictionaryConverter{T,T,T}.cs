@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Serialization;
 using Bodu.Text.Toml.Reader;
@@ -44,7 +45,7 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// with a placeholder.
 /// </para>
 /// </remarks>
-internal sealed class DictionaryConverter<TDictionary, TKey, TValue>
+internal sealed class DictionaryConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TDictionary, TKey, TValue>
     : TomlConverter<TDictionary>
     where TDictionary : class
     where TKey : notnull

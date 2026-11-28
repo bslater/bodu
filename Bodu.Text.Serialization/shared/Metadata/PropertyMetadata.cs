@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 using Bodu.Text.Serialization;
@@ -25,6 +26,8 @@ namespace Bodu.Text.Yaml.Serialization.Metadata;
 /// Instances are produced by <see cref="MetadataResolver" /> and cached on the serializer options, so the reflection
 /// cost is paid once per type.
 /// </remarks>
+[RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
 internal sealed class PropertyMetadata
 {
     /// <summary>The reflected property used to read and write the member value, or <see langword="null" /> when the member is a field.</summary>

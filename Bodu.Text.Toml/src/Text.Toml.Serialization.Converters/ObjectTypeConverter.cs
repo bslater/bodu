@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using Bodu.Text.Toml.Document;
 using Bodu.Text.Toml.Reader;
 using Bodu.Text.Toml.Writer;
@@ -26,6 +27,8 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// document, so the element never requires disposal.
 /// </para>
 /// </remarks>
+[RequiresUnreferencedCode(TomlTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(TomlTrimming.RequiresDynamicCodeMessage)]
 internal sealed class ObjectTypeConverter
     : TomlConverter<object>
 {

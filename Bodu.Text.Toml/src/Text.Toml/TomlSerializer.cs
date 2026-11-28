@@ -262,6 +262,8 @@ public static class TomlSerializer
     /// is checked here against the runtime value: a node whose root is a scalar or array is rejected, because a TOML
     /// document has no top-level scalar or array form.
     /// </remarks>
+    [RequiresUnreferencedCode(TomlTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(TomlTrimming.RequiresDynamicCodeMessage)]
     private static void RequireRootIsTable<T>(T value, TomlSerializerOptions options)
     {
         if (!options.RootMapsToTable(typeof(T)))

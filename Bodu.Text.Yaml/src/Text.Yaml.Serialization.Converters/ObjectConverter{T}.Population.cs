@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using Bodu.Text.Yaml.Serialization.Metadata;
 
 namespace Bodu.Text.Yaml.Serialization.Converters;
@@ -14,6 +15,8 @@ internal sealed partial class ObjectConverter<T>
     /// Holds the members read for a <typeparamref name="T" /> mapping that a populated member holds, until they are
     /// bound to that instance, or to a new one when the member holds none.
     /// </summary>
+    [RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
     private sealed class Population
         : ObjectPopulation
     {

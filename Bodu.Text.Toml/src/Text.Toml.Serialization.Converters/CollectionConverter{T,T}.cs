@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Toml.Reader;
 using Bodu.Text.Toml.Writer;
@@ -30,7 +31,7 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// in either direction.
 /// </para>
 /// </remarks>
-internal sealed class CollectionConverter<TCollection, TElement>
+internal sealed class CollectionConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TCollection, TElement>
     : TomlConverter<TCollection>
     where TCollection : class
 {
