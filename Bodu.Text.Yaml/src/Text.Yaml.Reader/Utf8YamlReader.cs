@@ -34,7 +34,7 @@ namespace Bodu.Text.Yaml.Reader;
 public ref struct Utf8YamlReader
 {
     /// <summary>The flat node store produced by the parser, with the root at index zero.</summary>
-    private readonly List<YamlReaderRow> _rows;
+    private readonly YamlReaderRow[] _rows;
 
     /// <summary>The decoded-string side table referenced by string scalar rows.</summary>
     private readonly string[] _strings;
@@ -107,7 +107,7 @@ public ref struct Utf8YamlReader
     /// Gets the parsed row store backing this reader, shared with any subtree document view created over it.
     /// </summary>
     /// <value>The flat node store, with the document root at index zero.</value>
-    internal readonly List<YamlReaderRow> Rows => _rows;
+    internal readonly YamlReaderRow[] Rows => _rows;
 
     /// <summary>
     /// Gets the decoded-string side table referenced by string scalar rows.
@@ -277,7 +277,11 @@ public ref struct Utf8YamlReader
     /// <exception cref="InvalidOperationException">The current token is not a numeric scalar.</exception>
     public readonly double GetDouble()
     {
-        YamlReaderRow r = _rows[_currentRow];
+        // Before the first token there is no current row: the read fails as the row list it replaced failed.
+        if ((uint)_currentRow >= (uint)_rows.Length)
+            YamlParser.ThrowRowIndexOutOfRange(_currentRow);
+
+        ref readonly YamlReaderRow r = ref _rows[_currentRow];
         return _tokenType switch
         {
             YamlTokenType.Float => r.AsDouble(),
@@ -324,7 +328,7 @@ public ref struct Utf8YamlReader
     private bool BeginNode(int row)
     {
         int index = Resolve(row);
-        YamlReaderRow r = _rows[index];
+        ref readonly YamlReaderRow r = ref _rows[index];
         _currentRow = index;
 
         switch (r.Kind)
@@ -359,7 +363,7 @@ public ref struct Utf8YamlReader
     /// <returns>The resolved row index.</returns>
     private readonly int Resolve(int index)
     {
-        YamlReaderRow r = _rows[index];
+        ref readonly YamlReaderRow r = ref _rows[index];
         return r.Kind == YamlReaderNodeKind.Alias && r.AliasTarget >= 0 ? r.AliasTarget : index;
     }
 

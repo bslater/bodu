@@ -5,7 +5,6 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text;
 using Bodu.Text.Yaml.Reader;
 
@@ -26,7 +25,7 @@ public sealed partial class YamlDocument
     private readonly int _root;
 
     /// <summary>The flat node store, with the root at index zero; <see langword="null" /> once the document is disposed.</summary>
-    private List<YamlReaderRow>? _rows;
+    private YamlReaderRow[]? _rows;
 
     /// <summary>The decoded-string side table referenced by string scalar rows.</summary>
     private string[] _strings;
@@ -37,7 +36,7 @@ public sealed partial class YamlDocument
     /// <param name="rows">The flat node store, with the document root at index zero.</param>
     /// <param name="strings">The decoded-string side table referenced by string scalar rows.</param>
     /// <param name="root">The row index this document's root element views.</param>
-    private YamlDocument(List<YamlReaderRow> rows, string[] strings, int root = 0)
+    private YamlDocument(YamlReaderRow[] rows, string[] strings, int root = 0)
     {
         _rows = rows;
         _strings = strings;
@@ -89,7 +88,7 @@ public sealed partial class YamlDocument
     {
         byte[] buffer = utf8Yaml.ToArray();
         var parser = new YamlParser(buffer, buffer.Length, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
-        List<YamlReaderRow> rows = parser.Parse();
+        YamlReaderRow[] rows = parser.Parse();
         return new YamlDocument(rows, parser.Strings.ToArray());
     }
 
@@ -330,7 +329,7 @@ public sealed partial class YamlDocument
     /// </summary>
     /// <value>The row store.</value>
     /// <exception cref="ObjectDisposedException">The document has been disposed.</exception>
-    internal List<YamlReaderRow> Rows =>
+    internal YamlReaderRow[] Rows =>
         _rows ?? throw new ObjectDisposedException(nameof(YamlDocument));
 
     /// <summary>
@@ -341,17 +340,16 @@ public sealed partial class YamlDocument
     /// <returns>A reference to the row in the store.</returns>
     /// <exception cref="ObjectDisposedException">The document has been disposed.</exception>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="index" /> is outside the store, reported by the store's own indexer as before.
+    /// <paramref name="index" /> is outside the store, as the list the rows were once held in reported it.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ref readonly YamlReaderRow RowAt(int index)
     {
-        List<YamlReaderRow> rows = Rows;
-        Span<YamlReaderRow> span = CollectionsMarshal.AsSpan(rows);
-        if ((uint)index >= (uint)span.Length)
-            ThrowIndexOutOfRange(rows, index);
+        YamlReaderRow[] rows = Rows;
+        if ((uint)index >= (uint)rows.Length)
+            YamlParser.ThrowRowIndexOutOfRange(index);
 
-        return ref span[index];
+        return ref rows[index];
     }
 
     /// <summary>
@@ -362,7 +360,7 @@ public sealed partial class YamlDocument
     /// <returns>A reference to the resolved row in the store.</returns>
     /// <exception cref="ObjectDisposedException">The document has been disposed.</exception>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="index" /> is outside the store, reported by the store's own indexer as before.
+    /// <paramref name="index" /> is outside the store, as the list the rows were once held in reported it.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ref readonly YamlReaderRow ResolvedRowAt(int index)
@@ -373,14 +371,4 @@ public sealed partial class YamlDocument
 
         return ref row;
     }
-
-    /// <summary>
-    /// Throws the exception the row store's indexer throws for an index outside the store.
-    /// </summary>
-    /// <param name="rows">The row store.</param>
-    /// <param name="index">The index outside the store.</param>
-    /// <exception cref="ArgumentOutOfRangeException">Always.</exception>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowIndexOutOfRange(List<YamlReaderRow> rows, int index) =>
-        _ = rows[index];
 }

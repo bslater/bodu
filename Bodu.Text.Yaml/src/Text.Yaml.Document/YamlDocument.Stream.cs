@@ -34,10 +34,10 @@ public sealed partial class YamlDocument
     {
         byte[] buffer = utf8Yaml.ToArray();
         var parser = new YamlParser(buffer, buffer.Length, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
-        List<(List<YamlReaderRow> Rows, string[] Strings)> documents = parser.ParseStream();
+        List<(YamlReaderRow[] Rows, string[] Strings)> documents = parser.ParseStream();
 
         var result = new List<YamlDocument>(documents.Count);
-        foreach ((List<YamlReaderRow>? rows, string[]? strings) in documents)
+        foreach ((YamlReaderRow[]? rows, string[]? strings) in documents)
             result.Add(new YamlDocument(rows, strings));
 
         return result;

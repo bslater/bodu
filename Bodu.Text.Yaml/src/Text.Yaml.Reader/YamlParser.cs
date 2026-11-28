@@ -41,7 +41,7 @@ internal sealed partial class YamlParser
     private YamlSpecVersion _version;
 
     /// <summary>The row store being populated, with the document root at index zero.</summary>
-    private List<YamlReaderRow> _rows = [];
+    private RowStore _rows = new();
 
     /// <summary>The byte offset of the cursor within <see cref="_source" />.</summary>
     private int _pos;
@@ -97,29 +97,30 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
-    /// Gets the row store after a successful parse.
-    /// </summary>
-    /// <value>The list of parsed rows, with the document root at index zero.</value>
-    internal List<YamlReaderRow> Rows => _rows;
-
-    /// <summary>
     /// Parses the first document in the source and returns the row store with the root at index zero.
     /// </summary>
-    /// <returns>The parsed row store.</returns>
+    /// <returns>The parsed row store, exactly as long as the number of rows.</returns>
     /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
-    internal List<YamlReaderRow> Parse()
+    internal YamlReaderRow[] Parse()
     {
-        ValidateSource();
-        SkipDocumentPrefix();
-        SkipDirectivesAndDocumentStart();
+        try
+        {
+            ValidateSource();
+            SkipDocumentPrefix();
+            SkipDirectivesAndDocumentStart();
 
-        SkipDocumentPrefix();
+            SkipDocumentPrefix();
 
-        ParseDocumentBody();
-        ParseDocumentEnd();
+            ParseDocumentBody();
+            ParseDocumentEnd();
 
-        Compose();
-        return _rows;
+            Compose();
+            return _rows.ToArray();
+        }
+        finally
+        {
+            _rows.Release();
+        }
     }
 
     /// <summary>
@@ -128,9 +129,26 @@ internal sealed partial class YamlParser
     /// </summary>
     /// <returns>The parsed documents, in stream order. An empty stream yields a single null document.</returns>
     /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
-    internal List<(List<YamlReaderRow> Rows, string[] Strings)> ParseStream()
+    internal List<(YamlReaderRow[] Rows, string[] Strings)> ParseStream()
     {
-        var documents = new List<(List<YamlReaderRow>, string[])>();
+        try
+        {
+            return ParseStreamCore();
+        }
+        finally
+        {
+            _rows.Release();
+        }
+    }
+
+    /// <summary>
+    /// Parses every document in the stream into the shared row store, copying each document's rows out as it completes.
+    /// </summary>
+    /// <returns>The parsed documents, in stream order.</returns>
+    /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
+    private List<(YamlReaderRow[] Rows, string[] Strings)> ParseStreamCore()
+    {
+        var documents = new List<(YamlReaderRow[], string[])>();
         ValidateSource();
 
         while (true)
@@ -153,7 +171,7 @@ internal sealed partial class YamlParser
                 continue;
             }
 
-            _rows = [];
+            _rows.Clear();
             _strings = [];
 
             // Each document obeys the rules Parse applies to the first: it ends at a document boundary or the end
@@ -161,7 +179,7 @@ internal sealed partial class YamlParser
             ParseDocumentBody();
             ParseDocumentEnd();
             Compose();
-            documents.Add((_rows, _strings.ToArray()));
+            documents.Add((_rows.ToArray(), _strings.ToArray()));
 
             SkipBlankCommentLines();
             if (AtStreamEnd())
