@@ -443,7 +443,18 @@ public ref struct Utf8BencodeWriter
     public readonly void WriteString(string value)
     {
         ThrowHelper.ThrowIfNull(value);
-        WriteByteString(Encoding.UTF8.GetBytes(value));
+        EnsureValueAllowed();
+
+        // The text is encoded straight into the sink after its length prefix, not through an intermediate array; the
+        // count and the encoding both replace an unpaired surrogate with U+FFFD, so they always agree.
+        IBufferWriter<byte> sink = CurrentSink();
+        int count = Encoding.UTF8.GetByteCount(value);
+        WriteAsciiInt64(sink, count);
+        sink.Write(":"u8);
+        if (count > 0)
+            sink.Advance(Encoding.UTF8.GetBytes(value, sink.GetSpan(count)));
+
+        CompleteValue();
     }
 
     /// <summary>
