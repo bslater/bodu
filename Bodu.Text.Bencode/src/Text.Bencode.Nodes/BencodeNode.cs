@@ -311,7 +311,7 @@ public abstract class BencodeNode
                     : BencodeValue.Create(reader.GetUInt64());
 
             case BencodeTokenType.ByteString:
-                return BencodeValue.Create(reader.GetBytes());
+                return BencodeValue.Create(reader.ValueSpan);
 
             case BencodeTokenType.StartList:
             {
