@@ -47,6 +47,12 @@ internal static class YamlScalarResolver
             return YamlValueKind.Boolean;
         }
 
+        // Every integer and float form of either schema begins with a digit, a sign, or a decimal point (a leading
+        // exponent marker has no mantissa and never parses), so any other first byte leaves the scalar a string without
+        // the numeric attempts or their transcode.
+        if (text[0] is not ((>= (byte)'0' and <= (byte)'9') or (byte)'+' or (byte)'-' or (byte)'.'))
+            return YamlValueKind.String;
+
         // The integer and float attempts share one transcode: a scalar carrying a non-ASCII byte cannot be numeric, so
         // resolution short-circuits to a string without allocating.
         Span<char> buffer = text.Length <= StackallocCharThreshold ? stackalloc char[StackallocCharThreshold] : new char[text.Length];
