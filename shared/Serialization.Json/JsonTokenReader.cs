@@ -4,7 +4,10 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Numerics;
+using System.Text;
 using System.Text.Json;
 
 #if NUMERICS_JSON
@@ -32,9 +35,11 @@ namespace Bodu.Financial.Serialization.Json;
 /// </para>
 /// <para>
 /// A token's text is copied into a stack buffer of <see cref="StackBufferLength" /> characters, or into an array when
-/// it is longer, and is compared exactly as the string would have been. Text that is not valid UTF-8, and an escape
-/// that leaves a surrogate unpaired, fail as <see cref="Utf8JsonReader.GetString" /> fails, because
-/// <see cref="Utf8JsonReader.CopyString(Span{char})" /> reports them with the same exception.
+/// it is longer, and is compared or parsed exactly as the string would have been: with the same
+/// <see cref="StringComparison.OrdinalIgnoreCase" /> comparison, and with the span overload of <c>TryParse</c> that the
+/// string overloads delegate to. Text that is not valid UTF-8, and an escape that leaves a surrogate unpaired, fail as
+/// <see cref="Utf8JsonReader.GetString" /> fails, because <see cref="Utf8JsonReader.CopyString(Span{char})" /> reports
+/// them with the same exception.
 /// </para>
 /// </remarks>
 internal static class JsonTokenReader
@@ -83,6 +88,41 @@ internal static class JsonTokenReader
         }
 
         return reader.Read() ? true : throw new JsonException(JsonResourceStrings.Json_Invalid_UnexpectedEnd);
+    }
+
+    /// <summary>
+    /// Attempts to parse the current number or string token as a <typeparamref name="T" /> under the invariant culture.
+    /// </summary>
+    /// <typeparam name="T">The numeric type to parse.</typeparam>
+    /// <param name="reader">The reader positioned at the token.</param>
+    /// <param name="style">The number styles the text may use.</param>
+    /// <param name="value">When this method returns <see langword="true" />, the parsed value.</param>
+    /// <returns>
+    /// <see langword="true" /> when the token is a number or a string whose text parses; otherwise
+    /// <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// A number token is parsed from its raw text, which is ASCII and widens one byte to one character, so a value
+    /// wider or more precise than the reader's typed getters return is not truncated.
+    /// </remarks>
+    internal static bool TryParseNumber<T>(ref Utf8JsonReader reader, NumberStyles style, [MaybeNullWhen(false)] out T value)
+        where T : INumberBase<T>
+    {
+        if (reader.TokenType is not (JsonTokenType.Number or JsonTokenType.String))
+        {
+            value = default;
+            return false;
+        }
+
+        int length = GetValueLength(ref reader);
+        Span<char> buffer = length <= StackBufferLength ? stackalloc char[StackBufferLength] : new char[length];
+        int written = reader.TokenType == JsonTokenType.String
+            ? reader.CopyString(buffer)
+            : reader.HasValueSequence
+                ? Encoding.UTF8.GetChars(reader.ValueSequence, buffer)
+                : Encoding.UTF8.GetChars(reader.ValueSpan, buffer);
+
+        return T.TryParse(buffer[..written], style, CultureInfo.InvariantCulture, out value);
     }
 
     /// <summary>

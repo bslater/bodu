@@ -4,10 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
-using System.Buffers;
 using System.Globalization;
 using System.Numerics;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -187,29 +185,10 @@ public sealed class BigDecimalJsonConverter
     /// <param name="propertyName">The property name, used in the error message.</param>
     /// <returns>The parsed value.</returns>
     /// <exception cref="JsonException">The token is neither a number nor a parseable numeric string.</exception>
-    private static BigInteger ReadBigInteger(ref Utf8JsonReader reader, string propertyName)
-    {
-        if (reader.TokenType == JsonTokenType.Number)
-        {
-            string text = reader.HasValueSequence
-                ? Encoding.UTF8.GetString(reader.ValueSequence.ToArray())
-                : Encoding.UTF8.GetString(reader.ValueSpan);
-
-            return BigInteger.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out BigInteger parsed)
-                ? parsed
-                : throw JsonTokenReader.PropertyMustBeNumber(propertyName);
-        }
-
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            string? text = reader.GetString();
-            return text is not null && BigInteger.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out BigInteger parsed)
-                ? parsed
-                : throw JsonTokenReader.PropertyMustBeNumber(propertyName);
-        }
-
-        throw JsonTokenReader.PropertyMustBeNumber(propertyName);
-    }
+    private static BigInteger ReadBigInteger(ref Utf8JsonReader reader, string propertyName) =>
+        JsonTokenReader.TryParseNumber(ref reader, NumberStyles.Integer, out BigInteger parsed)
+            ? parsed
+            : throw JsonTokenReader.PropertyMustBeNumber(propertyName);
 
     /// <summary>
     /// Reads a 32-bit integer from a JSON number token.

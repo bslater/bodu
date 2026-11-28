@@ -171,21 +171,7 @@ public sealed class MoneyBagJsonConverter
             if (!reader.Read())
                 throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_UnexpectedEndInBalances);
 
-            decimal amount;
-            if (reader.TokenType == JsonTokenType.Number)
-            {
-                amount = reader.GetDecimal();
-            }
-            else if (reader.TokenType == JsonTokenType.String)
-            {
-                string? text = reader.GetString();
-                if (text is null || !decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out amount))
-                {
-                    throw new JsonException(
-                        string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_BalanceMustBeNumber, iso));
-                }
-            }
-            else
+            if (!FinancialJsonReader.TryReadDecimal(ref reader, out decimal amount))
             {
                 throw new JsonException(
                     string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_BalanceMustBeNumber, iso));

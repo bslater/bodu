@@ -162,23 +162,9 @@ public sealed class MoneyOfTCurrencyJsonConverter<TCurrency>
                         throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_DuplicateAmount);
                     amountSeen = true;
 
-                    if (reader.TokenType == JsonTokenType.String)
-                    {
-                        string? text = reader.GetString();
-                        if (text is null || !decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal parsed))
-                            throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_AmountMustBeNumber);
-
-                        amount = parsed;
-                    }
-                    else if (reader.TokenType == JsonTokenType.Number)
-                    {
-                        amount = reader.GetDecimal();
-                    }
-                    else
-                    {
-                        throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_AmountMustBeNumber);
-                    }
-
+                    amount = FinancialJsonReader.TryReadDecimal(ref reader, out decimal parsed)
+                        ? parsed
+                        : throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_AmountMustBeNumber);
                     break;
 
                 case CurrencyProperty:

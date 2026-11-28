@@ -4,10 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
-using System.Buffers;
 using System.Globalization;
 using System.Numerics;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -397,32 +395,10 @@ public sealed class IntervalJsonConverter<T>
     /// </param>
     /// <returns>The parsed <typeparamref name="T" /> value.</returns>
     /// <exception cref="JsonException">The token is neither a number nor a parseable numeric string.</exception>
-    private static T ReadEndpointValue(ref Utf8JsonReader reader, string typeMismatchMessage)
-    {
-        if (reader.TokenType == JsonTokenType.Number)
-        {
-            // JSON number tokens are ASCII (digits, sign, fractional and exponent parts), so a 1:1 byte-to-char
-            // decode is safe and allows arbitrary-precision numeric backings to flow through without precision loss.
-            string text = reader.HasValueSequence
-                ? Encoding.UTF8.GetString(reader.ValueSequence.ToArray())
-                : Encoding.UTF8.GetString(reader.ValueSpan);
-
-            return T.TryParse(text.AsSpan(), NumberStyles.Any, CultureInfo.InvariantCulture, out T? parsed)
-                ? parsed
-                : throw new JsonException(typeMismatchMessage);
-        }
-
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            string? stringValue = reader.GetString();
-            return stringValue is not null
-                && T.TryParse(stringValue.AsSpan(), NumberStyles.Any, CultureInfo.InvariantCulture, out T? parsed)
-                ? parsed
-                : throw new JsonException(typeMismatchMessage);
-        }
-
-        throw new JsonException(typeMismatchMessage);
-    }
+    private static T ReadEndpointValue(ref Utf8JsonReader reader, string typeMismatchMessage) =>
+        JsonTokenReader.TryParseNumber<T>(ref reader, NumberStyles.Any, out T? parsed)
+            ? parsed
+            : throw new JsonException(typeMismatchMessage);
 
     /// <summary>
     /// Writes a <typeparamref name="T" />-typed endpoint value as a raw JSON number using the invariant culture, so

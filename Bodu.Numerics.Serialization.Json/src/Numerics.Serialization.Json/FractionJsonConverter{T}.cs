@@ -4,10 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
-using System.Buffers;
 using System.Globalization;
 using System.Numerics;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -215,33 +213,10 @@ public sealed class FractionJsonConverter<T>
     /// </param>
     /// <returns>The parsed <typeparamref name="T" /> value.</returns>
     /// <exception cref="JsonException">The token is neither a number nor a parseable integer string.</exception>
-    private static T ReadIntegerValue(ref Utf8JsonReader reader, string typeMismatchMessage)
-    {
-        if (reader.TokenType == JsonTokenType.Number)
-        {
-            // The raw value span is ASCII (JSON number tokens are digits, optional sign, optional fractional and
-            // exponent parts), so a 1:1 byte-to-char decode is safe and allows BigInteger-sized values to flow
-            // through without losing precision via reader.GetInt64() / GetDecimal().
-            string text = reader.HasValueSequence
-                ? Encoding.UTF8.GetString(reader.ValueSequence.ToArray())
-                : Encoding.UTF8.GetString(reader.ValueSpan);
-
-            return T.TryParse(text.AsSpan(), NumberStyles.Integer, CultureInfo.InvariantCulture, out T? parsed)
-                ? parsed
-                : throw new JsonException(typeMismatchMessage);
-        }
-
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            string? stringValue = reader.GetString();
-            return stringValue is not null
-                && T.TryParse(stringValue.AsSpan(), NumberStyles.Integer, CultureInfo.InvariantCulture, out T? parsed)
-                ? parsed
-                : throw new JsonException(typeMismatchMessage);
-        }
-
-        throw new JsonException(typeMismatchMessage);
-    }
+    private static T ReadIntegerValue(ref Utf8JsonReader reader, string typeMismatchMessage) =>
+        JsonTokenReader.TryParseNumber<T>(ref reader, NumberStyles.Integer, out T? parsed)
+            ? parsed
+            : throw new JsonException(typeMismatchMessage);
 
     /// <summary>
     /// Writes a <typeparamref name="T" />-typed integer value as a raw JSON number using the invariant culture, so

@@ -4,10 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
-using System.Buffers;
 using System.Globalization;
 using System.Numerics;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -194,32 +192,10 @@ public sealed class ComplexJsonConverter<T>
     /// <param name="propertyName">The property name, used in the error message.</param>
     /// <returns>The parsed <typeparamref name="T" /> component.</returns>
     /// <exception cref="JsonException">The token is neither a number nor a parseable numeric string.</exception>
-    private static T ReadComponent(ref Utf8JsonReader reader, string propertyName)
-    {
-        if (reader.TokenType == JsonTokenType.Number)
-        {
-            // The raw number token is ASCII, so a 1:1 byte-to-char decode is safe and lets an arbitrary-magnitude
-            // value flow through without the precision loss of reader.GetDouble().
-            string text = reader.HasValueSequence
-                ? Encoding.UTF8.GetString(reader.ValueSequence.ToArray())
-                : Encoding.UTF8.GetString(reader.ValueSpan);
-
-            return T.TryParse(text.AsSpan(), NumberStyles.Float, CultureInfo.InvariantCulture, out T? parsed)
-                ? parsed
-                : throw JsonTokenReader.PropertyMustBeNumber(propertyName);
-        }
-
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            string? text = reader.GetString();
-            return text is not null
-                && T.TryParse(text.AsSpan(), NumberStyles.Float, CultureInfo.InvariantCulture, out T? parsed)
-                ? parsed
-                : throw JsonTokenReader.PropertyMustBeNumber(propertyName);
-        }
-
-        throw JsonTokenReader.PropertyMustBeNumber(propertyName);
-    }
+    private static T ReadComponent(ref Utf8JsonReader reader, string propertyName) =>
+        JsonTokenReader.TryParseNumber<T>(ref reader, NumberStyles.Float, out T? parsed)
+            ? parsed
+            : throw JsonTokenReader.PropertyMustBeNumber(propertyName);
 
     /// <summary>
     /// Writes a <typeparamref name="T" />-typed component, as a raw JSON number when finite and as a named string

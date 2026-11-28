@@ -306,20 +306,10 @@ public sealed class ExchangeRateJsonConverter
     /// <param name="reader">The reader positioned at the value.</param>
     /// <param name="propertyName">The originating property name (used in the error message).</param>
     /// <returns>The decimal value.</returns>
-    private static decimal ReadDecimalProperty(ref Utf8JsonReader reader, string propertyName)
-    {
-        if (reader.TokenType == JsonTokenType.Number)
-            return reader.GetDecimal();
-
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            string? text = reader.GetString();
-            if (text is not null && decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal parsed))
-                return parsed;
-        }
-
-        throw JsonTokenReader.PropertyMustBeNumber(propertyName);
-    }
+    private static decimal ReadDecimalProperty(ref Utf8JsonReader reader, string propertyName) =>
+        FinancialJsonReader.TryReadDecimal(ref reader, out decimal parsed)
+            ? parsed
+            : throw JsonTokenReader.PropertyMustBeNumber(propertyName);
 
     /// <summary>
     /// Reads a date property as a <see cref="DateOnly" /> in ISO <c>yyyy-MM-dd</c> form.
