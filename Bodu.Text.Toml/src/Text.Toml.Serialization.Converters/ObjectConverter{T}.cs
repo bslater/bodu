@@ -173,17 +173,11 @@ internal sealed partial class ObjectConverter<T>
             writer.WriteStartTable();
             foreach (PropertyMetadata property in metadata.Properties)
             {
-                object? memberValue = property.GetValue(value);
-                if (ShouldSkip(property, memberValue, options))
+                if (!property.WriteMember(writer, value!, options))
                     continue;
 
-                writer.WritePropertyName(property.WireName);
-
-                state?.PushPath(property.WireName);
-                property.Converter.WriteAsObject(writer, memberValue, options);
                 if (state is { HasFailure: true })
                     return;
-                state?.PopPath();
 
                 _ = emittedKeys?.Add(property.WireName);
             }
@@ -235,30 +229,5 @@ internal sealed partial class ObjectConverter<T>
             writer.WritePropertyName(entry.Key);
             entry.Value.WriteTo(writer);
         }
-    }
-
-    /// <summary>
-    /// Determines whether a member is omitted from the output for the supplied value, applying the member's own ignore
-    /// condition when present and otherwise the serializer-wide default.
-    /// </summary>
-    /// <param name="property">The member metadata.</param>
-    /// <param name="value">The member value.</param>
-    /// <param name="options">The serializer options that supply the default ignore condition.</param>
-    /// <returns>
-    /// <see langword="true" /> when the member should be skipped; otherwise <see langword="false" />.
-    /// </returns>
-    /// <remarks>
-    /// A <see langword="null" /> value is always skipped because TOML cannot represent it. For a non-null value, the
-    /// effective condition is the member's <see cref="PropertyMetadata.ConditionalIgnore" /> when set, otherwise
-    /// <see cref="TomlSerializerOptions.DefaultIgnoreCondition" />: a value is skipped when the effective condition is
-    /// <see cref="IgnoreCondition.WhenWritingDefault" /> and the value equals the member's default-type value.
-    /// </remarks>
-    private static bool ShouldSkip(PropertyMetadata property, object? value, TomlSerializerOptions options)
-    {
-        if (value is null)
-            return true;
-
-        IgnoreCondition effective = property.ConditionalIgnore ?? options.DefaultIgnoreCondition;
-        return effective == IgnoreCondition.WhenWritingDefault && Equals(value, property.DefaultTypeValue);
     }
 }

@@ -153,14 +153,7 @@ internal sealed partial class ObjectConverter<T>
                 if (state is { HasFailure: true })
                     break;
 
-                object? memberValue = property.GetValue(value!);
-                if (ShouldOmit(property, memberValue, options))
-                    continue;
-
-                state?.PushPath(property.WireName);
-                writer.WritePropertyName(property.WireName);
-                property.Converter.WriteAsObject(writer, memberValue, options);
-                state?.PopPath();
+                _ = property.WriteMember(writer, value!, options);
             }
 
             if (state is { HasFailure: true })
@@ -230,28 +223,5 @@ internal sealed partial class ObjectConverter<T>
 
             state?.PopPath();
         }
-    }
-
-    /// <summary>
-    /// Determines whether a member is omitted from the output for the supplied value, applying the member's own ignore
-    /// condition when present and otherwise the serializer-wide
-    /// <see cref="YamlSerializerOptions.DefaultIgnoreCondition" />.
-    /// </summary>
-    /// <param name="property">The member metadata.</param>
-    /// <param name="value">The member value.</param>
-    /// <param name="options">The serializer options that supply the default ignore condition.</param>
-    /// <returns>
-    /// <see langword="true" /> when the member should be skipped; otherwise <see langword="false" />.
-    /// </returns>
-    private static bool ShouldOmit(PropertyMetadata property, object? value, YamlSerializerOptions options)
-    {
-        IgnoreCondition effective = property.ConditionalIgnore ?? options.DefaultIgnoreCondition;
-
-        return effective switch
-        {
-            IgnoreCondition.WhenWritingNull => value is null,
-            IgnoreCondition.WhenWritingDefault => value is null || Equals(value, property.DefaultTypeValue),
-            _ => false,
-        };
     }
 }

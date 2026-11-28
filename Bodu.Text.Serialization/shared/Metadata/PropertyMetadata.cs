@@ -31,7 +31,7 @@ namespace Bodu.Text.Yaml.Serialization.Metadata;
 /// </remarks>
 [RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
 [RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
-internal sealed class PropertyMetadata
+internal sealed partial class PropertyMetadata
 {
     /// <summary>The reflected property used to read and write the member value, or <see langword="null" /> when the member is a field.</summary>
     private readonly PropertyInfo? _property;
@@ -39,8 +39,8 @@ internal sealed class PropertyMetadata
     /// <summary>The reflected field used to read and write the member value, or <see langword="null" /> when the member is a property.</summary>
     private readonly FieldInfo? _field;
 
-    /// <summary>The compiled member reader, replacing per-call reflection invoke on the deserialization and serialization hot paths.</summary>
-    private readonly Func<object, object?> _getter;
+    /// <summary>The member reader and writer, typed as the member's type, built on a compiled reader that replaces per-call reflection invoke on the serialization hot paths.</summary>
+    private readonly Accessor _accessor;
 
     /// <summary>The compiled member writer, or <see langword="null" /> when the member cannot be assigned.</summary>
     private readonly Action<object, object?>? _setter;
@@ -94,7 +94,7 @@ internal sealed class PropertyMetadata
         IsRequired = isRequired;
         DefaultValue = defaultValue;
         DefaultTypeValue = PropertyType.IsValueType ? Activator.CreateInstance(PropertyType) : null;
-        _getter = BuildGetter();
+        _accessor = CreateAccessor();
         _setter = CanSet ? BuildSetter() : null;
     }
 
@@ -210,7 +210,24 @@ internal sealed class PropertyMetadata
     /// <param name="target">The object to read from.</param>
     /// <returns>The member value.</returns>
     internal object? GetValue(object target) =>
-        _getter(target);
+        _accessor.GetValue(target);
+
+    /// <summary>
+    /// Writes the member of an instance as a key and its value, unless the format omits the value, passing a value-type
+    /// value to its converter without boxing it.
+    /// </summary>
+    /// <param name="writer">The destination writer, positioned inside the open keyed container.</param>
+    /// <param name="owner">The instance being written, boxed when its type is a value type.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <returns>
+    /// <see langword="true" /> when the member was written; <see langword="false" /> when it was omitted.
+    /// </returns>
+    /// <remarks>
+    /// Each format other than Bencode pushes the member's wire name onto the write path while its value is written, and
+    /// leaves it there when the value records a failure, which the caller then stops the write for.
+    /// </remarks>
+    internal bool WriteMember(FormatWriter writer, object owner, FormatOptions options) =>
+        _accessor.WriteMember(this, writer, owner, options);
 
     /// <summary>
     /// Assigns the member value on the specified target.
@@ -221,22 +238,23 @@ internal sealed class PropertyMetadata
         _setter!(target, value);
 
     /// <summary>
-    /// Compiles the member reader.
+    /// Compiles the member reader, typed as the member's type, and wraps it in the accessor of that type.
     /// </summary>
-    /// <returns>A delegate that reads the member from a boxed target.</returns>
+    /// <returns>The accessor that reads and writes the member.</returns>
     /// <remarks>
     /// Compiled expression trees access non-public accessors (the <see cref="IncludeAttribute" /> opt-in) without
     /// visibility checks, matching reflection invoke, and fall back to the expression interpreter where runtime code
     /// generation is unavailable.
     /// </remarks>
-    private Func<object, object?> BuildGetter()
+    private Accessor CreateAccessor()
     {
         ParameterExpression target = Expression.Parameter(typeof(object), "target");
         MemberExpression member = _property is not null
             ? Expression.Property(TypedTarget(target), _property)
             : Expression.Field(TypedTarget(target), _field!);
 
-        return Expression.Lambda<Func<object, object?>>(Expression.Convert(member, typeof(object)), target).Compile();
+        Delegate getter = Expression.Lambda(typeof(Func<,>).MakeGenericType(typeof(object), PropertyType), member, target).Compile();
+        return (Accessor)Activator.CreateInstance(typeof(Accessor<>).MakeGenericType(PropertyType), getter, Converter)!;
     }
 
     /// <summary>

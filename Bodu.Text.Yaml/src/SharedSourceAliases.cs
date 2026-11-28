@@ -20,3 +20,4 @@ global using FormatResourceStrings = Bodu.YamlResourceStrings;
 global using FormatSerializationException = Bodu.Text.Yaml.YamlSerializationException;
 global using FormatTrimming = Bodu.Text.Yaml.YamlTrimming;
 global using FormatWriter = Bodu.Text.Yaml.Writer.Utf8YamlWriter;
+global using FormatWriteStack = Bodu.Text.Yaml.Serialization.YamlWriteStack;
