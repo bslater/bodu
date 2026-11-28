@@ -35,6 +35,12 @@ namespace Bodu.Text.Yaml.Writer;
 /// </remarks>
 public ref struct Utf8YamlWriter
 {
+    /// <summary>The most characters a 64-bit integer formats to: a sign and nineteen digits.</summary>
+    private const int MaxInt64Length = 20;
+
+    /// <summary>The characters reserved for a double's round-trip form, with room for an appended <c>.0</c>.</summary>
+    private const int MaxDoubleLength = 64;
+
     /// <summary>The buffer to which UTF-8 YAML is written.</summary>
     private readonly IBufferWriter<byte> _output;
 
@@ -190,7 +196,13 @@ public ref struct Utf8YamlWriter
     /// <exception cref="InvalidOperationException">
     /// The document root has already been written, or the current container is a mapping with no pending key.
     /// </exception>
-    public void WriteInteger(long value) => EmitScalar(value.ToString(CultureInfo.InvariantCulture));
+    public void WriteInteger(long value)
+    {
+        // The digits are formatted on the stack rather than into a string per value.
+        Span<char> text = stackalloc char[MaxInt64Length];
+        _ = value.TryFormat(text, out int written, default, CultureInfo.InvariantCulture);
+        EmitScalar(text[..written]);
+    }
 
     /// <summary>
     /// Writes a floating-point scalar value.
@@ -199,7 +211,11 @@ public ref struct Utf8YamlWriter
     /// <exception cref="InvalidOperationException">
     /// The document root has already been written, or the current container is a mapping with no pending key.
     /// </exception>
-    public void WriteDouble(double value) => EmitScalar(FormatDouble(value));
+    public void WriteDouble(double value)
+    {
+        Span<char> buffer = stackalloc char[MaxDoubleLength];
+        EmitScalar(FormatDouble(value, buffer));
+    }
 
     /// <summary>
     /// Writes a boolean scalar value.
@@ -320,7 +336,7 @@ public ref struct Utf8YamlWriter
     /// Emits a scalar value at the current value position, prefixing the mapping key or sequence dash.
     /// </summary>
     /// <param name="text">The already-formatted scalar literal.</param>
-    private void EmitScalar(string text)
+    private void EmitScalar(scoped ReadOnlySpan<char> text)
     {
         if (_state.Depth == 0)
         {
@@ -613,8 +629,11 @@ public ref struct Utf8YamlWriter
     /// Formats a double in YAML canonical form, including the infinity and not-a-number spellings.
     /// </summary>
     /// <param name="value">The value to format.</param>
-    /// <returns>The formatted literal.</returns>
-    private static string FormatDouble(double value)
+    /// <param name="buffer">
+    /// The buffer that receives a finite value's digits, at least <see cref="MaxDoubleLength" /> characters long.
+    /// </param>
+    /// <returns>The formatted literal, in <paramref name="buffer" /> for a finite value.</returns>
+    private static ReadOnlySpan<char> FormatDouble(double value, Span<char> buffer)
     {
         if (double.IsNaN(value))
             return ".nan";
@@ -627,8 +646,12 @@ public ref struct Utf8YamlWriter
 
         // A whole-valued double formats without a decimal point ("1"), which the scalar resolver would reclassify
         // as an integer on read; append ".0" so the scalar round-trips as a float.
-        string text = value.ToString("R", CultureInfo.InvariantCulture);
-        return text.AsSpan().IndexOfAny('.', 'e', 'E') < 0 ? text + ".0" : text;
+        _ = value.TryFormat(buffer, out int written, "R", CultureInfo.InvariantCulture);
+        if (buffer[..written].IndexOfAny('.', 'e', 'E') >= 0)
+            return buffer[..written];
+
+        ".0".CopyTo(buffer[written..]);
+        return buffer[..(written + 2)];
     }
 
     /// <summary>
@@ -651,10 +674,10 @@ public ref struct Utf8YamlWriter
     private readonly void WriteNewLine() => WriteRaw(_newLine);
 
     /// <summary>
-    /// Writes a UTF-8 string to the output buffer.
+    /// Writes text to the output buffer, encoded as UTF-8.
     /// </summary>
     /// <param name="text">The text to write.</param>
-    private readonly void WriteRaw(string text)
+    private readonly void WriteRaw(scoped ReadOnlySpan<char> text)
     {
         // Requesting the encoding's worst case makes the transcode a single pass instead of a count pass followed by
         // an encode pass.
