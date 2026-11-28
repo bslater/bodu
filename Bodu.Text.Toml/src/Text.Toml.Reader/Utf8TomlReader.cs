@@ -59,6 +59,10 @@ public ref partial struct Utf8TomlReader
     /// <summary>The number of 100-nanosecond ticks in one second.</summary>
     private const long TicksPerSecond = 10_000_000L;
 
+    /// <summary>The bytes a bare key may hold: the ASCII letters and digits, the underscore, and the hyphen.</summary>
+    private static readonly SearchValues<byte> s_bareKeyBytes =
+        SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"u8);
+
     /// <summary>The UTF-8 source bytes being lexed.</summary>
     private readonly ReadOnlySpan<byte> _source;
 
@@ -747,14 +751,6 @@ public ref partial struct Utf8TomlReader
         };
 
     /// <summary>
-    /// Indicates whether <paramref name="b" /> is a legal bare-key byte.
-    /// </summary>
-    /// <param name="b">The byte.</param>
-    /// <returns><see langword="true" /> when the byte is in <c>A-Za-z0-9_-</c>.</returns>
-    private static bool IsBareKeyByte(byte b) =>
-        (b is >= (byte)'A' and <= (byte)'Z') || (b is >= (byte)'a' and <= (byte)'z') || (b is >= (byte)'0' and <= (byte)'9') || b == (byte)'_' || b == (byte)'-';
-
-    /// <summary>
     /// Indicates whether <paramref name="b" /> is an ASCII decimal digit.
     /// </summary>
     /// <param name="b">The byte.</param>
@@ -1358,8 +1354,7 @@ public ref partial struct Utf8TomlReader
         }
 
         int start = _pos;
-        while (!Eof && IsBareKeyByte(Current))
-            Advance();
+        SkipPlainBytes(s_bareKeyBytes);
 
         if (Eof && !_isFinalBlock)
             return NeedMoreData();
