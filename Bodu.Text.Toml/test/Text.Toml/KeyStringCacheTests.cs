@@ -38,16 +38,46 @@ public sealed partial class KeyStringCacheTests
     /// </summary>
     /// <param name="count">The number of keys.</param>
     /// <param name="length">The length of each key in bytes, at least six.</param>
+    /// <param name="first">The index of the first key, so that runs that do not overlap make keys that differ.</param>
     /// <returns>The UTF-8 bytes of the keys.</returns>
-    private static byte[][] DistinctKeys(int count, int length)
+    private static byte[][] DistinctKeys(int count, int length, int first = 0)
     {
         var keys = new byte[count][];
         for (int i = 0; i < count; i++)
         {
-            string index = i.ToString("D6", CultureInfo.InvariantCulture);
+            string index = (first + i).ToString("D6", CultureInfo.InvariantCulture);
             keys[i] = Encoding.UTF8.GetBytes(new string('k', length - index.Length) + index);
         }
 
         return keys;
+    }
+
+    /// <summary>
+    /// Reads every key once, or every key twice in a row so that the cache finds each of them again.
+    /// </summary>
+    /// <param name="cache">The cache to read through.</param>
+    /// <param name="keys">The UTF-8 bytes of the keys.</param>
+    /// <param name="twice"><see langword="true" /> to read each key a second time straight after the first.</param>
+    private static void ReadAll(KeyStringCache cache, byte[][] keys, bool twice = false)
+    {
+        foreach (byte[] key in keys)
+        {
+            _ = cache.GetString(key);
+            if (twice)
+                _ = cache.GetString(key);
+        }
+    }
+
+    /// <summary>
+    /// Measures the bytes the second of two reads of a key allocates, which is nothing when the cache kept the key at
+    /// the first read and a string of its own when it did not.
+    /// </summary>
+    /// <param name="cache">The cache to read through.</param>
+    /// <param name="key">The UTF-8 bytes of a key the cache has not read.</param>
+    /// <returns>The bytes the second read allocates on the current thread.</returns>
+    private static long AllocatedByReadingAgain(KeyStringCache cache, byte[] key)
+    {
+        _ = cache.GetString(key);
+        return Allocated(() => _ = cache.GetString(key));
     }
 }

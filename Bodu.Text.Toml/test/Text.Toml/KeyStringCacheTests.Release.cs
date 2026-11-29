@@ -43,6 +43,22 @@ public sealed partial class KeyStringCacheTests
     }
 
     /// <summary>
+    /// Verifies that releasing a cache that is decoding keys without looking them up, after it filled up with keys that
+    /// did not repeat, makes it look keys up and keep them again.
+    /// </summary>
+    [TestMethod]
+    public void Release_WhenCacheIsDecodingWithoutKeepingKeys_ShouldKeepKeysAgain()
+    {
+        var cache = new KeyStringCache();
+        ReadAll(cache, DistinctKeys(KeyStringCache.MaxEntries + 1, length: 10));
+
+        cache.Release();
+        long allocated = AllocatedByReadingAgain(cache, DistinctKeys(1, length: 10, first: 900_000)[0]);
+
+        Assert.AreEqual(0L, allocated, $"A key read again after the cache was released allocated {allocated} bytes.");
+    }
+
+    /// <summary>
     /// Verifies that releasing a cache that holds nothing, or one already released, has no effect.
     /// </summary>
     [TestMethod]

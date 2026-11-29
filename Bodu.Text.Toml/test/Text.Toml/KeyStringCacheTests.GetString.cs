@@ -153,16 +153,15 @@ public sealed partial class KeyStringCacheTests
     }
 
     /// <summary>
-    /// Verifies that once the cache has held <see cref="KeyStringCache.MaxEntries" /> keys it starts over, so the first
-    /// key read is decoded again while the key read last is still held.
+    /// Verifies that once the cache has held <see cref="KeyStringCache.MaxEntries" /> keys, each found again, it starts
+    /// over, so the first key read is decoded again while the key read last is still held.
     /// </summary>
     [TestMethod]
     public void GetString_WhenKeysFillTheCache_ShouldStartOverKeepingTheKeysReadLast()
     {
         var cache = new KeyStringCache();
         byte[][] keys = DistinctKeys((2 * KeyStringCache.MaxEntries) + 1, length: 10);
-        foreach (byte[] key in keys)
-            _ = cache.GetString(key);
+        ReadAll(cache, keys, twice: true);
 
         long last = Allocated(() => _ = cache.GetString(keys[^1]));
         long first = Allocated(() => _ = cache.GetString(keys[0]));
@@ -180,14 +179,109 @@ public sealed partial class KeyStringCacheTests
     {
         var cache = new KeyStringCache();
         byte[][] keys = DistinctKeys((KeyStringCache.MaxByteCount / KeyStringCache.MaxKeyLength) + 1, KeyStringCache.MaxKeyLength);
-        foreach (byte[] key in keys)
-            _ = cache.GetString(key);
+        ReadAll(cache, keys, twice: true);
 
         long last = Allocated(() => _ = cache.GetString(keys[^1]));
         long first = Allocated(() => _ = cache.GetString(keys[0]));
 
         Assert.AreEqual(0L, last, $"Reading the key read last allocated {last} bytes.");
         Assert.IsGreaterThan(0L, first, "Reading the first key allocated nothing, so the cache kept it past its bound.");
+    }
+
+    /// <summary>
+    /// Verifies that a cache that fills up with keys it never found again decodes the keys that follow without keeping
+    /// them, so a key read twice straight afterwards allocates at both reads.
+    /// </summary>
+    [TestMethod]
+    public void GetString_WhenCacheFillsWithKeysThatDoNotRepeat_ShouldDecodeTheNextKeysWithoutKeepingThem()
+    {
+        var cache = new KeyStringCache();
+        ReadAll(cache, DistinctKeys(KeyStringCache.MaxEntries + 1, length: 10));
+
+        long allocated = AllocatedByReadingAgain(cache, DistinctKeys(1, length: 10, first: 900_000)[0]);
+
+        Assert.IsGreaterThan(0L, allocated, "A key read again straight after the cache filled with keys that did not repeat allocated nothing.");
+    }
+
+    /// <summary>
+    /// Verifies that the cache keeps keys again once it has decoded <see cref="KeyStringCache.InitialBypassLength" />
+    /// keys without them, after it filled up with keys it never found again.
+    /// </summary>
+    [TestMethod]
+    public void GetString_WhenTheKeysDecodedWithoutTheCacheRunOut_ShouldKeepKeysAgain()
+    {
+        var cache = new KeyStringCache();
+        ReadAll(cache, DistinctKeys(KeyStringCache.MaxEntries + 1, length: 10));
+        ReadAll(cache, DistinctKeys(KeyStringCache.InitialBypassLength, length: 10, first: 100_000));
+
+        long allocated = AllocatedByReadingAgain(cache, DistinctKeys(1, length: 10, first: 900_000)[0]);
+
+        Assert.AreEqual(0L, allocated, $"A key read again after the cache's bypass ran out allocated {allocated} bytes.");
+    }
+
+    /// <summary>
+    /// Verifies that a cache that fills up a second time in a row with keys it never found again decodes twice as many
+    /// keys without them, so a key read twice after the first span's length is still decoded at both reads.
+    /// </summary>
+    [TestMethod]
+    public void GetString_WhenCacheFillsWithKeysThatDoNotRepeatAgain_ShouldDecodeTwiceAsManyKeysWithoutKeepingThem()
+    {
+        // The key that empties the cache is kept, so after the first fill the cache fills again with one key fewer.
+        var cache = new KeyStringCache();
+        ReadAll(cache, DistinctKeys(KeyStringCache.MaxEntries + 1, length: 10));
+        ReadAll(cache, DistinctKeys(KeyStringCache.InitialBypassLength, length: 10, first: 100_000));
+        ReadAll(cache, DistinctKeys(KeyStringCache.MaxEntries, length: 10, first: 200_000));
+        ReadAll(cache, DistinctKeys(KeyStringCache.InitialBypassLength, length: 10, first: 300_000));
+
+        long allocated = AllocatedByReadingAgain(cache, DistinctKeys(1, length: 10, first: 900_000)[0]);
+
+        Assert.IsGreaterThan(0L, allocated, "The second bypass in a row was no longer than the first.");
+    }
+
+    /// <summary>
+    /// Verifies that a cache that fills up with keys it found again, after filling up with keys it did not, goes back
+    /// to the shortest bypass, so the next fill with keys that do not repeat decodes only
+    /// <see cref="KeyStringCache.InitialBypassLength" /> keys without the cache.
+    /// </summary>
+    [TestMethod]
+    public void GetString_WhenCacheFillsWithKeysThatRepeat_ShouldShortenTheNextBypass()
+    {
+        var cache = new KeyStringCache();
+        ReadAll(cache, DistinctKeys(KeyStringCache.MaxEntries + 1, length: 10));
+        ReadAll(cache, DistinctKeys(KeyStringCache.InitialBypassLength, length: 10, first: 100_000));
+        ReadAll(cache, DistinctKeys(KeyStringCache.MaxEntries + 1, length: 10, first: 200_000), twice: true);
+        ReadAll(cache, DistinctKeys(KeyStringCache.MaxEntries + 1, length: 10, first: 300_000));
+        ReadAll(cache, DistinctKeys(KeyStringCache.InitialBypassLength, length: 10, first: 400_000));
+
+        long allocated = AllocatedByReadingAgain(cache, DistinctKeys(1, length: 10, first: 900_000)[0]);
+
+        Assert.AreEqual(0L, allocated, $"After the cache filled with repeated keys, the next bypass was longer than the shortest; a key read again allocated {allocated} bytes.");
+    }
+
+    /// <summary>
+    /// Verifies that the bypass never exceeds <see cref="KeyStringCache.MaxBypassLength" /> keys, however often in a row
+    /// the cache fills up with keys it never found again.
+    /// </summary>
+    [TestMethod]
+    public void GetString_WhenCacheFillsWithKeysThatDoNotRepeatMany_ShouldDecodeAtMostTheLongestBypassWithoutIt()
+    {
+        // Each fill but the first needs one key fewer, since the key that emptied the cache before was kept, and each
+        // bypass is read to its end, twice as long as the one before until the longest.
+        var cache = new KeyStringCache();
+        int first = 0;
+        int bypass = KeyStringCache.InitialBypassLength;
+        for (int fill = 0; bypass <= KeyStringCache.MaxBypassLength && fill < 8; fill++)
+        {
+            int keys = fill == 0 ? KeyStringCache.MaxEntries + 1 : KeyStringCache.MaxEntries;
+            ReadAll(cache, DistinctKeys(keys, length: 10, first));
+            ReadAll(cache, DistinctKeys(bypass, length: 10, first + keys));
+            first += keys + bypass;
+            bypass = Math.Min(2 * bypass, KeyStringCache.MaxBypassLength);
+        }
+
+        long allocated = AllocatedByReadingAgain(cache, DistinctKeys(1, length: 10, first)[0]);
+
+        Assert.AreEqual(0L, allocated, $"A bypass ran past {KeyStringCache.MaxBypassLength} keys; a key read again after it allocated {allocated} bytes.");
     }
 
     /// <summary>
