@@ -324,21 +324,30 @@ internal static class TomlTextEncoder
     /// </summary>
     /// <param name="buffer">The destination buffer.</param>
     /// <param name="value">The value.</param>
+    /// <remarks>
+    /// The date and time of day are the sortable standard format, <c>yyyy'-'MM'-'dd'T'HH':'mm':'ss</c>, which the
+    /// framework writes without parsing a custom pattern; the offset is written digit by digit, as the <c>hh':'mm</c>
+    /// pattern writes the whole minutes an offset always holds.
+    /// </remarks>
     internal static void WriteOffsetDateTime(TomlWriterBuffer buffer, DateTimeOffset value)
     {
         Span<byte> span = buffer.Reserve(40);
-        _ = value.TryFormat(span, out int written, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
+        _ = value.TryFormat(span, out int written, "s", CultureInfo.InvariantCulture);
         written += WriteFraction(span[written..], value.Ticks);
 
-        if (value.Offset == TimeSpan.Zero)
+        int minutes = (int)(value.Offset.Ticks / TimeSpan.TicksPerMinute);
+        if (minutes == 0)
         {
             span[written++] = (byte)'Z';
         }
         else
         {
-            span[written++] = value.Offset < TimeSpan.Zero ? (byte)'-' : (byte)'+';
-            _ = value.Offset.Duration().TryFormat(span[written..], out int offsetWritten, "hh':'mm", CultureInfo.InvariantCulture);
-            written += offsetWritten;
+            span[written] = minutes < 0 ? (byte)'-' : (byte)'+';
+            minutes = Math.Abs(minutes);
+            WriteTwoDigits(span[(written + 1)..], minutes / 60);
+            span[written + 3] = (byte)':';
+            WriteTwoDigits(span[(written + 4)..], minutes % 60);
+            written += 6;
         }
 
         buffer.Advance(written);
@@ -349,59 +358,93 @@ internal static class TomlTextEncoder
     /// </summary>
     /// <param name="buffer">The destination buffer.</param>
     /// <param name="value">The value, whose kind the TOML form does not carry.</param>
+    /// <remarks>
+    /// The sortable standard format, <c>yyyy'-'MM'-'dd'T'HH':'mm':'ss</c>, writes neither a kind nor an offset, and the
+    /// framework writes it without parsing a custom pattern.
+    /// </remarks>
     internal static void WriteLocalDateTime(TomlWriterBuffer buffer, DateTime value)
     {
         Span<byte> span = buffer.Reserve(32);
-        _ = value.TryFormat(span, out int written, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
+        _ = value.TryFormat(span, out int written, "s", CultureInfo.InvariantCulture);
         written += WriteFraction(span[written..], value.Ticks);
         buffer.Advance(written);
     }
 
     /// <summary>
-    /// Writes a local date in RFC 3339 form.
+    /// Writes a local date in RFC 3339 form, <c>yyyy-MM-dd</c>, digit by digit.
     /// </summary>
     /// <param name="buffer">The destination buffer.</param>
     /// <param name="value">The value.</param>
     internal static void WriteLocalDate(TomlWriterBuffer buffer, DateOnly value)
     {
-        Span<byte> span = buffer.Reserve(16);
-        _ = value.TryFormat(span, out int written, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-        buffer.Advance(written);
+        Span<byte> span = buffer.Reserve(10);
+        value.Deconstruct(out int year, out int month, out int day);
+        WriteTwoDigits(span, year / 100);
+        WriteTwoDigits(span[2..], year % 100);
+        span[4] = (byte)'-';
+        WriteTwoDigits(span[5..], month);
+        span[7] = (byte)'-';
+        WriteTwoDigits(span[8..], day);
+        buffer.Advance(10);
     }
 
     /// <summary>
-    /// Writes a local time in RFC 3339 form.
+    /// Writes a local time in RFC 3339 form, <c>HH:mm:ss</c> and the fraction of a second, digit by digit.
     /// </summary>
     /// <param name="buffer">The destination buffer.</param>
     /// <param name="value">The value.</param>
     internal static void WriteLocalTime(TomlWriterBuffer buffer, TimeOnly value)
     {
         Span<byte> span = buffer.Reserve(24);
-        _ = value.TryFormat(span, out int written, "HH:mm:ss", CultureInfo.InvariantCulture);
-        written += WriteFraction(span[written..], value.Ticks);
-        buffer.Advance(written);
+        long ticks = value.Ticks;
+        WriteTwoDigits(span, (int)(ticks / TimeSpan.TicksPerHour));
+        span[2] = (byte)':';
+        WriteTwoDigits(span[3..], (int)((ticks / TimeSpan.TicksPerMinute) % 60));
+        span[5] = (byte)':';
+        WriteTwoDigits(span[6..], (int)((ticks / TimeSpan.TicksPerSecond) % 60));
+        buffer.Advance(8 + WriteFraction(span[8..], ticks));
     }
 
     /// <summary>
-    /// Writes the fractional-second portion of a tick count, trimmed of trailing zeros, or nothing when there is none.
+    /// Writes the fractional-second portion of a tick count, the seven digits of the <c>D7</c> format trimmed of
+    /// trailing zeros, or nothing when there is none.
     /// </summary>
     /// <param name="span">The destination, with room for eight bytes.</param>
-    /// <param name="ticks">The tick count.</param>
+    /// <param name="ticks">The tick count, not negative.</param>
     /// <returns>The number of bytes written.</returns>
     private static int WriteFraction(Span<byte> span, long ticks)
     {
-        long fraction = ticks % TicksPerSecond;
+        int fraction = (int)(ticks % TicksPerSecond);
         if (fraction == 0)
             return 0;
 
-        span[0] = (byte)'.';
-        _ = fraction.TryFormat(span[1..], out _, "D7", CultureInfo.InvariantCulture);
-
         int length = 7;
-        while (length > 1 && span[length] == (byte)'0')
+        while (fraction % 10 == 0)
+        {
+            fraction /= 10;
             length--;
+        }
+
+        span[0] = (byte)'.';
+        for (int i = length; i > 0; i--)
+        {
+            span[i] = (byte)('0' + (fraction % 10));
+            fraction /= 10;
+        }
 
         return length + 1;
+    }
+
+    /// <summary>
+    /// Writes a number from 0 to 99 as two decimal digits.
+    /// </summary>
+    /// <param name="span">The destination, with room for two bytes.</param>
+    /// <param name="value">The number.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteTwoDigits(Span<byte> span, int value)
+    {
+        span[1] = (byte)('0' + (value % 10));
+        span[0] = (byte)('0' + (value / 10));
     }
 
     /// <summary>

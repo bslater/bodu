@@ -403,6 +403,39 @@ public sealed partial class Utf8TomlWriterTests
             AssertScalarMatches((ref Utf8TomlWriter w) => w.WriteLocalTime(time), label);
         }
 
+        DateTimeOffset[] offsetEdges =
+        [
+            DateTimeOffset.MinValue,
+            DateTimeOffset.MaxValue,
+            new(DateTime.MinValue.AddHours(14), TimeSpan.FromHours(14)),
+            new(DateTime.MaxValue.AddHours(-14), TimeSpan.FromHours(-14)),
+            new(2000, 1, 2, 3, 4, 5, TimeSpan.FromMinutes(1)),
+            new(2000, 1, 2, 3, 4, 5, TimeSpan.FromMinutes(-1)),
+            new(2000, 1, 2, 3, 4, 5, new TimeSpan(5, 45, 0)),
+            new(2000, 1, 2, 3, 4, 5, new TimeSpan(-9, -30, 0)),
+            new(new DateTime(999, 12, 31, 23, 59, 59).AddTicks(1), TimeSpan.Zero),
+            new(new DateTime(1000, 1, 1).AddTicks(1_000_000), TimeSpan.FromHours(1)),
+        ];
+        foreach (DateTimeOffset value in offsetEdges)
+            AssertScalarMatches((ref Utf8TomlWriter w) => w.WriteOffsetDateTime(value), value.ToString("O", CultureInfo.InvariantCulture));
+
+        DateTime[] localEdges =
+        [
+            DateTime.MinValue,
+            DateTime.MaxValue,
+            new DateTime(1, 1, 1).AddTicks(1),
+            new DateTime(999, 12, 31, 23, 59, 59, DateTimeKind.Local).AddTicks(9_000_000),
+            new DateTime(2024, 2, 29, 12, 0, 0, DateTimeKind.Utc).AddTicks(10),
+        ];
+        foreach (DateTime value in localEdges)
+            AssertScalarMatches((ref Utf8TomlWriter w) => w.WriteLocalDateTime(value), value.Ticks.ToString(CultureInfo.InvariantCulture));
+
+        foreach (DateOnly value in new DateOnly[] { DateOnly.MinValue, DateOnly.MaxValue, new(9, 9, 9), new(999, 12, 31), new(1000, 1, 1), new(2024, 2, 29) })
+            AssertScalarMatches((ref Utf8TomlWriter w) => w.WriteLocalDate(value), value.DayNumber.ToString(CultureInfo.InvariantCulture));
+
+        foreach (TimeOnly value in new TimeOnly[] { TimeOnly.MinValue, TimeOnly.MaxValue, new(1), new(TimeSpan.TicksPerSecond - 1), new(23, 59, 59), new(12, 34, 56, 789) })
+            AssertScalarMatches((ref Utf8TomlWriter w) => w.WriteLocalTime(value), value.Ticks.ToString(CultureInfo.InvariantCulture));
+
         for (int i = 0; i < 3000; i++)
         {
             string value = RandomText(random, random.Next(0, 40));
