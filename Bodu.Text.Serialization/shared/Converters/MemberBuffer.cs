@@ -78,8 +78,11 @@ internal sealed partial class MemberBuffer
     /// <summary>The bytes of each member value held as its bytes, at the member's raw offset.</summary>
     private byte[] _raw;
 
-    /// <summary>Whether each member was read from the input, indexed by member slot.</summary>
-    private bool[] _present;
+    /// <summary>The generation in which each member was last read, indexed by member slot: a member was read for the object being read when its entry is <see cref="_generation" />.</summary>
+    private int[] _present;
+
+    /// <summary>The generation of the object being read, a number no entry of <see cref="_present" /> written for an earlier object holds, so that a new object needs no clearing of the entries.</summary>
+    private int _generation;
 
     /// <summary>The number of member slots the object being read uses, whose references <see cref="Return" /> clears.</summary>
     private int _slotCount;
@@ -93,7 +96,8 @@ internal sealed partial class MemberBuffer
     {
         _depth = -1;
         _references = new object?[metadata.PropertyCount];
-        _present = new bool[metadata.PropertyCount];
+        _present = new int[metadata.PropertyCount];
+        _generation = 1;
         _raw = new byte[metadata.RawLength];
         _slotCount = metadata.PropertyCount;
     }
@@ -109,7 +113,7 @@ internal sealed partial class MemberBuffer
         _pool = pool;
         _depth = depth;
         _references = new object?[MinimumSlotCount];
-        _present = new bool[MinimumSlotCount];
+        _present = new int[MinimumSlotCount];
         _raw = new byte[MinimumRawLength];
     }
 
@@ -119,6 +123,20 @@ internal sealed partial class MemberBuffer
     /// </summary>
     /// <value>The number of buffers in use on the current thread.</value>
     internal static int RentedCount => s_pool?.Depth ?? 0;
+
+    /// <summary>
+    /// Gets or sets the generation of the object being read, which a member's entry holds when the member was read.
+    /// </summary>
+    /// <value>The generation, one or more after it starts again, and never zero while an object is read.</value>
+    /// <remarks>
+    /// The generation advances each time the buffer is lent; setting it lets a caller reach its wrap-around without
+    /// lending the buffer four billion times.
+    /// </remarks>
+    internal int Generation
+    {
+        get => _generation;
+        set => _generation = value;
+    }
 
     /// <summary>
     /// Lends a buffer that holds the members of one object of the type described by <paramref name="metadata" />, with
@@ -158,14 +176,14 @@ internal sealed partial class MemberBuffer
     /// <param name="slot">The member's slot.</param>
     /// <returns><see langword="true" /> when the member was read; otherwise <see langword="false" />.</returns>
     internal bool IsPresent(int slot) =>
-        _present[slot];
+        _present[slot] == _generation;
 
     /// <summary>
     /// Records that the member in a slot was read from the input.
     /// </summary>
     /// <param name="slot">The member's slot.</param>
     internal void SetPresent(int slot) =>
-        _present[slot] = true;
+        _present[slot] = _generation;
 
     /// <summary>
     /// Gets the value held as a reference for the member in a slot.
@@ -180,8 +198,12 @@ internal sealed partial class MemberBuffer
     /// </summary>
     /// <param name="slot">The member's slot.</param>
     /// <param name="value">The value, boxed when it is of a value type, or <see langword="null" />.</param>
+    /// <remarks>
+    /// The value is stored through a span, which checks the array's type once, rather than per store as an element of
+    /// an array of references is: the array is the buffer's own array of objects, which holds a value of any type.
+    /// </remarks>
     internal void SetReference(int slot, object? value) =>
-        _references[slot] = value;
+        _references.AsSpan()[slot] = value;
 
     /// <summary>
     /// Gets the value held as its bytes at an offset.
@@ -214,12 +236,15 @@ internal sealed partial class MemberBuffer
 
     /// <summary>
     /// Assigns the members the buffer holds to an instance through a compiled assignment plan, which is given the
-    /// buffer's flags of which members were read, its bytes and its references.
+    /// buffer's generation of each member, the generation of the object being read, its bytes and its references.
     /// </summary>
     /// <param name="assignment">The compiled assignment plan of the instance's type.</param>
     /// <param name="target">The instance to assign on, boxed when its type is a value type.</param>
-    internal void Assign(Action<object, bool[], byte[], object?[]> assignment, object target) =>
-        assignment(target, _present, _raw, _references);
+    /// <remarks>
+    /// A member was read when its generation is the object's, which is what <see cref="IsPresent" /> tests.
+    /// </remarks>
+    internal void Assign(Action<object, int[], int, byte[], object?[]> assignment, object target) =>
+        assignment(target, _present, _generation, _raw, _references);
 
     /// <summary>
     /// Holds a value as its bytes at an offset.
@@ -243,21 +268,29 @@ internal sealed partial class MemberBuffer
     /// <param name="metadata">The metadata of the type whose members the buffer holds.</param>
     /// <remarks>
     /// The references were cleared when the buffer was last returned, and the bytes need no clearing, since a member's
-    /// bytes are read only once the member has been read.
+    /// bytes are read only once the member has been read. No member is read in a new generation, so the generations of
+    /// the members are not cleared either, except when the generation wraps around to zero, which a new array of
+    /// generations holds throughout: they are then cleared and the count starts again at one, so that a generation is
+    /// never one an entry was written in.
     /// </remarks>
     private void Prepare(TypeMetadata metadata)
     {
         int slotCount = metadata.PropertyCount;
+        int generation = unchecked(_generation + 1);
         if (_references.Length < slotCount)
         {
             int length = Math.Max(slotCount, Math.Min(_references.Length * 2, MaxRetainedSlotCount));
             _references = new object?[length];
-            _present = new bool[length];
+            _present = new int[length];
+            generation = 1;
         }
-        else
+        else if (generation == 0)
         {
-            _present.AsSpan(0, slotCount).Clear();
+            _present.AsSpan().Clear();
+            generation = 1;
         }
+
+        _generation = generation;
 
         if (_raw.Length < metadata.RawLength)
             _raw = new byte[Math.Max(metadata.RawLength, Math.Min(_raw.Length * 2, MaxRetainedRawLength))];

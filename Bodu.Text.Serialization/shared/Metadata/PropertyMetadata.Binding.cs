@@ -153,7 +153,11 @@ internal sealed partial class PropertyMetadata
     /// The expression that produces the instance to assign on: the instance typed as its type, or, for a value type,
     /// the boxed instance unboxed in place.
     /// </param>
-    /// <param name="present">The expression that produces the buffer's flags of which members were read.</param>
+    /// <param name="present">The expression that produces the buffer's generation of each member.</param>
+    /// <param name="generation">
+    /// The expression that produces the generation of the object being read, which a member's generation is when the
+    /// member was read.
+    /// </param>
     /// <param name="raw">The expression that produces the buffer's bytes.</param>
     /// <param name="references">The expression that produces the buffer's references.</param>
     /// <returns>The expression that assigns the member when it was read.</returns>
@@ -163,7 +167,7 @@ internal sealed partial class PropertyMetadata
     /// <see cref="ConvertFromObject" />, which is the conversion <see cref="SetValue" /> applies, so the member is
     /// given the same value, or the assignment fails with the same exception, as <see cref="AssignValue" /> would.
     /// </remarks>
-    internal Expression CreateAssignmentExpression(Expression instance, Expression present, Expression raw, Expression references)
+    internal Expression CreateAssignmentExpression(Expression instance, Expression present, Expression generation, Expression raw, Expression references)
     {
         Expression value = RawLength > 0
             ? Expression.Call(s_readRaw.MakeGenericMethod(PropertyType), raw, Expression.Constant(RawOffset))
@@ -172,7 +176,9 @@ internal sealed partial class PropertyMetadata
             ? Expression.Property(instance, _property)
             : Expression.Field(instance, _field!);
 
-        return Expression.IfThen(Expression.ArrayIndex(present, Expression.Constant(SlotIndex)), Expression.Assign(member, value));
+        return Expression.IfThen(
+            Expression.Equal(Expression.ArrayIndex(present, Expression.Constant(SlotIndex)), generation),
+            Expression.Assign(member, value));
     }
 
     /// <summary>

@@ -90,13 +90,14 @@ internal sealed partial class TypeMetadata
 
         /// <summary>
         /// Gets the delegate that assigns every listed member that was read, given the instance and a member buffer's
-        /// flags of which members were read, bytes and references, as <see cref="MemberBuffer.Assign" /> passes them.
+        /// generation of each member, the generation of the object being read, bytes and references, as
+        /// <see cref="MemberBuffer.Assign" /> passes them.
         /// </summary>
         /// <value>
         /// The compiled assignment, or <see langword="null" /> when the plan lists no member or a member assigned
         /// through the population paths, which are then assigned in turn.
         /// </value>
-        internal Action<object, bool[], byte[], object?[]>? Assignment { get; }
+        internal Action<object, int[], int, byte[], object?[]>? Assignment { get; }
 
         /// <summary>
         /// Gets the members assigned, in write order.
@@ -123,10 +124,11 @@ internal sealed partial class TypeMetadata
         /// box, as each member's own setter assigns them. Compiled expression trees fall back to the expression
         /// interpreter where runtime code generation is unavailable.
         /// </remarks>
-        private static Action<object, bool[], byte[], object?[]> CompileAssignment(Type type, PropertyMetadata[] members)
+        private static Action<object, int[], int, byte[], object?[]> CompileAssignment(Type type, PropertyMetadata[] members)
         {
             ParameterExpression target = Expression.Parameter(typeof(object), "target");
-            ParameterExpression present = Expression.Parameter(typeof(bool[]), "present");
+            ParameterExpression present = Expression.Parameter(typeof(int[]), "present");
+            ParameterExpression generation = Expression.Parameter(typeof(int), "generation");
             ParameterExpression raw = Expression.Parameter(typeof(byte[]), "raw");
             ParameterExpression references = Expression.Parameter(typeof(object?[]), "references");
 
@@ -146,10 +148,10 @@ internal sealed partial class TypeMetadata
             }
 
             foreach (PropertyMetadata member in members)
-                statements.Add(member.CreateAssignmentExpression(instance, present, raw, references));
+                statements.Add(member.CreateAssignmentExpression(instance, present, generation, raw, references));
 
-            return Expression.Lambda<Action<object, bool[], byte[], object?[]>>(
-                Expression.Block(variables, statements), target, present, raw, references).Compile();
+            return Expression.Lambda<Action<object, int[], int, byte[], object?[]>>(
+                Expression.Block(variables, statements), target, present, generation, raw, references).Compile();
         }
     }
 }
