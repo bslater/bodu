@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 #if TOML
 namespace Bodu.Text.Toml.Serialization;
@@ -14,8 +15,8 @@ namespace Bodu.Text.Yaml.Serialization;
 
 /// <summary>
 /// Carries the serializer's traversal state across the recursive converter calls of a single write: the path to the
-/// value currently being written, the set of reference instances in progress (for cycle detection), and the first
-/// failure recorded while writing.
+/// value currently being written, the reference instances in progress (for cycle detection), and the first failure
+/// recorded while writing.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -31,6 +32,20 @@ namespace Bodu.Text.Yaml.Serialization;
 /// converters that re-dispatch without opening a container do not consume a level.
 /// </para>
 /// <para>
+/// The path and the references in progress are kept in arrays that a write reuses, so writing a value allocates nothing
+/// for them once they have grown to the depth of the graph. A reference is checked against the references in progress
+/// by comparing it with each of the first <see cref="ReferenceScanLimit" /> in turn, which for the shallow graphs most
+/// writes produce costs less than hashing it; the references beyond that depth are also kept in a set, so a deep graph
+/// checks each in constant time. Either way a reference is reported as a cycle exactly when it is already in progress.
+/// </para>
+/// <para>
+/// <see cref="Rent" /> and <see cref="Return" /> reuse one instance per thread across writes, and a write that starts
+/// while another on the same thread holds it, such as a converter that serializes another value, gets a new one.
+/// <see cref="Return" /> clears every reference the instance holds, the path, the references in progress and the
+/// recorded failure, whether or not the write completed, so a reused instance neither carries state into the next write
+/// nor keeps the values of the last one alive.
+/// </para>
+/// <para>
 /// Bencode has no member paths or cycle detection to carry, so it keeps its own, smaller write stack.
 /// </para>
 /// </remarks>
@@ -40,19 +55,41 @@ internal sealed class TomlWriteStack
 internal sealed class YamlWriteStack
 #endif
 {
-    /// <summary>The path segments for every open container level, innermost last. Each entry is a member or container key, or a sequence index formatted only if a failure is recorded.</summary>
-    private readonly List<PathSegment> _path = [];
+    /// <summary>The number of references in progress compared one by one when checking for a cycle; the references beyond them are also kept in <see cref="_deepReferences" />.</summary>
+    internal const int ReferenceScanLimit = 16;
 
-    /// <summary>The reference instances currently being written, used to detect an object cycle by reference identity.</summary>
-    private readonly HashSet<object> _references = new(ReferenceEqualityComparer.Instance);
+    /// <summary>The number of path segments, and of references in progress, a new instance has room for before its arrays grow.</summary>
+    private const int InitialCapacity = 8;
+
+    /// <summary>The instance kept for reuse by the writes on this thread, or <see langword="null" /> while a write holds it or none has been returned.</summary>
+#if TOML
+    [ThreadStatic]
+    private static TomlWriteStack? s_cached;
+#elif YAML
+    [ThreadStatic]
+    private static YamlWriteStack? s_cached;
+#endif
+
+    /// <summary>The path segments for every open container level, innermost last, in its first <see cref="_pathCount" /> entries. Each entry is a member or container key, or a sequence index formatted only if a failure is recorded.</summary>
+    private PathSegment[] _path = new PathSegment[InitialCapacity];
+
+    /// <summary>The number of entries of <see cref="_path" /> in use.</summary>
+    private int _pathCount;
+
+    /// <summary>The reference instances currently being written, outermost first, in the first <see cref="_referenceCount" /> entries; every other entry is <see langword="null" />.</summary>
+    private object?[] _references = new object?[InitialCapacity];
+
+    /// <summary>The number of entries of <see cref="_references" /> in use.</summary>
+    private int _referenceCount;
+
+    /// <summary>The references in progress at index <see cref="ReferenceScanLimit" /> and beyond in <see cref="_references" />, compared by reference identity; created by the first write that nests that deep.</summary>
+    private HashSet<object>? _deepReferences;
 
     /// <summary>The first failure recorded during the write, or <see langword="null" /> while none has occurred.</summary>
     private FormatSerializationException? _failure;
 
-#if YAML
     /// <summary>The emptied key sets returned by the dictionaries already written, reused by the ones written after them; created by the first dictionary written.</summary>
     private Stack<HashSet<string>>? _keySets;
-#endif
 
     /// <summary>
     /// Gets a value indicating whether a failure has been recorded, after which converters cooperatively stop work and
@@ -61,7 +98,48 @@ internal sealed class YamlWriteStack
     /// <value><see langword="true" /> when a failure has been recorded; otherwise <see langword="false" />.</value>
     internal bool HasFailure => _failure is not null;
 
-#if YAML
+    /// <summary>
+    /// Takes a write stack for a write about to start, reusing the one a write on this thread returned when no other
+    /// write on this thread holds it.
+    /// </summary>
+    /// <returns>An empty write stack, which the write hands back through <see cref="Return" />.</returns>
+#if TOML
+    internal static TomlWriteStack Rent()
+    {
+        TomlWriteStack? stack = s_cached;
+        if (stack is null)
+            return new TomlWriteStack();
+
+        s_cached = null;
+        return stack;
+    }
+#elif YAML
+    internal static YamlWriteStack Rent()
+    {
+        YamlWriteStack? stack = s_cached;
+        if (stack is null)
+            return new YamlWriteStack();
+
+        s_cached = null;
+        return stack;
+    }
+#endif
+
+    /// <summary>
+    /// Hands back a write stack taken by <see cref="Rent" /> once its write has finished, successfully or not, clearing
+    /// it so the next write on this thread can reuse it.
+    /// </summary>
+    /// <param name="stack">The write stack to return. It must not be used again by the write that held it.</param>
+#if TOML
+    internal static void Return(TomlWriteStack stack)
+#elif YAML
+    internal static void Return(YamlWriteStack stack)
+#endif
+    {
+        stack.Clear();
+        s_cached = stack;
+    }
+
     /// <summary>
     /// Takes an empty ordinal key set for a dictionary about to be written, to detect two of its keys whose text is the
     /// same, reusing one an earlier dictionary of the same write returned.
@@ -80,14 +158,21 @@ internal sealed class YamlWriteStack
         set.Clear();
         (_keySets ??= new Stack<HashSet<string>>()).Push(set);
     }
-#endif
 
     /// <summary>
     /// Pushes a path segment for a container the writer is about to descend into.
     /// </summary>
     /// <param name="segment">The member or container key.</param>
-    internal void PushPath(string segment) =>
-        _path.Add(new PathSegment(segment));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void PushPath(string segment)
+    {
+        int count = _pathCount;
+        if (count == _path.Length)
+            Array.Resize(ref _path, count * 2);
+
+        _path[count] = new PathSegment(segment);
+        _pathCount = count + 1;
+    }
 
     /// <summary>
     /// Pushes a sequence-index path segment for a container the writer is about to descend into. The index is stored
@@ -95,14 +180,32 @@ internal sealed class YamlWriteStack
     /// the path.
     /// </summary>
     /// <param name="index">The zero-based sequence index.</param>
-    internal void PushPath(int index) =>
-        _path.Add(new PathSegment(index));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void PushPath(int index)
+    {
+        int count = _pathCount;
+        if (count == _path.Length)
+            Array.Resize(ref _path, count * 2);
+
+        _path[count] = new PathSegment(index);
+        _pathCount = count + 1;
+    }
 
     /// <summary>
     /// Pops the most recently pushed path segment after the corresponding value has been written successfully.
     /// </summary>
-    internal void PopPath() =>
-        _path.RemoveAt(_path.Count - 1);
+    /// <remarks>
+    /// Every pop follows the push of the segment it removes, so the path is never empty when it is popped.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void PopPath()
+    {
+        // A key segment holds a string the write was given, so the entry is cleared rather than left for the next
+        // push to overwrite.
+        int index = _pathCount - 1;
+        _path[index] = default;
+        _pathCount = index;
+    }
 
     /// <summary>
     /// Records that the specified reference-typed value is being written, reporting whether it was already in progress.
@@ -112,15 +215,58 @@ internal sealed class YamlWriteStack
     /// <see langword="true" /> when the reference was newly recorded; <see langword="false" /> when it is already being
     /// written, which indicates an object cycle.
     /// </returns>
-    internal bool TryEnterReference(object value) =>
-        _references.Add(value);
+    internal bool TryEnterReference(object value)
+    {
+        int count = _referenceCount;
+        object?[] references = _references;
+        int scanned = Math.Min(count, ReferenceScanLimit);
+        for (int i = 0; i < scanned; i++)
+        {
+            if (ReferenceEquals(references[i], value))
+                return false;
+        }
+
+        if (count > ReferenceScanLimit && _deepReferences!.Contains(value))
+            return false;
+
+        if (count == references.Length)
+        {
+            Array.Resize(ref _references, count * 2);
+            references = _references;
+        }
+
+        references[count] = value;
+        if (count >= ReferenceScanLimit)
+            _ = (_deepReferences ??= new HashSet<object>(ReferenceEqualityComparer.Instance)).Add(value);
+
+        _referenceCount = count + 1;
+        return true;
+    }
 
     /// <summary>
-    /// Removes the specified reference-typed value from the in-progress set once it has been fully written.
+    /// Removes the specified reference-typed value from the references in progress once it has been fully written.
     /// </summary>
     /// <param name="value">The reference being exited.</param>
-    internal void ExitReference(object value) =>
-        _references.Remove(value);
+    /// <remarks>
+    /// The converters exit references in the reverse of the order they entered them, so the value is the last one
+    /// entered and is removed without a search. A value that is not the last one entered is found and removed wherever
+    /// it is, and a value that is not in progress is ignored, as removing it from a set would ignore it.
+    /// </remarks>
+    internal void ExitReference(object value)
+    {
+        int last = _referenceCount - 1;
+        if (last >= 0 && ReferenceEquals(_references[last], value))
+        {
+            _references[last] = null;
+            if (last >= ReferenceScanLimit)
+                _ = _deepReferences!.Remove(value);
+
+            _referenceCount = last;
+            return;
+        }
+
+        ExitReferenceOutOfOrder(value);
+    }
 
     /// <summary>
     /// Records a failure, capturing the path to the value currently being written. Only the first failure is retained.
@@ -144,17 +290,79 @@ internal sealed class YamlWriteStack
     }
 
     /// <summary>
+    /// Removes a reference in progress that is not the last one entered, or ignores one that is not in progress.
+    /// </summary>
+    /// <param name="value">The reference being exited.</param>
+    private void ExitReferenceOutOfOrder(object value)
+    {
+        int count = _referenceCount;
+        int index = -1;
+        for (int i = 0; i < count; i++)
+        {
+            if (ReferenceEquals(_references[i], value))
+            {
+                index = i;
+                break;
+            }
+        }
+
+        if (index < 0)
+            return;
+
+        Array.Copy(_references, index + 1, _references, index, count - index - 1);
+        _references[count - 1] = null;
+        _referenceCount = count - 1;
+
+        // The entries after the removed one each moved down a place, so the set of those past the scan limit is
+        // rebuilt rather than adjusted.
+        if (_deepReferences is { } deep)
+        {
+            deep.Clear();
+            for (int i = ReferenceScanLimit; i < _referenceCount; i++)
+                _ = deep.Add(_references[i]!);
+        }
+    }
+
+    /// <summary>
+    /// Empties the path, the references in progress and the recorded failure, and drops every reference to a value of
+    /// the last write, so the instance can serve the next write.
+    /// </summary>
+    /// <remarks>
+    /// The emptied key sets are kept for the next write. A key set a dictionary took and never returned, because its
+    /// write failed, is not among them, so no key of the last write stays reachable.
+    /// </remarks>
+    private void Clear()
+    {
+        // A write that completes has popped every segment and exited every reference, so only a failed one leaves
+        // entries to clear.
+        if (_pathCount > 0)
+        {
+            Array.Clear(_path, 0, _pathCount);
+            _pathCount = 0;
+        }
+
+        if (_referenceCount > 0)
+        {
+            Array.Clear(_references, 0, _referenceCount);
+            _referenceCount = 0;
+            _deepReferences?.Clear();
+        }
+
+        _failure = null;
+    }
+
+    /// <summary>
     /// Builds the dotted, index-aware path from the current segment stack using the same join rules as
     /// <see cref="FormatSerializationException.CombinePath" />.
     /// </summary>
     /// <returns>The combined path, or <see langword="null" /> when the failure occurred at the document root.</returns>
     private string? BuildPath()
     {
-        if (_path.Count == 0)
+        if (_pathCount == 0)
             return null;
 
         string? path = null;
-        for (int i = _path.Count - 1; i >= 0; i--)
+        for (int i = _pathCount - 1; i >= 0; i--)
             path = FormatSerializationException.CombinePath(_path[i].Format(), path);
 
         return path;
