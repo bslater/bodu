@@ -6,6 +6,7 @@
 
 using System.Buffers;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Bodu.Text.Toml.Document;
 using Bodu.Text.Toml.Nodes;
@@ -150,6 +151,50 @@ public sealed class TomlAllocationTests
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.IsLessThan(512, allocated, $"Looking up {keys.Length} properties allocated {allocated} bytes; element views should not allocate on read.");
+    }
+
+    /// <summary>
+    /// Verifies that parsing an array of tables whose tables repeat the same keys allocates nothing per key beyond the
+    /// document's rows, so four hundred more tables of four keys cost only their rows: each key is decoded once per parse
+    /// and shared by every row it names.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TomlDocument_WhenParsingRepeatedKeys_ShouldAllocateNothingPerKeyBeyondTheRows()
+    {
+        static void Parse(byte[] bytes)
+        {
+            using var document = TomlDocument.Parse(bytes);
+            _ = document.RootElement;
+        }
+
+        long few = MeasureBeyondRows(BuildItemsKeysDocument(10), Parse);
+        long many = MeasureBeyondRows(BuildItemsKeysDocument(410), Parse);
+
+        Assert.IsLessThan(1_024, many - few, $"Parsing 400 more tables of repeated keys allocated {many - few} bytes beyond their rows; a repeated key should not allocate.");
+    }
+
+    /// <summary>
+    /// Verifies that reading an array of tables whose tables repeat the same keys through a
+    /// <see cref="TomlDocumentReader" />, the serializer's and the node tree's path, allocates nothing per key beyond the
+    /// rows the reader parses.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TomlDocumentReader_WhenReadingRepeatedKeys_ShouldAllocateNothingPerKeyBeyondTheRows()
+    {
+        static void Read(byte[] bytes)
+        {
+            var reader = new TomlDocumentReader(bytes);
+            while (reader.Read())
+            {
+            }
+        }
+
+        long few = MeasureBeyondRows(BuildItemsKeysDocument(10), Read);
+        long many = MeasureBeyondRows(BuildItemsKeysDocument(410), Read);
+
+        Assert.IsLessThan(1_024, many - few, $"Reading 400 more tables of repeated keys allocated {many - few} bytes beyond their rows; a repeated key should not allocate.");
     }
 
     /// <summary>
@@ -391,6 +436,37 @@ public sealed class TomlAllocationTests
     {
         long limit = (long)inputLength * multiple;
         Assert.IsLessThan(limit, allocated, $"The operation allocated {allocated} bytes for a {inputLength}-byte input, exceeding the recorded baseline of {limit} bytes ({multiple}x).");
+    }
+
+    /// <summary>
+    /// Builds a TOML document of <paramref name="count" /> array-of-table rows that repeat the same four keys, the
+    /// header's among them, with integer and Boolean values, so that parsing it decodes no string but its keys.
+    /// </summary>
+    /// <param name="count">The number of rows.</param>
+    /// <returns>The UTF-8 TOML bytes.</returns>
+    private static byte[] BuildItemsKeysDocument(int count)
+    {
+        var sb = new StringBuilder();
+        for (int i = 0; i < count; i++)
+            sb.Append("[[Items]]\nId = ").Append(i).Append("\nCode = ").Append(i * 7).Append("\nFlag = ").Append(i % 2 == 0 ? "true" : "false").Append('\n');
+
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    /// <summary>
+    /// Measures the managed bytes a parse of <paramref name="bytes" /> allocates beyond the row store it keeps, whose size
+    /// a separate parse through <see cref="TomlDocumentBuilder" /> gives.
+    /// </summary>
+    /// <param name="bytes">The UTF-8 TOML bytes.</param>
+    /// <param name="parse">The parse to measure.</param>
+    /// <returns>
+    /// The bytes the parse allocates, less the rows' size; it differs between documents by what they allocate beyond
+    /// their rows, since the row array's own header is the same for every document.
+    /// </returns>
+    private static long MeasureBeyondRows(byte[] bytes, Action<byte[]> parse)
+    {
+        long rows = new TomlDocumentBuilder(TomlSpecVersion.V1_0, TomlLimits.AbsoluteMaxDepth).Parse(bytes).Length;
+        return Measure(() => parse(bytes)) - (rows * Unsafe.SizeOf<TomlReaderRow>());
     }
 
     /// <summary>

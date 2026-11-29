@@ -82,6 +82,9 @@ internal sealed partial class TomlDocumentBuilder
     /// <summary>Per-depth scratch lists reused to collect the segments of a key path without allocating a list per key. Indexed by the current nesting <see cref="_depth" />, so an outer key path is never overwritten by an inner path read while the outer value is being materialized.</summary>
     private readonly List<List<string>> _pathScratch = [];
 
+    /// <summary>The keys this parse has decoded, through which every key segment is read, so that a key the document repeats, in every table of an array of tables for one, is held by one string; emptied when <see cref="Parse" /> ends.</summary>
+    private readonly KeyStringCache _keys = new();
+
     /// <summary>The TOML specification version whose grammar features the lexer enforces.</summary>
     private readonly TomlSpecVersion _specVersion;
 
@@ -128,7 +131,8 @@ internal sealed partial class TomlDocumentBuilder
     /// once into the exact-length array returned; the rented buffer goes back to the pool, cleared of its keys, whether
     /// or not the parse succeeds, so a parse allocates no row storage beyond what the document keeps. The rows do not
     /// hold where their keys start, which only a consumer that reports an error about a key needs, so the offsets are
-    /// recorded apart from them and only on request.
+    /// recorded apart from them and only on request. The keys are decoded through a cache that the parse empties when
+    /// it ends, so each distinct key is decoded once and the rows a repeated key names share its string.
     /// </remarks>
     internal TomlReaderRow[] Parse(ReadOnlySpan<byte> source, bool recordKeyOffsets = false)
     {
@@ -165,6 +169,7 @@ internal sealed partial class TomlDocumentBuilder
         finally
         {
             ReleaseRows();
+            _keys.Release();
         }
     }
 
@@ -204,16 +209,17 @@ internal sealed partial class TomlDocumentBuilder
     /// <remarks>
     /// The returned list is scratch reused for the next path read at the same depth, so the caller must consume it
     /// before reading another path at that depth. The key strings it holds are independent and remain valid once
-    /// extracted.
+    /// extracted. A segment without escapes is read through the parse's key cache, so a key read before is the string
+    /// decoded the first time.
     /// </remarks>
     private List<string> ReadKeyPath(ref Utf8TomlReader lexer)
     {
         List<string> keys = RentPath();
-        keys.Add(lexer.GetString());
+        keys.Add(lexer.GetKeyString(_keys));
         while (!lexer.IsFinalKeySegment)
         {
             _ = lexer.Read();
-            keys.Add(lexer.GetString());
+            keys.Add(lexer.GetKeyString(_keys));
         }
 
         return keys;
