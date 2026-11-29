@@ -98,7 +98,8 @@ public partial class DelimitedSerializerTests
     }
 
     /// <summary>
-    /// Verifies that concurrent deserializations of one type each bind their own document.
+    /// Verifies that concurrent deserializations of one type each bind their own document, each document laid out
+    /// differently, so that one bound from another's ranges would read the wrong bytes.
     /// </summary>
     [TestMethod]
     public void Deserialize_WhenCalledConcurrently_ShouldBindEachDocument()
@@ -106,13 +107,13 @@ public partial class DelimitedSerializerTests
         var options = new DelimitedSerializerOptions();
         var results = new List<OrderLoggingRecord>[200];
 
-        Parallel.For(0, results.Length, i => results[i] = DelimitedSerializer.Deserialize<OrderLoggingRecord>($"Second,First,Third\ns{i},{i},\n\"t{i}\",{i + 1},1.5\n", options));
+        Parallel.For(0, results.Length, i => results[i] = DelimitedSerializer.Deserialize<OrderLoggingRecord>($"Second,First,Third\ns{i}{new string('p', i % 23)},{i},\n\"t{i}\",{i + 1},1.5\n", options));
 
         for (int i = 0; i < results.Length; i++)
         {
             Assert.HasCount(2, results[i]);
             Assert.AreEqual(i, results[i][0].First);
-            Assert.AreEqual("s" + i.ToString(CultureInfo.InvariantCulture), results[i][0].Second);
+            Assert.AreEqual("s" + i.ToString(CultureInfo.InvariantCulture) + new string('p', i % 23), results[i][0].Second);
             Assert.IsNull(results[i][0].Third);
             Assert.AreEqual(i + 1, results[i][1].First);
             Assert.AreEqual(1.5, results[i][1].Third);

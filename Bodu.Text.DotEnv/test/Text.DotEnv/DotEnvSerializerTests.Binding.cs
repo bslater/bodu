@@ -120,7 +120,8 @@ public partial class DotEnvSerializerTests
     }
 
     /// <summary>
-    /// Verifies that concurrent deserializations of one type each bind their own document.
+    /// Verifies that concurrent deserializations of one type each bind their own document, each document laid out
+    /// differently, so that one bound from another's ranges would read the wrong bytes.
     /// </summary>
     [TestMethod]
     public void Deserialize_WhenCalledConcurrently_ShouldBindEachDocument()
@@ -128,7 +129,7 @@ public partial class DotEnvSerializerTests
         var options = new DotEnvSerializerOptions();
         var results = new OrderLoggingConfig[200];
 
-        Parallel.For(0, results.Length, i => results[i] = DotEnvSerializer.Deserialize<OrderLoggingConfig>($"Second=s{i}\nFirst={i}\nThird=\n", options));
+        Parallel.For(0, results.Length, i => results[i] = DotEnvSerializer.Deserialize<OrderLoggingConfig>($"# {new string('x', i % 23)}\nSecond=s{i}\nFirst={i}\nThird=\n", options));
 
         for (int i = 0; i < results.Length; i++)
         {
