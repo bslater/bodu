@@ -309,6 +309,55 @@ public sealed class TomlAllocationTests
     }
 
     /// <summary>
+    /// Verifies that serializing an object of scalar members into a reused buffer writer allocates nothing once the
+    /// thread has written a document: the writer's state and the write stack are reused, and each member's key was
+    /// encoded once.
+    /// </summary>
+    [TestMethod]
+    public void TomlSerializer_WhenSerializingAnObjectToABufferWriter_ShouldNotAllocate()
+    {
+        var model = new FlatModel { Id = "rec-1", Name = "storage", Count = 42, Size = 9_876_543_210, Ratio = 0.25, Enabled = true, Level = Level.High, Rating = 4 };
+        var buffer = new ArrayBufferWriter<byte>(4096);
+
+        long allocated = MeasurePerCall(() =>
+        {
+            buffer.ResetWrittenCount();
+            TomlSerializer.Serialize(buffer, model);
+        });
+
+        Assert.AreEqual(0, allocated, $"Serializing a flat object allocated {allocated} bytes per call.");
+    }
+
+    /// <summary>
+    /// Verifies that serializing rows of objects, each with a nested table, a dictionary and inline arrays, into a
+    /// reused buffer writer allocates nothing per value, written as arrays of tables and sections as they arrive.
+    /// </summary>
+    [TestMethod]
+    public void TomlSerializer_WhenSerializingNestedRowsToABufferWriter_ShouldNotAllocate()
+    {
+        var model = new RowsModel
+        {
+            Rows = [.. Enumerable.Range(0, 200).Select(i => new RowModel
+            {
+                Name = "row " + i.ToString(CultureInfo.InvariantCulture),
+                Tags = ["a", "b"],
+                Sizes = [i, i + 1, i + 2],
+                Attributes = new Dictionary<string, string> { ["color"] = "blue", ["key with space"] = "x" },
+                Child = new ItemModel { Id = i, Name = "child", Flag = i % 2 == 0 },
+            })],
+        };
+        var buffer = new ArrayBufferWriter<byte>(1 << 16);
+
+        long allocated = MeasurePerCall(() =>
+        {
+            buffer.ResetWrittenCount();
+            TomlSerializer.Serialize(buffer, model);
+        });
+
+        Assert.AreEqual(0, allocated, $"Serializing 200 nested rows allocated {allocated} bytes per call.");
+    }
+
+    /// <summary>
     /// Builds a TOML document whose key <c>Values</c> holds an array of <paramref name="count" /> values, each written by
     /// <paramref name="value" />.
     /// </summary>
@@ -484,6 +533,25 @@ public sealed class TomlAllocationTests
     }
 
     /// <summary>
+    /// Runs an operation enough times to absorb one-time initialization and returns what each later run allocates on
+    /// the calling thread, on average.
+    /// </summary>
+    /// <param name="action">The operation to measure.</param>
+    /// <returns>The bytes allocated per run.</returns>
+    private static long MeasurePerCall(Action action)
+    {
+        const int Runs = 64;
+        for (int i = 0; i < 8; i++)
+            action();
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < Runs; i++)
+            action();
+
+        return (GC.GetAllocatedBytesForCurrentThread() - before) / Runs;
+    }
+
+    /// <summary>
     /// Tokenizes a contiguous source with <see cref="Utf8TomlReader" /> without decoding values, returning the token
     /// count.
     /// </summary>
@@ -592,6 +660,114 @@ public sealed class TomlAllocationTests
             builder.Append("key").Append(i).Append(" = \"value ").Append(i).Append(" payload text\"\n");
 
         return builder.ToString();
+    }
+
+    /// <summary>
+    /// An object of scalar members of the kinds most records hold.
+    /// </summary>
+    private sealed class FlatModel
+    {
+        /// <summary>
+        /// Gets or sets the identifier.
+        /// </summary>
+        /// <value>The identifier.</value>
+        public string? Id { get; set; }
+
+        /// <summary>
+        /// Gets or sets the name.
+        /// </summary>
+        /// <value>The name.</value>
+        public string? Name { get; set; }
+
+        /// <summary>
+        /// Gets or sets a count.
+        /// </summary>
+        /// <value>The count.</value>
+        public int Count { get; set; }
+
+        /// <summary>
+        /// Gets or sets a size.
+        /// </summary>
+        /// <value>The size.</value>
+        public long Size { get; set; }
+
+        /// <summary>
+        /// Gets or sets a ratio.
+        /// </summary>
+        /// <value>The ratio.</value>
+        public double Ratio { get; set; }
+
+        /// <summary>
+        /// Gets or sets a flag.
+        /// </summary>
+        /// <value>The flag.</value>
+        public bool Enabled { get; set; }
+
+        /// <summary>
+        /// Gets or sets a level, written by name.
+        /// </summary>
+        /// <value>The level.</value>
+        public Level Level { get; set; }
+
+        /// <summary>
+        /// Gets or sets an optional rating.
+        /// </summary>
+        /// <value>The rating, or <see langword="null" />.</value>
+        public int? Rating { get; set; }
+
+        /// <summary>
+        /// Gets or sets an optional parent, omitted when <see langword="null" />.
+        /// </summary>
+        /// <value>The parent, or <see langword="null" />.</value>
+        public long? Parent { get; set; }
+    }
+
+    /// <summary>
+    /// Rows written as an array of tables.
+    /// </summary>
+    private sealed class RowsModel
+    {
+        /// <summary>
+        /// Gets or sets the rows.
+        /// </summary>
+        /// <value>The rows.</value>
+        public List<RowModel> Rows { get; set; } = [];
+    }
+
+    /// <summary>
+    /// A row with inline arrays, a dictionary written as a section and a nested table.
+    /// </summary>
+    private sealed class RowModel
+    {
+        /// <summary>
+        /// Gets or sets the name.
+        /// </summary>
+        /// <value>The name.</value>
+        public string? Name { get; set; }
+
+        /// <summary>
+        /// Gets or sets the tags.
+        /// </summary>
+        /// <value>The tags.</value>
+        public List<string> Tags { get; set; } = [];
+
+        /// <summary>
+        /// Gets or sets the sizes.
+        /// </summary>
+        /// <value>The sizes.</value>
+        public int[] Sizes { get; set; } = [];
+
+        /// <summary>
+        /// Gets or sets the attributes.
+        /// </summary>
+        /// <value>The attributes.</value>
+        public Dictionary<string, string> Attributes { get; set; } = [];
+
+        /// <summary>
+        /// Gets or sets the nested table.
+        /// </summary>
+        /// <value>The nested table.</value>
+        public ItemModel? Child { get; set; }
     }
 
     /// <summary>
