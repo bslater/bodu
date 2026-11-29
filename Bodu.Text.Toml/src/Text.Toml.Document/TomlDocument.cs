@@ -22,8 +22,10 @@ namespace Bodu.Text.Toml.Document;
 /// A <see cref="TomlDocument" /> holds the flat row store produced directly by the structural parser, so parsing
 /// materializes neither an intermediate node tree nor a token list. Value-type scalars are decoded into the row, while
 /// a string scalar is decoded on demand from the UTF-8 source the document retains, so a string is materialized only
-/// when read. Every <see cref="TomlElement" />, enumerator, and <see cref="TomlProperty" /> obtained from a document is
-/// valid only until the document is disposed.
+/// when read. Keys are not decoded either until a property's name is asked for: a lookup by name compares the UTF-8
+/// bytes of the name with each key's, and a name, once decoded, is kept and shared by the rows its key names. Every
+/// <see cref="TomlElement" />, enumerator, and <see cref="TomlProperty" /> obtained from a document is valid only until
+/// the document is disposed.
 /// </para>
 /// <para>
 /// Call <see cref="Dispose" /> when finished to invalidate the document and the <see cref="TomlElement" /> views taken
@@ -56,10 +58,10 @@ public sealed partial class TomlDocument
     /// <summary>The default maximum container nesting depth applied when the configured depth is zero or less. It equals <see cref="TomlLimits.AbsoluteMaxDepth" />, the hard ceiling any larger configured depth is clamped to.</summary>
     private const int DefaultMaxDepth = TomlLimits.AbsoluteMaxDepth;
 
-    /// <summary>The longest property name, in UTF-16 code units, whose UTF-8 bytes a lookup in an indexed table encodes on the stack; a longer one is encoded into a rented buffer.</summary>
+    /// <summary>The longest property name, in UTF-16 code units, whose UTF-8 bytes a lookup in a parsed document encodes on the stack; a longer one is encoded into a rented buffer.</summary>
     private const int StackNameLength = 256;
 
-    /// <summary>The longest property name, in UTF-16 code units, that a lookup in an indexed table encodes to look up in the index; a longer one is compared with each key's text instead.</summary>
+    /// <summary>The longest property name, in UTF-16 code units, that a lookup in a parsed document encodes to compare with the bytes of the keys; a longer one is compared with each key's text instead.</summary>
     private const int MaxIndexedNameLength = 1 << 20;
 
     /// <summary>The UTF-8 encoding used to encode the <see cref="string" /> overload of <see cref="Parse(string)" />; invalid sequences are rejected rather than replaced.</summary>
@@ -83,8 +85,11 @@ public sealed partial class TomlDocument
     /// <summary>The flat row store describing the parsed document, or <see langword="null" /> once the document has been disposed.</summary>
     private TomlReaderRow[]? _rows;
 
-    /// <summary>The decoded key of each row, indexed by row and <see langword="null" /> for a row no key names; <see langword="null" /> once the document has been disposed.</summary>
+    /// <summary>The decoded key of each row, indexed by row and <see langword="null" /> for a row no key names. A value copied out of a read decodes every key when it is copied; a parsed document rents this when it first decodes a key and fills in each key the first time it is asked for. <see langword="null" /> until then, and once the document has been disposed.</summary>
     private string?[]? _keys;
+
+    /// <summary>The cache through which a parsed document decodes a key the first time it is asked for, so that the rows one key names share one string, and the lock under which the document writes <see cref="_keys" /> and releases it; <see langword="null" /> until a key is first decoded.</summary>
+    private KeyStringCache? _keyCache;
 
     /// <summary>The store of the decoded bytes of the keys spelled with escapes, which the rows of such keys refer to and the key index compares, or <see langword="null" />.</summary>
     private byte[]? _escapedKeys;
@@ -97,7 +102,10 @@ public sealed partial class TomlDocument
     /// </summary>
     /// <param name="rows">The flat row store, of which the first <paramref name="rowCount" /> rows are in use.</param>
     /// <param name="rowCount">The number of rows in use.</param>
-    /// <param name="keys">The decoded key of each row.</param>
+    /// <param name="keys">
+    /// The decoded key of each row, or <see langword="null" /> for a parsed document, which decodes each key when it is
+    /// first asked for.
+    /// </param>
     /// <param name="escapedKeys">
     /// The store of the decoded bytes of the keys spelled with escapes, or <see langword="null" />.
     /// </param>
@@ -111,7 +119,7 @@ public sealed partial class TomlDocument
     private TomlDocument(
         TomlReaderRow[] rows,
         int rowCount,
-        string?[] keys,
+        string?[]? keys,
         byte[]? escapedKeys,
         int escapedKeyCount,
         TomlKeyIndex index,
@@ -178,12 +186,15 @@ public sealed partial class TomlDocument
         try
         {
             utf8Toml.CopyTo(source);
-            builder.Build(source.AsSpan(0, utf8Toml.Length), decodeKeys: true, recordKeyOffsets: false);
-            builder.TakeStore(out TomlReaderRow[] rows, out int rowCount, out string?[]? keys, out byte[]? escapedKeys, out int escapedKeyCount, out TomlKeyIndex index);
+
+            // The keys are left undecoded: a lookup compares the UTF-8 bytes of a name with each key's, and a key is
+            // decoded only when its name is asked for.
+            builder.Build(source.AsSpan(0, utf8Toml.Length), decodeKeys: false, recordKeyOffsets: false);
+            builder.TakeStore(out TomlReaderRow[] rows, out int rowCount, out _, out byte[]? escapedKeys, out int escapedKeyCount, out TomlKeyIndex index);
 
             // A large table's hashed key index is inherited from the builder rather than discarded, so property
             // lookups over it stay O(1) instead of degrading to a walk of its children.
-            return new TomlDocument(rows, rowCount, keys!, escapedKeys, escapedKeyCount, index, 0, source, pooled: true);
+            return new TomlDocument(rows, rowCount, null, escapedKeys, escapedKeyCount, index, 0, source, pooled: true);
         }
         catch
         {
@@ -277,22 +288,36 @@ public sealed partial class TomlDocument
         if (rows is null)
             return;
 
-        string?[]? keys = _keys;
         byte[]? escapedKeys = _escapedKeys;
         byte[]? source = _source;
-        _keys = null;
+        if (!_pooled)
+        {
+            _keys = null;
+            _escapedKeys = null;
+            _source = null;
+            return;
+        }
+
+        // A key decoded on another thread is written under the cache's lock after a check that the document is not
+        // disposed, so once the lock is taken here no key is written to the buffer about to go back to the pool.
+        if (Volatile.Read(ref _keyCache) is { } cache)
+        {
+            lock (cache)
+            {
+                if (_keys is { } keys)
+                {
+                    keys.AsSpan(0, _rowCount).Clear();
+                    ArrayPool<string?>.Shared.Return(keys);
+                    _keys = null;
+                }
+
+                cache.Release();
+            }
+        }
+
         _escapedKeys = null;
         _source = null;
-
-        if (!_pooled)
-            return;
-
         ArrayPool<TomlReaderRow>.Shared.Return(rows);
-        if (keys is not null)
-        {
-            keys.AsSpan(0, _rowCount).Clear();
-            ArrayPool<string?>.Shared.Return(keys);
-        }
 
         if (escapedKeys is not null)
         {
@@ -486,7 +511,7 @@ public sealed partial class TomlDocument
     internal TomlProperty CreateProperty(int pairRow)
     {
         _ = RowAt(pairRow);
-        return new TomlProperty(_keys![pairRow]!, new TomlElement(this, pairRow));
+        return new TomlProperty(GetKeyString(pairRow), new TomlElement(this, pairRow));
     }
 
     /// <summary>
@@ -515,17 +540,17 @@ public sealed partial class TomlDocument
         if (table.Kind != TomlReaderNodeKind.Table)
             throw KindMismatch(TomlValueKind.Table, ToValueKind(table.Kind, table.TokenType));
 
-        // A table the builder indexed resolves the key through the inherited hash index; small tables walk their
-        // children, comparing each decoded key.
-        if ((table.Flags & TomlReaderRowFlags.Indexed) != 0 && name.Length <= MaxIndexedNameLength)
-            return TryGetIndexedProperty(tableIndex, name, out valueRow);
+        // A parsed document compares the UTF-8 bytes of the name with each key's, through the inherited hash index for
+        // a table the builder indexed, so it decodes no key; a value copied out of a read decoded its keys when it was
+        // copied and compares them.
+        if (_pooled && name.Length <= MaxIndexedNameLength)
+            return TryGetPropertyByUtf8(tableIndex, (table.Flags & TomlReaderRowFlags.Indexed) != 0, name, out valueRow);
 
         TomlReaderRow[] rows = _rows!;
-        string?[] keys = _keys!;
         int child = table.FirstChild;
         while (child >= 0)
         {
-            if (string.Equals(keys[child], name, StringComparison.Ordinal))
+            if (string.Equals(GetKeyString(child), name, StringComparison.Ordinal))
             {
                 valueRow = child;
                 return true;
@@ -536,6 +561,67 @@ public sealed partial class TomlDocument
 
         valueRow = 0;
         return false;
+    }
+
+    /// <summary>
+    /// Gets the decoded key of the row at the supplied index, decoding it the first time a parsed document is asked for
+    /// it.
+    /// </summary>
+    /// <param name="row">The index of a row a key names.</param>
+    /// <returns>The key's text.</returns>
+    /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
+    private string GetKeyString(int row)
+    {
+        string?[]? keys = Volatile.Read(ref _keys);
+        return (keys is null ? null : Volatile.Read(ref keys[row])) ?? DecodeKey(row);
+    }
+
+    /// <summary>
+    /// Decodes the key of the row at the supplied index of a parsed document and keeps it for the next request.
+    /// </summary>
+    /// <param name="row">The index of a row a key names.</param>
+    /// <returns>The key's text, the same string for every row the key names.</returns>
+    /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
+    /// <remarks>
+    /// The decoding and the write run under the lock of the key cache, which disposal takes before it returns the
+    /// decoded keys and the cache's buffers to the pools, and only while the document is not disposed; a reader that
+    /// finds a key already decoded takes no lock.
+    /// </remarks>
+    private string DecodeKey(int row)
+    {
+        KeyStringCache cache = Volatile.Read(ref _keyCache) ?? CreateKeyCache();
+        lock (cache)
+        {
+            TomlReaderRow[] rows = EnsureNotDisposed();
+            string?[] keys = _keys ??= RentKeys();
+            if (keys[row] is { } decoded)
+                return decoded;
+
+            decoded = cache.GetString(rows[row].GetKey(_source, _escapedKeys));
+            Volatile.Write(ref keys[row], decoded);
+            return decoded;
+        }
+    }
+
+    /// <summary>
+    /// Creates the key cache of a parsed document, unless another thread has just created it.
+    /// </summary>
+    /// <returns>The document's key cache.</returns>
+    private KeyStringCache CreateKeyCache()
+    {
+        var created = new KeyStringCache();
+        return Interlocked.CompareExchange(ref _keyCache, created, null) ?? created;
+    }
+
+    /// <summary>
+    /// Rents the buffer of a parsed document's decoded keys, cleared over the rows in use.
+    /// </summary>
+    /// <returns>The buffer.</returns>
+    private string?[] RentKeys()
+    {
+        string?[] keys = ArrayPool<string?>.Shared.Rent(_rowCount);
+        keys.AsSpan(0, _rowCount).Clear();
+        return keys;
     }
 
     /// <summary>
@@ -681,9 +767,11 @@ public sealed partial class TomlDocument
         new(string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_ElementKindMismatch, required, actual));
 
     /// <summary>
-    /// Looks a property up in an indexed table through the hashed key index, by the UTF-8 bytes of its name.
+    /// Looks a property up in a table of a parsed document by the UTF-8 bytes of its name: through the hashed key index
+    /// for a table the builder indexed, and otherwise by comparing the bytes of each child's key.
     /// </summary>
-    /// <param name="tableIndex">The table's row index, which the index covers.</param>
+    /// <param name="tableIndex">The table's row index.</param>
+    /// <param name="indexed">Whether the hashed key index covers the table.</param>
     /// <param name="name">The property name to find, of at most <see cref="MaxIndexedNameLength" /> code units.</param>
     /// <param name="valueRow">When this method returns, the row index of the matching value; otherwise zero.</param>
     /// <returns>
@@ -694,7 +782,7 @@ public sealed partial class TomlDocument
     /// since every key decodes from UTF-8 or from escapes that name Unicode scalar values; so it is reported missing,
     /// as comparing it with each key's text reports it.
     /// </remarks>
-    private bool TryGetIndexedProperty(int tableIndex, string name, out int valueRow)
+    private bool TryGetPropertyByUtf8(int tableIndex, bool indexed, string name, out int valueRow)
     {
         byte[]? rented = null;
         Span<byte> buffer = name.Length <= StackNameLength
@@ -709,7 +797,7 @@ public sealed partial class TomlDocument
             }
 
             ReadOnlySpan<byte> key = buffer[..written];
-            int found = _index.Find(tableIndex, key, TomlKeyIndex.Hash(tableIndex, key), _rows, _source, _escapedKeys);
+            int found = indexed ? _index.Find(tableIndex, key, TomlKeyIndex.Hash(tableIndex, key), _rows, _source, _escapedKeys) : FindChild(tableIndex, key);
             valueRow = found >= 0 ? found : 0;
             return found >= 0;
         }
@@ -718,6 +806,31 @@ public sealed partial class TomlDocument
             if (rented is not null)
                 ArrayPool<byte>.Shared.Return(rented);
         }
+    }
+
+    /// <summary>
+    /// Finds the child of a table of a parsed document whose key is the supplied UTF-8 bytes.
+    /// </summary>
+    /// <param name="tableIndex">The table's row index.</param>
+    /// <param name="key">The UTF-8 bytes of the key to find.</param>
+    /// <returns>The row index of the matching child, or <c>-1</c> when none matches.</returns>
+    /// <remarks>
+    /// Every key is held as the UTF-8 bytes of its text, so two keys are equal exactly when their bytes are, and the
+    /// comparison is the ordinal comparison of the texts.
+    /// </remarks>
+    private int FindChild(int tableIndex, ReadOnlySpan<byte> key)
+    {
+        TomlReaderRow[] rows = _rows!;
+        ReadOnlySpan<byte> source = _source;
+        ReadOnlySpan<byte> escapedKeys = _escapedKeys;
+        for (int child = rows[tableIndex].FirstChild; child >= 0; child = rows[child].NextSibling)
+        {
+            ref readonly TomlReaderRow candidate = ref rows[child];
+            if (candidate.KeyByteCount == key.Length && candidate.GetKey(source, escapedKeys).SequenceEqual(key))
+                return child;
+        }
+
+        return -1;
     }
 
     /// <summary>
