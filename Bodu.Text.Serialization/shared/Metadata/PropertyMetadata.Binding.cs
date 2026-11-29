@@ -40,6 +40,10 @@ internal sealed partial class PropertyMetadata
     private static readonly MethodInfo s_getReference =
         typeof(MemberBuffer).GetMethod(nameof(MemberBuffer.GetReference), BindingFlags.NonPublic | BindingFlags.Instance)!;
 
+    /// <summary>The method of <see cref="MemberBuffer" /> that reads a value from a buffer's bytes, which a compiled assignment plan closes over a member's type.</summary>
+    private static readonly MethodInfo s_readRaw =
+        typeof(MemberBuffer).GetMethod(nameof(MemberBuffer.ReadRaw), BindingFlags.NonPublic | BindingFlags.Static)!;
+
     /// <summary>Reads the member's value into a member buffer and assigns it from there, typed as the member's type.</summary>
     private readonly Binder _binder;
 
@@ -139,6 +143,36 @@ internal sealed partial class PropertyMetadata
         return parameterType == PropertyType
             ? raw
             : ConvertFromObject(Expression.Convert(raw, typeof(object)), parameterType);
+    }
+
+    /// <summary>
+    /// Creates the expression that assigns the member's value held in a member buffer through the member's setter when
+    /// the member was read, for a compiled assignment plan.
+    /// </summary>
+    /// <param name="instance">
+    /// The expression that produces the instance to assign on: the instance typed as its type, or, for a value type,
+    /// the boxed instance unboxed in place.
+    /// </param>
+    /// <param name="present">The expression that produces the buffer's flags of which members were read.</param>
+    /// <param name="raw">The expression that produces the buffer's bytes.</param>
+    /// <param name="references">The expression that produces the buffer's references.</param>
+    /// <returns>The expression that assigns the member when it was read.</returns>
+    /// <remarks>
+    /// The caller lists only members that can be set. A value held as its bytes is read as the member's type and
+    /// assigned as it is; a value held as a reference is converted from <see cref="object" /> with
+    /// <see cref="ConvertFromObject" />, which is the conversion <see cref="SetValue" /> applies, so the member is
+    /// given the same value, or the assignment fails with the same exception, as <see cref="AssignValue" /> would.
+    /// </remarks>
+    internal Expression CreateAssignmentExpression(Expression instance, Expression present, Expression raw, Expression references)
+    {
+        Expression value = RawLength > 0
+            ? Expression.Call(s_readRaw.MakeGenericMethod(PropertyType), raw, Expression.Constant(RawOffset))
+            : ConvertFromObject(Expression.ArrayIndex(references, Expression.Constant(SlotIndex)), PropertyType);
+        MemberExpression member = _property is not null
+            ? Expression.Property(instance, _property)
+            : Expression.Field(instance, _field!);
+
+        return Expression.IfThen(Expression.ArrayIndex(present, Expression.Constant(SlotIndex)), Expression.Assign(member, value));
     }
 
     /// <summary>

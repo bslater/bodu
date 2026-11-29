@@ -207,11 +207,34 @@ internal sealed class MemberBuffer
     /// <remarks>
     /// The span over the value's bytes is bounds-checked, so a value is never read from outside the buffer.
     /// </remarks>
-    internal T GetRaw<T>(int offset)
+    internal T GetRaw<T>(int offset) =>
+        ReadRaw<T>(_raw, offset);
+
+    /// <summary>
+    /// Reads a value held as its bytes at an offset in a buffer's bytes, for a compiled assignment plan, which is given
+    /// the bytes by <see cref="Assign" />.
+    /// </summary>
+    /// <typeparam name="T">The value's type, which holds no references.</typeparam>
+    /// <param name="raw">The buffer's bytes.</param>
+    /// <param name="offset">The member's raw offset.</param>
+    /// <returns>The value.</returns>
+    /// <remarks>
+    /// The span over the value's bytes is bounds-checked, so a value is never read from outside the buffer.
+    /// </remarks>
+    internal static T ReadRaw<T>(byte[] raw, int offset)
     {
         Debug.Assert(!RuntimeHelpers.IsReferenceOrContainsReferences<T>(), "Only a value that holds no references is held as its bytes.");
-        return Unsafe.ReadUnaligned<T>(ref MemoryMarshal.GetReference(_raw.AsSpan(offset, Unsafe.SizeOf<T>())));
+        return Unsafe.ReadUnaligned<T>(ref MemoryMarshal.GetReference(raw.AsSpan(offset, Unsafe.SizeOf<T>())));
     }
+
+    /// <summary>
+    /// Assigns the members the buffer holds to an instance through a compiled assignment plan, which is given the
+    /// buffer's flags of which members were read, its bytes and its references.
+    /// </summary>
+    /// <param name="assignment">The compiled assignment plan of the instance's type.</param>
+    /// <param name="target">The instance to assign on, boxed when its type is a value type.</param>
+    internal void Assign(Action<object, bool[], byte[], object?[]> assignment, object target) =>
+        assignment(target, _present, _raw, _references);
 
     /// <summary>
     /// Holds a value as its bytes at an offset.

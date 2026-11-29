@@ -123,6 +123,12 @@ internal static class ObjectBinder
     internal static void AssignMembers(TypeMetadata metadata, MemberBuffer buffer, object instance, ObjectCreationHandling preferredHandling)
     {
         TypeMetadata.AssignmentPlan plan = metadata.GetAssignmentPlan(preferredHandling);
+        if (plan.Assignment is { } assignment)
+        {
+            buffer.Assign(assignment, instance);
+            return;
+        }
+
         ReadOnlySpan<PropertyMetadata> members = plan.Members;
         ReadOnlySpan<bool> populates = plan.Populates;
         for (int i = 0; i < members.Length; i++)
