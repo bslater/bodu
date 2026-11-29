@@ -278,6 +278,10 @@ changes no public API. Its fixes:
   part that does not convert to whole bytes (#1385), and the calendar
   plugin loader reports every type it cannot create as
   `PluginActivationException` (#1369).
+- **A captured TOML reader state.** `Utf8TomlReader.CurrentState` handed
+  the state the reader's own container stack, which the reader kept
+  writing to, so a state captured inside a nested container changed as
+  the reader read on, and a reader resumed from it failed (#1402).
 
 Its additions, each on an existing type or beside one:
 
@@ -301,15 +305,25 @@ Its additions, each on an existing type or beside one:
 Its speed-ups, none of which changes a result, an error or a byte of
 output:
 
-- **TOML, YAML and Bencode.** The shared converter engine reads and
-  writes members through typed accessors without boxing, and tries each
-  object's next member before looking its key up; the document models
-  build their rows in pooled buffers and read them in place; the writers
-  reuse their buffers; and the readers scan runs of plain bytes with
-  vectorized searches. Code the three formats repeated (the object,
-  collection and dictionary converters' binding, the public converter
-  bases, the write stack, and the Bencode and TOML document enumerators
-  and node array) moved into `Bodu.Text.Serialization/shared/`.
+- **TOML, YAML and Bencode.** The shared converter engine reads an
+  object's members, typed, into buffers kept per thread and assigns them
+  through one compiled delegate per type, writes them through typed
+  accessors, and matches each key on its UTF-8 bytes, as Bencode and TOML
+  match enumeration names. The writers keep their state per thread and
+  render straight to UTF-8, and Bencode writes a dictionary's keys in
+  order where it can rather than sorting them, so a serializer write
+  allocates nothing. The document models hold their rows unmanaged in
+  reused stores and decode a string or key when it is read, each distinct
+  key once a parse, and the readers scan runs of plain bytes, comments,
+  flow scalars, and Bencode lengths and integers in one pass. Code the
+  three formats repeated (the object, collection and dictionary
+  converters' binding, the public converter bases, the write stack, the
+  Bencode and TOML document enumerators and node array, and the TOML and
+  YAML key cache) moved into `Bodu.Text.Serialization/shared/`.
+- **DotEnv, INI and Delimited.** Typed scalar codecs and member
+  accessors replace the string round trips and reflection, keys are
+  matched on their UTF-8 bytes, and records bind from byte ranges, so a
+  write allocates nothing and a read allocates little beyond its result.
 - **The Numerics and Financial JSON converters** match property names
   and parse numbers, compact forms and dates on their tokens' UTF-8 in
   place, and write without intermediate strings, through token helpers
@@ -318,8 +332,7 @@ output:
 **1.5.0.** The additive items the per-project sections list, foremost
 packaging `Bodu.Text.Formats.Generators`, deciding whether to publish
 the calendar toolchain, and the AOT-compatibility declarations that
-remain under *AOT and trim readiness*, with the speed-ups the 1.4.0 work
-left (see `Bodu.Text.Serialization`).
+remain under *AOT and trim readiness*.
 
 **1.3.0, shipped.** Everything planned for it landed:
 
@@ -573,23 +586,17 @@ the ignore / creation / unmapped-member / naming enums, the serialization
 callback interfaces and the naming policies, plus the source the format
 packages compile in. `shared/**` (the metadata resolver, the converter
 engine and the public converter bases, and in `shared/Dom/` the node
-array and document enumerators Bencode and TOML share) compiles into
-Bencode, TOML and YAML under their format symbols;
-the line formats compile every file of `flat/src/` as-is
-(`InvariantScalarCodec`, `FlatScalarKind`, `FlatMemberDescriptor`,
+array and document enumerators Bencode and TOML share and the key cache
+TOML and YAML share) compiles into Bencode, TOML and YAML under their
+format symbols; the line formats compile every file of `flat/src/` as-is
+(`InvariantScalarCodec`, `FlatScalarKind`, `FlatScalarCodec<T>`,
+`FlatMemberAccessor<T>`, `FlatNameLookup`, `FlatMemberDescriptor`,
 `FlatMemberDiscovery`, `FlatMemberCache`, `FlatBinding`, `Utf8LineCursor`
-and `Utf8OutputSink`), and their test projects one
-copy of `flat/test/`. For
+and `Utf8OutputSink`), and their test projects one copy of `flat/test/`. For
 1.3.0 the shared binding's handling of `[Include]` and
 `ObjectCreationHandling.Populate` was fixed; for 1.4.0 the engine, the
 readers, the writers and the document models were made faster without
 changing a result.
-
-- **Speed-ups the 1.4.0 work left.** Interning repeated keys in the TOML
-  and YAML document models, their largest remaining allocation; scanning
-  YAML flow scalars a run at a time, as block scalars now are; the Bencode
-  reader, which 1.4.0 left as it was; and matching enumeration names on
-  their UTF-8 bytes, which needs a reader method the readers do not have.
 
 ### `Bodu.Text.Bencode`
 
