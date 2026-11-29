@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
@@ -36,10 +37,33 @@ internal static class JsonNumberWriter
     /// check is skipped only for the types <see cref="IsJsonNumberText{T}" /> names, whose text is always a JSON
     /// number; the bytes written are the same either way.
     /// </para>
+    /// <para>
+    /// A <see cref="BigInteger" /> in the range of <see cref="long" /> is written as that <see cref="long" />, whose
+    /// text is the same and is formatted faster, and on .NET 8 without the allocation formatting a
+    /// <see cref="BigInteger" /> beyond the range of <see cref="int" /> makes. A longer one whose text may not fit the
+    /// stack buffer is written by <see cref="WriteLongBigInteger" /> instead, so that it is formatted once rather than
+    /// first into a buffer it does not fit and then again as a string.
+    /// </para>
     /// </remarks>
     internal static void WriteNumberValue<T>(Utf8JsonWriter writer, T value)
         where T : INumberBase<T>
     {
+        if (typeof(T) == typeof(BigInteger))
+        {
+            var integer = (BigInteger)(object)value;
+            if (integer >= long.MinValue && integer <= long.MaxValue)
+            {
+                WriteNumberValue(writer, (long)integer);
+                return;
+            }
+
+            if (JsonCompactWriter.MaxLength(integer) > StackBufferLength)
+            {
+                WriteLongBigInteger(writer, integer);
+                return;
+            }
+        }
+
         Span<byte> buffer = stackalloc byte[StackBufferLength];
         if (value.TryFormat(buffer, out int written, default, CultureInfo.InvariantCulture))
         {
@@ -56,6 +80,38 @@ internal static class JsonNumberWriter
             writer.WriteRawValue(text, skipInputValidation: IsJsonNumberText<T>());
         else
             writer.WriteStringValue(text);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="value" />, whose text may be longer than the stack buffer, as a raw JSON number in the
+    /// invariant culture, formatting it into a pooled array.
+    /// </summary>
+    /// <param name="writer">The writer that receives the value.</param>
+    /// <param name="value">The value to write.</param>
+    /// <remarks>
+    /// The array is sized by <see cref="JsonCompactWriter.MaxLength(BigInteger)" />, so the value is formatted once.
+    /// The text is formatted as characters and written through
+    /// <see cref="Utf8JsonWriter.WriteRawValue(ReadOnlySpan{char}, bool)" />, which
+    /// <see cref="Utf8JsonWriter.WriteRawValue(string, bool)" /> passes a string's characters to, so the bytes written
+    /// are the ones the string gave. Text longer than <see cref="JsonCompactWriter.MaxPooledLength" /> is still
+    /// formatted as a string.
+    /// </remarks>
+    private static void WriteLongBigInteger(Utf8JsonWriter writer, BigInteger value)
+    {
+        long maxLength = JsonCompactWriter.MaxLength(value);
+        if (maxLength <= JsonCompactWriter.MaxPooledLength)
+        {
+            char[] buffer = ArrayPool<char>.Shared.Rent((int)maxLength);
+            bool formatted = value.TryFormat(buffer, out int written, default, CultureInfo.InvariantCulture);
+            if (formatted)
+                writer.WriteRawValue(buffer.AsSpan(0, written), skipInputValidation: true);
+
+            ArrayPool<char>.Shared.Return(buffer);
+            if (formatted)
+                return;
+        }
+
+        writer.WriteRawValue(value.ToString(null, CultureInfo.InvariantCulture), skipInputValidation: true);
     }
 
     /// <summary>
