@@ -149,4 +149,36 @@ public partial class TomlNodeTests
 
         Assert.IsTrue(TomlNode.DeepEquals(Build(), Build()));
     }
+
+    /// <summary>
+    /// Verifies that two scalars compare as the boxed values they once held compared: of different kinds never, and
+    /// of one kind as the CLR type's own equality says, so that a float that is not a number equals another, a
+    /// negative zero equals zero, an offset date-time equals another at the same instant whatever their offsets, and a
+    /// local date-time equals another of the same ticks whatever their kinds.
+    /// </summary>
+    [TestMethod]
+    public void DeepEquals_WhenAnyTwoScalarsAreCompared_ShouldMatchTheirBoxedValuesEquality()
+    {
+        object[] samples =
+        [
+            .. TomlValueTests.ScalarSamples(),
+            new DateTimeOffset(2026, 1, 15, 18, 30, 15, 123, TimeSpan.FromHours(10)),
+            new DateTimeOffset(2026, 1, 15, 8, 30, 15, 123, TimeSpan.Zero),
+            new DateTime(2026, 1, 15, 8, 30, 15, 123, DateTimeKind.Local).AddTicks(4567),
+            BitConverter.Int64BitsToDouble(0x7FF8_0000_0000_0002L),
+        ];
+
+        foreach (object left in samples)
+        {
+            foreach (object right in samples)
+            {
+                bool expected = left.GetType() == right.GetType() && left.Equals(right);
+
+                Assert.AreEqual(
+                    expected,
+                    TomlNode.DeepEquals(TomlValueTests.CreateFromBoxed(left), TomlValueTests.CreateFromBoxed(right)),
+                    $"{TomlValueTests.Describe(left)} and {TomlValueTests.Describe(right)}");
+            }
+        }
+    }
 }
