@@ -4,9 +4,18 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+#if BENCODE || TOML
+using System.Buffers.Binary;
+#endif
 using System.Diagnostics.CodeAnalysis;
+#if BENCODE || TOML
+using System.Numerics;
+#endif
 using System.Reflection;
 using System.Runtime.CompilerServices;
+#if BENCODE || TOML
+using System.Text;
+#endif
 using Bodu.Text.Serialization;
 
 #if BENCODE
@@ -59,6 +68,20 @@ internal sealed class EnumNameTable<[DynamicallyAccessedMembers(DynamicallyAcces
     /// <summary>Maps each member's CLR name to its wire name, to rename the flags the runtime lists by CLR name.</summary>
     private readonly Dictionary<string, string> _clrNameToWireName = new(StringComparer.Ordinal);
 
+#if BENCODE || TOML
+    /// <summary>The UTF-8 encoding of each wire name matched on its bytes, grouped by hash bucket as <see cref="_utf8BucketStarts" /> delimits the buckets.</summary>
+    private readonly byte[][] _utf8WireNames;
+
+    /// <summary>The value of the member each entry of <see cref="_utf8WireNames" /> names, at the same index.</summary>
+    private readonly T[] _utf8WireNameValues;
+
+    /// <summary>The index in <see cref="_utf8WireNames" /> of the first name of each hash bucket, followed by the end of the last bucket.</summary>
+    private readonly int[] _utf8BucketStarts;
+
+    /// <summary>The mask that selects a hash bucket, one less than the number of buckets, which is a power of two.</summary>
+    private readonly int _utf8BucketMask;
+#endif
+
     /// <summary>
     /// Initializes a new instance of the <see cref="EnumNameTable{T}" /> class.
     /// </summary>
@@ -84,6 +107,12 @@ internal sealed class EnumNameTable<[DynamicallyAccessedMembers(DynamicallyAcces
             if (configuredName is null)
                 _clrNameToValue.TryAdd(field.Name, value);
         }
+
+#if BENCODE || TOML
+        // Built from the finished map, so that a wire name two members share names the member the map holds for it.
+        BuildUtf8WireNames(_wireNameToValue, out _utf8WireNames, out _utf8WireNameValues, out _utf8BucketStarts);
+        _utf8BucketMask = _utf8BucketStarts.Length - 2;
+#endif
     }
 
     /// <summary>
@@ -141,6 +170,47 @@ internal sealed class EnumNameTable<[DynamicallyAccessedMembers(DynamicallyAcces
         return true;
     }
 
+#if BENCODE || TOML
+    /// <summary>
+    /// Attempts to read the UTF-8 encoding of text as a whole wire name, in that name's own case, without decoding it.
+    /// </summary>
+    /// <param name="utf8Text">The UTF-8 bytes of the text to read.</param>
+    /// <param name="value">
+    /// When this method returns <see langword="true" />, the member the text names; otherwise, the default value.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when <paramref name="utf8Text" /> is the UTF-8 encoding of a wire name; otherwise,
+    /// <see langword="false" />, when the decoded text may still be read by <see cref="TryParse(string, out T)" />.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// A match returns the member that <see cref="TryParse(string, out T)" /> returns for the text the bytes decode to,
+    /// since it looks a whole wire name up before anything else, in that name's own case. Every other reading, a CLR
+    /// name in another case, a list of names or an integer, is left to the decoded text.
+    /// </para>
+    /// <para>
+    /// The bytes match only the UTF-8 encoding of a wire name, which is valid UTF-8, so bytes that are not valid UTF-8
+    /// never match, whatever they decode to. A wire name that holds a lone surrogate is not matched here at all: it
+    /// encodes to bytes that decode to other text, which the lookup of the decoded text would not find.
+    /// </para>
+    /// </remarks>
+    public bool TryParseWireName(ReadOnlySpan<byte> utf8Text, out T value)
+    {
+        int bucket = Bucket(utf8Text, _utf8BucketMask);
+        for (int i = _utf8BucketStarts[bucket]; i < _utf8BucketStarts[bucket + 1]; i++)
+        {
+            if (utf8Text.SequenceEqual(_utf8WireNames[i]))
+            {
+                value = _utf8WireNameValues[i];
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+#endif
+
     /// <summary>
     /// Attempts to format a value by the wire names of the member it is, or of the flags it combines.
     /// </summary>
@@ -174,6 +244,84 @@ internal sealed class EnumNameTable<[DynamicallyAccessedMembers(DynamicallyAcces
         text = string.Join(FlagSeparator, names);
         return true;
     }
+
+#if BENCODE || TOML
+    /// <summary>
+    /// Builds the hash table of the UTF-8 wire names that <see cref="TryParseWireName(ReadOnlySpan{byte}, out T)" />
+    /// matches.
+    /// </summary>
+    /// <param name="wireNameToValue">The finished map of each wire name to its member's value.</param>
+    /// <param name="names">When this method returns, the UTF-8 wire names, grouped by bucket.</param>
+    /// <param name="values">When this method returns, the value each name in <paramref name="names" /> maps to.</param>
+    /// <param name="bucketStarts">
+    /// When this method returns, the index of the first name of each bucket, followed by the end of the last bucket.
+    /// </param>
+    /// <remarks>
+    /// A wire name enters the table only when its UTF-8 encoding decodes back to it, which excludes a name holding a
+    /// lone surrogate. Distinct names that survive the round trip have distinct encodings, so no two entries share
+    /// their bytes. The table has a power of two buckets, at least one and at least as many as names.
+    /// </remarks>
+    private static void BuildUtf8WireNames(Dictionary<string, T> wireNameToValue, out byte[][] names, out T[] values, out int[] bucketStarts)
+    {
+        List<KeyValuePair<byte[], T>> entries = new(wireNameToValue.Count);
+        foreach (KeyValuePair<string, T> entry in wireNameToValue)
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(entry.Key);
+            if (string.Equals(Encoding.UTF8.GetString(utf8), entry.Key, StringComparison.Ordinal))
+                entries.Add(new KeyValuePair<byte[], T>(utf8, entry.Value));
+        }
+
+        int bucketCount = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(entries.Count, 1));
+        int mask = bucketCount - 1;
+        bucketStarts = new int[bucketCount + 1];
+        foreach (KeyValuePair<byte[], T> entry in entries)
+            bucketStarts[Bucket(entry.Key, mask) + 1]++;
+
+        for (int i = 1; i <= bucketCount; i++)
+            bucketStarts[i] += bucketStarts[i - 1];
+
+        names = new byte[entries.Count][];
+        values = new T[entries.Count];
+        int[] next = bucketStarts[..bucketCount];
+        foreach (KeyValuePair<byte[], T> entry in entries)
+        {
+            int slot = next[Bucket(entry.Key, mask)]++;
+            names[slot] = entry.Key;
+            values[slot] = entry.Value;
+        }
+    }
+
+    /// <summary>
+    /// Returns the hash bucket of UTF-8 text, from its length and its first and last four bytes.
+    /// </summary>
+    /// <param name="utf8Text">The UTF-8 text.</param>
+    /// <param name="mask">The mask that selects a bucket, one less than the power of two buckets.</param>
+    /// <returns>The bucket, from zero to <paramref name="mask" />.</returns>
+    /// <remarks>
+    /// The names of one enumeration nearly always differ in their length or in their first or last four bytes, so the
+    /// hash reads no more than those, whatever the text's length; names that share a bucket are told apart by
+    /// comparison. Text shorter than four bytes is hashed whole.
+    /// </remarks>
+    private static int Bucket(ReadOnlySpan<byte> utf8Text, int mask)
+    {
+        ulong key;
+        if (utf8Text.Length >= sizeof(uint))
+        {
+            key = ((ulong)BinaryPrimitives.ReadUInt32LittleEndian(utf8Text) << 32)
+                | BinaryPrimitives.ReadUInt32LittleEndian(utf8Text[^sizeof(uint)..]);
+        }
+        else
+        {
+            key = 0;
+            foreach (byte b in utf8Text)
+                key = (key << 8) | b;
+        }
+
+        // A multiplication by the 64-bit golden ratio spreads every bit of the key into the high half of the product,
+        // whose low bits pick the bucket.
+        return (int)(((key ^ (uint)utf8Text.Length) * 0x9E3779B97F4A7C15UL) >> 32) & mask;
+    }
+#endif
 
     /// <summary>
     /// Returns the bits of an enumeration value, zero-extended to 64 bits, so that the values of several members

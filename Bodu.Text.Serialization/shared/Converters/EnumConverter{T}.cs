@@ -88,10 +88,24 @@ internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAcces
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A string that is a whole wire name, as its UTF-8 bytes stand in the input, binds without being decoded: a
+    /// Bencode byte string always offers its bytes, and a TOML string does when it holds no escapes. The member is the
+    /// one the decoded text binds, since a whole wire name is matched before anything else. Any other string is decoded
+    /// and read as a name, a list of names or an integer, with the same errors as before.
+    /// </remarks>
     public override T Read(ref FormatReader reader, Type typeToConvert, FormatOptions options)
     {
         if (reader.TokenType == FormatToken.String)
         {
+#if BENCODE
+            if (_names.TryParseWireName(reader.ValueSpan, out T matched))
+                return matched;
+#else
+            if (reader.TryGetUnescapedString(out ReadOnlySpan<byte> utf8Text) && _names.TryParseWireName(utf8Text, out T matched))
+                return matched;
+#endif
+
             string text = reader.GetString();
             if (_names.TryParse(text, out T named))
                 return named;

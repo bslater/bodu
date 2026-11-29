@@ -369,6 +369,39 @@ public ref struct TomlDocumentReader
     }
 
     /// <summary>
+    /// Attempts to get the UTF-8 bytes of the current string token's text as the source holds them, which it does when
+    /// the string has no escapes.
+    /// </summary>
+    /// <param name="utf8Text">
+    /// When this method returns <see langword="true" />, the string's content bytes, which <see cref="GetString" />
+    /// decodes as UTF-8 to give its text; otherwise, an empty span.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when the current token is a <see cref="TomlTokenType.String" /> with no escapes;
+    /// otherwise, <see langword="false" />, including for a property name.
+    /// </returns>
+    /// <remarks>
+    /// A literal string never holds escapes, and a basic string holds none unless it has a backslash. The content of a
+    /// string without escapes is its text exactly, newlines included as written, so a consumer can match it without
+    /// decoding it.
+    /// </remarks>
+    internal readonly bool TryGetUnescapedString(out ReadOnlySpan<byte> utf8Text)
+    {
+        if (_tokenType == TomlTokenType.String)
+        {
+            ref readonly TomlReaderRow row = ref _rows[_currentRow];
+            if (!row.StringHasEscapes)
+            {
+                utf8Text = _source.Slice(row.StringContentStart, row.StringContentLength);
+                return true;
+            }
+        }
+
+        utf8Text = default;
+        return false;
+    }
+
+    /// <summary>
     /// Reads the current token as a 64-bit signed integer.
     /// </summary>
     /// <returns>The integer value.</returns>
