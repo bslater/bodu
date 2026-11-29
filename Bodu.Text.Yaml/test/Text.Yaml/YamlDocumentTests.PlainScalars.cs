@@ -201,4 +201,53 @@ public partial class YamlDocumentTests
 
         Assert.AreEqual(expected, ToJson(document.RootElement));
     }
+
+    /// <summary>
+    /// Verifies that a plain scalar ends at a following line indented less than its continuation lines must be, at the
+    /// end of the input after a line break, and at a blank line or comment line that such a line follows, in every line
+    /// break style.
+    /// </summary>
+    /// <param name="yaml">A document whose plain scalar is followed by a line that ends it.</param>
+    /// <param name="expected">The document expected, as JSON.</param>
+    [TestMethod]
+    [DataRow("a: b\nc: d\n", """{"a":"b","c":"d"}""", DisplayName = "a less indented entry, LF")]
+    [DataRow("a: b\r\nc: d", """{"a":"b","c":"d"}""", DisplayName = "a less indented entry, CRLF")]
+    [DataRow("a: b\rc: d", """{"a":"b","c":"d"}""", DisplayName = "a less indented entry, CR")]
+    [DataRow("a:\n  b: c\nd: e\n", """{"a":{"b":"c"},"d":"e"}""", DisplayName = "an outer entry")]
+    [DataRow("a:\n  b: c\n  d: e\n", """{"a":{"b":"c","d":"e"}}""", DisplayName = "a sibling entry")]
+    [DataRow("a: b\n", """{"a":"b"}""", DisplayName = "the end of the input after LF")]
+    [DataRow("a: b\r\n", """{"a":"b"}""", DisplayName = "the end of the input after CRLF")]
+    [DataRow("a: b\r", """{"a":"b"}""", DisplayName = "the end of the input after CR")]
+    [DataRow("- b\n- c\n", """["b","c"]""", DisplayName = "a sequence entry")]
+    [DataRow("a: b\n\nc: d\n", """{"a":"b","c":"d"}""", DisplayName = "a blank line")]
+    [DataRow("a: b\n  \nc: d\n", """{"a":"b","c":"d"}""", DisplayName = "a line of spaces")]
+    [DataRow("a: b\n# c\nd: e\n", """{"a":"b","d":"e"}""", DisplayName = "a comment line")]
+    public void Parse_WhenALessIndentedLineFollowsAPlainScalar_ShouldEndTheScalar(string yaml, string expected)
+    {
+        using var document = YamlDocument.Parse(yaml);
+
+        Assert.AreEqual(expected, ToJson(document.RootElement));
+    }
+
+    /// <summary>
+    /// Verifies that a line indented exactly as far as a plain scalar's continuation lines must be, or further,
+    /// continues the scalar, after a blank line too, and that a top-level scalar continues at any indentation.
+    /// </summary>
+    /// <param name="yaml">A document whose plain scalar continues on a following line.</param>
+    /// <param name="expected">The document expected, as JSON.</param>
+    [TestMethod]
+    [DataRow("a: b\n c\n", """{"a":"b c"}""", DisplayName = "a mapping value, LF")]
+    [DataRow("a: b\r\n c\r\n", """{"a":"b c"}""", DisplayName = "a mapping value, CRLF")]
+    [DataRow("a: b\r c\r", """{"a":"b c"}""", DisplayName = "a mapping value, CR")]
+    [DataRow("a:\n  b: c\n   d\n", """{"a":{"b":"c d"}}""", DisplayName = "a nested mapping value")]
+    [DataRow("a: b\n    c\n", """{"a":"b c"}""", DisplayName = "a line indented further")]
+    [DataRow("- b\n c\n", """["b c"]""", DisplayName = "a sequence entry")]
+    [DataRow("a: b\n\n c\n", """{"a":"b\nc"}""", DisplayName = "after a blank line")]
+    [DataRow("b\nc\n", "\"b c\"", DisplayName = "a top-level scalar")]
+    public void Parse_WhenALineReachesTheContinuationIndentation_ShouldContinueTheScalar(string yaml, string expected)
+    {
+        using var document = YamlDocument.Parse(yaml);
+
+        Assert.AreEqual(expected, ToJson(document.RootElement));
+    }
 }

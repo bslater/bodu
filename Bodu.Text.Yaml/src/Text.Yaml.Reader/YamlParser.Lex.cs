@@ -100,14 +100,27 @@ internal sealed partial class YamlParser
     /// </summary>
     private void SkipSpaces()
     {
-        while (_pos < _length)
-        {
-            byte b = _source[_pos];
-            if (b is (byte)' ' or (byte)'\t')
-                _pos++;
-            else
-                break;
-        }
+        ReadOnlySpan<byte> source = _source.AsSpan(0, _length);
+        int pos = _pos;
+        while ((uint)pos < (uint)source.Length && source[pos] is (byte)' ' or (byte)'\t')
+            pos++;
+
+        _pos = pos;
+    }
+
+    /// <summary>
+    /// Finds the line break that ends the line at or after a byte offset.
+    /// </summary>
+    /// <param name="offset">The byte offset at which the search begins.</param>
+    /// <returns>The byte offset of the line break, or the source length when the line runs to the end.</returns>
+    /// <remarks>
+    /// The source holds no NUL byte, which the validation rejects, so the line ends exactly where a scan that stops at
+    /// a line break or at the end-of-input sentinel stops.
+    /// </remarks>
+    private int FindLineBreak(int offset)
+    {
+        int lineBreak = _source.AsSpan(offset, _length - offset).IndexOfAny((byte)'\n', (byte)'\r');
+        return lineBreak < 0 ? _length : offset + lineBreak;
     }
 
     /// <summary>
@@ -119,8 +132,7 @@ internal sealed partial class YamlParser
         if (Peek() == (byte)'#')
         {
             RequireCommentSpacing();
-            while (!IsBreakOrEnd(Peek()))
-                _pos++;
+            _pos = FindLineBreak(_pos);
         }
         else if (!IsBreakOrEnd(Peek()))
         {
@@ -152,45 +164,59 @@ internal sealed partial class YamlParser
     /// <exception cref="YamlFormatException">A tab is used to indent a structural content line.</exception>
     private void SkipBlankCommentLines()
     {
-        while (!AtEnd)
+        ReadOnlySpan<byte> source = _source.AsSpan(0, _length);
+        int pos = _pos;
+        while ((uint)pos < (uint)source.Length)
         {
+            // Leading whitespace is almost always spaces alone, so they are passed over first; a tab among them is
+            // recorded where the first one appears.
             int tabOffset = -1;
-            while (_pos < _length && _source[_pos] is (byte)' ' or (byte)'\t')
-            {
-                if (_source[_pos] == (byte)'\t' && tabOffset < 0)
-                    tabOffset = _pos;
+            while ((uint)pos < (uint)source.Length && source[pos] == (byte)' ')
+                pos++;
 
-                _pos++;
+            if ((uint)pos < (uint)source.Length && source[pos] == (byte)'\t')
+            {
+                tabOffset = pos;
+                while ((uint)pos < (uint)source.Length && source[pos] is (byte)' ' or (byte)'\t')
+                    pos++;
             }
 
-            byte c = Peek();
+            if ((uint)pos >= (uint)source.Length)
+                break;
+
+            byte c = source[pos];
             if (c == (byte)'#')
             {
-                while (!IsBreakOrEnd(Peek()))
-                    _pos++;
+                // A comment runs to the line break or the end of the input, so it is passed over in one search.
+                int lineBreak = source[pos..].IndexOfAny((byte)'\n', (byte)'\r');
+                if (lineBreak < 0)
+                {
+                    pos = source.Length;
+                    break;
+                }
 
-                if (AtEnd)
-                    return;
-
-                Advance();
-                continue;
+                pos += lineBreak;
+                c = source[pos];
             }
 
-            if (IsBreakOrEnd(c))
+            if (c is (byte)'\n' or (byte)'\r')
             {
-                if (AtEnd)
-                    return;
-
-                Advance();
+                // A carriage return and line feed are one line break, as Advance reads them.
+                pos += c == (byte)'\r' && (uint)(pos + 1) < (uint)source.Length && source[pos + 1] == (byte)'\n' ? 2 : 1;
+                _line++;
+                _lineStart = pos;
                 continue;
             }
 
             // Structural content begins here, so the leading whitespace is indentation and must not contain a tab.
+            _pos = pos;
             if (tabOffset >= 0)
                 throw ErrorAt(tabOffset, YamlResourceStrings.Format_Invalid_YamlTabIndentation);
 
             return;
         }
+
+        _pos = pos;
     }
 
     /// <summary>
@@ -609,8 +635,13 @@ internal sealed partial class YamlParser
     /// <returns>
     /// The byte offset just past the range's last byte that is not a space or tab, or <paramref name="start" />.
     /// </returns>
+    /// <remarks>
+    /// A range rarely ends in white space, so its last byte is tested before the range is searched.
+    /// </remarks>
     private int TrimmedEnd(int start, int end) =>
-        start + 1 + _source.AsSpan(start, end - start).LastIndexOfAnyExcept((byte)' ', (byte)'\t');
+        end > start && _source[end - 1] is not ((byte)' ' or (byte)'\t')
+            ? end
+            : start + 1 + _source.AsSpan(start, end - start).LastIndexOfAnyExcept((byte)' ', (byte)'\t');
 
     /// <summary>
     /// Probes whether the current line begins a block mapping entry by scanning a candidate simple key followed by a

@@ -362,6 +362,64 @@ public partial class YamlDocumentTests
     }
 
     /// <summary>
+    /// Verifies that an error the parser reports where its cursor stands, after blank lines, comment lines, trailing
+    /// comments and plain scalars ended by a following line, reports the line and column that a count of the line
+    /// breaks before its offset gives, whichever line breaks and white space those lines hold.
+    /// </summary>
+    /// <param name="yaml">A document whose last line holds an invalid escape sequence.</param>
+    /// <param name="line">The line of the invalid escape sequence.</param>
+    [TestMethod]
+    [DataRow("a: 1\n# c\nb: \"\\q\"", 3, DisplayName = "a comment line, LF")]
+    [DataRow("a: 1\r\n# c\r\n\r\nb: \"\\q\"", 4, DisplayName = "a comment line and a blank line, CRLF")]
+    [DataRow("a: 1\r# c\r\rb: \"\\q\"", 4, DisplayName = "a comment line and a blank line, CR")]
+    [DataRow("a: 1\n  \t \n\t# c\r\n \r# d\n\nb: \"\\q\"", 7, DisplayName = "white space, tabs and mixed line breaks")]
+    [DataRow("# one\n# two\r\n# three\rb: \"\\q\"", 4, DisplayName = "comment lines that open the document")]
+    [DataRow("a: b\nc: \"\\q\"", 2, DisplayName = "a plain scalar ended by a less indented line")]
+    [DataRow("a: b\r\n c\r\nd: \"\\q\"", 3, DisplayName = "a plain scalar continued on a second line, CRLF")]
+    [DataRow("- x # c\r- \"\\q\"", 2, DisplayName = "a trailing comment, CR")]
+    [DataRow("a: 1 # c\r\nb: \"\\q\"", 2, DisplayName = "a trailing comment, CRLF")]
+    [DataRow("a: \"x\" # c\rb: \"\\q\"", 2, DisplayName = "a trailing comment after a quoted scalar, CR")]
+    [DataRow("- [1] # c\r- \"\\q\"", 2, DisplayName = "a trailing comment after a flow sequence, CR")]
+    [DataRow("a: # c\r  \"\\q\"", 2, DisplayName = "a comment after a value indicator, CR")]
+    public void Parse_WhenBlankAndCommentLinesPrecedeAnError_ShouldReportTheLineAndColumnOfItsOffset(string yaml, int line)
+    {
+        var ex = Assert.ThrowsExactly<YamlFormatException>(() =>
+        {
+            using var document = YamlDocument.Parse(yaml);
+        });
+
+        Assert.IsNotNull(ex.Offset);
+        (int expectedLine, int expectedColumn) = CountLineAndColumn(yaml, (int)ex.Offset);
+        Assert.AreEqual(line, ex.LineNumber, "LineNumber");
+        Assert.AreEqual(expectedLine, ex.LineNumber, "LineNumber against the offset");
+        Assert.AreEqual(expectedColumn, ex.ColumnNumber, "ColumnNumber against the offset");
+        Assert.IsTrue(ex.Offset > yaml.LastIndexOf('"', yaml.Length - 2), "The error lies inside the last scalar.");
+    }
+
+    /// <summary>
+    /// Counts the one-based line and column of an offset in ASCII text, where a line feed, a carriage return and line
+    /// feed pair, and a lone carriage return each end a line.
+    /// </summary>
+    /// <param name="text">The ASCII text.</param>
+    /// <param name="offset">The zero-based offset.</param>
+    /// <returns>The one-based line and column of the offset.</returns>
+    private static (int Line, int Column) CountLineAndColumn(string text, int offset)
+    {
+        int line = 1;
+        int lineStart = 0;
+        for (int i = 0; i < offset; i++)
+        {
+            if (text[i] == '\n' || (text[i] == '\r' && (i + 1 >= text.Length || text[i + 1] != '\n')))
+            {
+                line++;
+                lineStart = i + 1;
+            }
+        }
+
+        return (line, offset - lineStart + 1);
+    }
+
+    /// <summary>
     /// Builds a document of collections of one kind nested to the specified depth, each mapping keyed <c>a</c>, with
     /// the scalar <c>x</c> at the deepest level.
     /// </summary>
