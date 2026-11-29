@@ -53,16 +53,38 @@ public ref partial struct Utf8TomlReader
     /// </returns>
     private bool TryScanBasicString()
     {
-        Advance();
-
-        int start = _pos;
+        ReadOnlySpan<byte> source = _source;
+        int start = _pos + 1;
+        int pos = start;
         bool escapes = false;
         while (true)
         {
             // A run of bytes that need no check beyond their own value is passed over at once, so the checks below see
-            // only the bytes that end a run.
-            SkipPlainRun(PlainBasicStringBytesLow, PlainBasicStringBytesHigh, s_plainBasicStringBytes);
+            // only the bytes that end a run. The closing quote and an escape, which are neither a line ending nor a
+            // control character, are decided first; every other byte meets the checks in their order.
+            pos = SkipPlainRun(source, pos, PlainBasicStringBytesLow, PlainBasicStringBytesHigh, s_plainBasicStringBytes);
+            if ((uint)pos < (uint)source.Length)
+            {
+                byte quoteOrEscape = source[pos];
+                if (quoteOrEscape == (byte)'"')
+                {
+                    SetValueSpan(start, pos - start);
+                    _pos = pos + 1;
+                    break;
+                }
 
+                if (quoteOrEscape == (byte)'\\')
+                {
+                    escapes = true;
+                    _pos = pos + 1;
+                    if (!TryValidateEscape())
+                        return false;
+                    pos = _pos;
+                    continue;
+                }
+            }
+
+            _pos = pos;
             if (Eof)
             {
                 if (!_isFinalBlock)
@@ -77,22 +99,6 @@ public ref partial struct Utf8TomlReader
                 throw Error(TomlResourceStrings.Format_Invalid_TomlUnterminatedString);
 
             byte b = Current;
-            if (b == (byte)'"')
-            {
-                SetValueSpan(start, _pos - start);
-                Advance();
-                break;
-            }
-
-            if (b == (byte)'\\')
-            {
-                escapes = true;
-                Advance();
-                if (!TryValidateEscape())
-                    return false;
-                continue;
-            }
-
             if (b == 0x7F || (b < 0x20 && b != 0x09))
                 throw Error(TomlResourceStrings.Format_Invalid_TomlControlCharacter);
 
@@ -104,6 +110,8 @@ public ref partial struct Utf8TomlReader
             {
                 return false;
             }
+
+            pos = _pos;
         }
 
         _textKind = TomlScalarTextKind.Basic;

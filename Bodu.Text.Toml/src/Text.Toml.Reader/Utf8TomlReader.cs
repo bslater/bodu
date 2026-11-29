@@ -412,13 +412,21 @@ public ref partial struct Utf8TomlReader
     /// Gets the byte at the cursor.
     /// </summary>
     /// <value>The current byte.</value>
-    private readonly byte Current => _source[_pos];
+    private readonly byte Current
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _source[_pos];
+    }
 
     /// <summary>
     /// Gets a value indicating whether the cursor is at the end of the source.
     /// </summary>
     /// <value><see langword="true" /> when no bytes remain.</value>
-    private readonly bool Eof => _pos >= _source.Length;
+    private readonly bool Eof
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _pos >= _source.Length;
+    }
 
     /// <summary>
     /// Reads the current token as a Boolean.
@@ -753,6 +761,21 @@ public ref partial struct Utf8TomlReader
         utf8Toml.IsSingleSegment ? utf8Toml.FirstSpan : utf8Toml.ToArray();
 
     /// <summary>
+    /// Returns the offset of the first byte at or after <paramref name="pos" /> that is neither a space nor a tab.
+    /// </summary>
+    /// <param name="source">The source.</param>
+    /// <param name="pos">The offset to skip from.</param>
+    /// <returns>The offset of the first other byte, or the source's length when none follows.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int SkipBlanks(ReadOnlySpan<byte> source, int pos)
+    {
+        while ((uint)pos < (uint)source.Length && (source[pos] == (byte)' ' || source[pos] == (byte)'\t'))
+            pos++;
+
+        return pos;
+    }
+
+    /// <summary>
     /// Returns the numeric value of a hexadecimal digit byte, or <c>-1</c> when the byte is not a hex digit.
     /// </summary>
     /// <param name="b">The byte.</param>
@@ -801,27 +824,39 @@ public ref partial struct Utf8TomlReader
     /// <summary>
     /// Advances the cursor by one byte.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void Advance() => _pos++;
 
     /// <summary>
     /// Indicates whether the cursor is positioned at a newline (LF or CRLF).
     /// </summary>
     /// <returns><see langword="true" /> when a newline begins at the cursor.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly bool AtNewline() =>
         !Eof && (Current == (byte)'\n' || (Current == (byte)'\r' && Peek(1) == (byte)'\n'));
 
     /// <summary>
     /// Records the start position of the token about to be scanned and resets the per-token fields.
     /// </summary>
-    private void BeginToken()
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void BeginToken() =>
+        BeginToken(_pos);
+
+    /// <summary>
+    /// Records the start position of the token about to be scanned, which is the cursor, and resets the per-token
+    /// fields.
+    /// </summary>
+    /// <param name="pos">The cursor, passed by a caller that holds it in a local.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void BeginToken(int pos)
     {
-        _tokenStart = _pos;
+        _tokenStart = pos;
         _tokenLine = _line;
-        _tokenColumn = (_pos - _lineStart) + 1;
+        _tokenColumn = (pos - _lineStart) + 1;
         _hasEscapes = false;
         _isFinalKeySegment = false;
         _textKind = TomlScalarTextKind.None;
-        _valueStart = _pos;
+        _valueStart = pos;
         _valueLength = 0;
     }
 
@@ -844,6 +879,7 @@ public ref partial struct Utf8TomlReader
     /// <summary>
     /// Consumes a newline (LF or CRLF) and increments the line counter.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ConsumeNewline()
     {
         if (Current == (byte)'\r')
@@ -851,6 +887,18 @@ public ref partial struct Utf8TomlReader
         Advance();
         _line++;
         _lineStart = _pos;
+    }
+
+    /// <summary>
+    /// Moves the cursor past a newline already read and counts the line.
+    /// </summary>
+    /// <param name="next">The offset of the byte after the newline, which begins the next line.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void EndLine(int next)
+    {
+        _pos = next;
+        _line++;
+        _lineStart = next;
     }
 
     /// <summary>
@@ -896,6 +944,7 @@ public ref partial struct Utf8TomlReader
     /// </summary>
     /// <param name="offset">The look-ahead offset.</param>
     /// <returns>The byte, or <c>0</c>.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly byte Peek(int offset) =>
         _pos + offset < _source.Length ? _source[_pos + offset] : (byte)0;
 
@@ -904,6 +953,7 @@ public ref partial struct Utf8TomlReader
     /// may complete a CRLF newline.
     /// </summary>
     /// <returns><see langword="true" /> when the byte's meaning cannot be decided without more data.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly bool PendingCarriageReturn() =>
         !_isFinalBlock && !Eof && Current == (byte)'\r' && _pos + 1 >= _source.Length;
 
@@ -929,6 +979,12 @@ public ref partial struct Utf8TomlReader
     /// Runs the scan-state machine until a token is emitted, the input ends, or more data is required.
     /// </summary>
     /// <returns><see langword="true" /> when a token was read.</returns>
+    /// <remarks>
+    /// The states that run for every line and every value - an expression, a key path, a header path, an array body,
+    /// the separators after a value, and a line end - read the source and the cursor into locals and store the cursor
+    /// before anything that reads it again, so that the byte at the cursor is loaded once per decision; the rarer
+    /// states use the cursor's helpers.
+    /// </remarks>
     private bool ReadCore()
     {
         if (_atStart)
@@ -944,8 +1000,10 @@ public ref partial struct Utf8TomlReader
             {
                 case TomlScanState.Expression:
                 {
-                    SkipInlineWhitespace();
-                    if (Eof)
+                    ReadOnlySpan<byte> source = _source;
+                    int pos = SkipBlanks(source, _pos);
+                    _pos = pos;
+                    if ((uint)pos >= (uint)source.Length)
                     {
                         if (_isFinalBlock)
                             _tokenType = TomlTokenType.None;
@@ -954,22 +1012,24 @@ public ref partial struct Utf8TomlReader
 
                     // The byte at the cursor decides the branch, in the order of the checks it stands for: a comment, a
                     // carriage return that may yet begin a CRLF, a newline, a header, and otherwise a key.
-                    switch (Current)
+                    switch (source[pos])
                     {
                         case (byte)'#':
                             return TryScanComment();
 
                         case (byte)'\n':
-                            ConsumeNewline();
+                            EndLine(pos + 1);
                             continue;
 
                         case (byte)'\r':
-                            if (PendingCarriageReturn())
-                                return NeedMoreData();
-
-                            if (AtNewline())
+                            if (pos + 1 >= source.Length)
                             {
-                                ConsumeNewline();
+                                if (!_isFinalBlock)
+                                    return NeedMoreData();
+                            }
+                            else if (source[pos + 1] == (byte)'\n')
+                            {
+                                EndLine(pos + 2);
                                 continue;
                             }
 
@@ -988,35 +1048,47 @@ public ref partial struct Utf8TomlReader
                     SkipInlineWhitespace();
                     if (!TryScanKeySegment())
                         return false;
-                    SkipInlineWhitespace();
 
-                    if (Eof && !_isFinalBlock)
-                        return NeedMoreData();
-
-                    if (!Eof && Current == (byte)'.')
+                    ReadOnlySpan<byte> source = _source;
+                    int pos = SkipBlanks(source, _pos);
+                    _pos = pos;
+                    if ((uint)pos >= (uint)source.Length)
                     {
-                        Advance();
-                        _isFinalKeySegment = false;
+                        if (!_isFinalBlock)
+                            return NeedMoreData();
+                        throw Error(TomlResourceStrings.Format_Invalid_TomlUnterminatedTable);
                     }
-                    else
-                    {
-                        if (Eof || Current != (byte)']')
-                            throw Error(TomlResourceStrings.Format_Invalid_TomlUnterminatedTable);
-                        Advance();
 
-                        if (_headerIsArray)
+                    byte next = source[pos];
+                    if (next == (byte)'.')
+                    {
+                        _pos = pos + 1;
+                        _isFinalKeySegment = false;
+                        return true;
+                    }
+
+                    if (next != (byte)']')
+                        throw Error(TomlResourceStrings.Format_Invalid_TomlUnterminatedTable);
+
+                    pos++;
+                    _pos = pos;
+                    if (_headerIsArray)
+                    {
+                        if ((uint)pos >= (uint)source.Length)
                         {
-                            if (Eof && !_isFinalBlock)
+                            if (!_isFinalBlock)
                                 return NeedMoreData();
-                            if (Eof || Current != (byte)']')
-                                throw Error(TomlResourceStrings.Format_Invalid_TomlUnterminatedTable);
-                            Advance();
+                            throw Error(TomlResourceStrings.Format_Invalid_TomlUnterminatedTable);
                         }
 
-                        _isFinalKeySegment = true;
-                        _state = TomlScanState.LineEnd;
+                        if (source[pos] != (byte)']')
+                            throw Error(TomlResourceStrings.Format_Invalid_TomlUnterminatedTable);
+
+                        _pos = pos + 1;
                     }
 
+                    _isFinalKeySegment = true;
+                    _state = TomlScanState.LineEnd;
                     return true;
                 }
 
@@ -1025,28 +1097,34 @@ public ref partial struct Utf8TomlReader
                     SkipInlineWhitespace();
                     if (!TryScanKeySegment())
                         return false;
-                    SkipInlineWhitespace();
 
-                    if (Eof && !_isFinalBlock)
+                    ReadOnlySpan<byte> source = _source;
+                    int pos = SkipBlanks(source, _pos);
+                    _pos = pos;
+                    if ((uint)pos < (uint)source.Length)
+                    {
+                        byte next = source[pos];
+                        if (next == (byte)'.')
+                        {
+                            _pos = pos + 1;
+                            _isFinalKeySegment = false;
+                            return true;
+                        }
+
+                        if (next == (byte)'=')
+                        {
+                            _pos = pos + 1;
+                            _isFinalKeySegment = true;
+                            _state = TomlScanState.Value;
+                            return true;
+                        }
+                    }
+                    else if (!_isFinalBlock)
+                    {
                         return NeedMoreData();
-
-                    if (!Eof && Current == (byte)'.')
-                    {
-                        Advance();
-                        _isFinalKeySegment = false;
-                    }
-                    else if (!Eof && Current == (byte)'=')
-                    {
-                        Advance();
-                        _isFinalKeySegment = true;
-                        _state = TomlScanState.Value;
-                    }
-                    else
-                    {
-                        throw Error(TomlResourceStrings.Format_Invalid_TomlExpectedEquals);
                     }
 
-                    return true;
+                    throw Error(TomlResourceStrings.Format_Invalid_TomlExpectedEquals);
                 }
 
                 case TomlScanState.Value:
@@ -1057,30 +1135,42 @@ public ref partial struct Utf8TomlReader
 
                 case TomlScanState.ArrayBody:
                 {
-                    SkipInlineWhitespace();
-                    if (Eof)
+                    ReadOnlySpan<byte> source = _source;
+                    int pos = SkipBlanks(source, _pos);
+                    _pos = pos;
+                    if ((uint)pos >= (uint)source.Length)
                     {
                         if (!_isFinalBlock)
                             return NeedMoreData();
                         throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidArray);
                     }
 
-                    if (Current == (byte)'#')
-                        return TryScanComment();
-
-                    if (PendingCarriageReturn())
-                        return NeedMoreData();
-
-                    if (AtNewline())
+                    switch (source[pos])
                     {
-                        ConsumeNewline();
-                        continue;
-                    }
+                        case (byte)'#':
+                            return TryScanComment();
 
-                    if (Current == (byte)']')
-                    {
-                        CloseContainer(TomlTokenType.EndArray);
-                        return true;
+                        case (byte)'\n':
+                            EndLine(pos + 1);
+                            continue;
+
+                        case (byte)'\r':
+                            if (pos + 1 >= source.Length)
+                            {
+                                if (!_isFinalBlock)
+                                    return NeedMoreData();
+                            }
+                            else if (source[pos + 1] == (byte)'\n')
+                            {
+                                EndLine(pos + 2);
+                                continue;
+                            }
+
+                            break;
+
+                        case (byte)']':
+                            CloseContainer(TomlTokenType.EndArray);
+                            return true;
                     }
 
                     return TryScanValue();
@@ -1128,47 +1218,56 @@ public ref partial struct Utf8TomlReader
                         goto case TomlScanState.LineEnd;
                     }
 
+                    ReadOnlySpan<byte> source = _source;
+                    int pos = SkipBlanks(source, _pos);
+                    _pos = pos;
                     if ((_containers & (1UL << (_containerCount - 1))) == 0)
                     {
                         // Inside an array: the ws-comment-newline production separates elements.
-                        SkipInlineWhitespace();
-                        if (Eof)
+                        if ((uint)pos >= (uint)source.Length)
                         {
                             if (!_isFinalBlock)
                                 return NeedMoreData();
                             throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidArray);
                         }
 
-                        if (Current == (byte)'#')
-                            return TryScanComment();
-
-                        if (PendingCarriageReturn())
-                            return NeedMoreData();
-
-                        if (AtNewline())
+                        switch (source[pos])
                         {
-                            ConsumeNewline();
-                            continue;
-                        }
+                            case (byte)'#':
+                                return TryScanComment();
 
-                        if (Current == (byte)',')
-                        {
-                            Advance();
-                            _state = TomlScanState.ArrayBody;
-                            continue;
-                        }
+                            case (byte)'\n':
+                                EndLine(pos + 1);
+                                continue;
 
-                        if (Current == (byte)']')
-                        {
-                            CloseContainer(TomlTokenType.EndArray);
-                            return true;
+                            case (byte)'\r':
+                                if (pos + 1 >= source.Length)
+                                {
+                                    if (!_isFinalBlock)
+                                        return NeedMoreData();
+                                }
+                                else if (source[pos + 1] == (byte)'\n')
+                                {
+                                    EndLine(pos + 2);
+                                    continue;
+                                }
+
+                                break;
+
+                            case (byte)',':
+                                _pos = pos + 1;
+                                _state = TomlScanState.ArrayBody;
+                                continue;
+
+                            case (byte)']':
+                                CloseContainer(TomlTokenType.EndArray);
+                                return true;
                         }
 
                         throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidArray);
                     }
 
                     // Inside an inline table: TOML v1.1.0 permits the full separator production; v1.0 only ws.
-                    SkipInlineWhitespace();
                     if (_specVersion == TomlSpecVersion.V1_1)
                     {
                         if (!Eof && Current == (byte)'#')
@@ -1211,8 +1310,10 @@ public ref partial struct Utf8TomlReader
                 case TomlScanState.LineEnd:
                 default:
                 {
-                    SkipInlineWhitespace();
-                    if (Eof)
+                    ReadOnlySpan<byte> source = _source;
+                    int pos = SkipBlanks(source, _pos);
+                    _pos = pos;
+                    if ((uint)pos >= (uint)source.Length)
                     {
                         if (!_isFinalBlock)
                         {
@@ -1225,20 +1326,35 @@ public ref partial struct Utf8TomlReader
                         continue;
                     }
 
-                    byte next = Current;
-                    if (next == (byte)'#')
-                        return TryScanComment();
-
-                    if (next != (byte)'\n')
+                    byte next = source[pos];
+                    if (next == (byte)'\n')
                     {
-                        if (PendingCarriageReturn())
-                            return NeedMoreData();
-
-                        if (!AtNewline())
+                        EndLine(pos + 1);
+                    }
+                    else if (next == (byte)'#')
+                    {
+                        return TryScanComment();
+                    }
+                    else
+                    {
+                        // Only a CRLF ends the line; a carriage return at the end of a block that is not final may yet
+                        // be one.
+                        if (next != (byte)'\r')
                             throw Error(TomlResourceStrings.Format_Invalid_TomlExpectedNewline);
+
+                        if (pos + 1 >= source.Length)
+                        {
+                            if (!_isFinalBlock)
+                                return NeedMoreData();
+                            throw Error(TomlResourceStrings.Format_Invalid_TomlExpectedNewline);
+                        }
+
+                        if (source[pos + 1] != (byte)'\n')
+                            throw Error(TomlResourceStrings.Format_Invalid_TomlExpectedNewline);
+
+                        EndLine(pos + 2);
                     }
 
-                    ConsumeNewline();
                     _state = TomlScanState.Expression;
                     goto case TomlScanState.Expression;
                 }
@@ -1251,6 +1367,7 @@ public ref partial struct Utf8TomlReader
     /// </summary>
     /// <param name="start">The byte offset at which the content begins.</param>
     /// <param name="length">The content length in bytes.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void SetValueSpan(int start, int length)
     {
         _valueStart = start;
@@ -1260,15 +1377,9 @@ public ref partial struct Utf8TomlReader
     /// <summary>
     /// Skips spaces and tabs at the cursor.
     /// </summary>
-    private void SkipInlineWhitespace()
-    {
-        ReadOnlySpan<byte> source = _source;
-        int pos = _pos;
-        while ((uint)pos < (uint)source.Length && (source[pos] == (byte)' ' || source[pos] == (byte)'\t'))
-            pos++;
-
-        _pos = pos;
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void SkipInlineWhitespace() =>
+        _pos = SkipBlanks(_source, _pos);
 
     /// <summary>
     /// Advances the cursor past the run of bytes drawn from <paramref name="plainBytes" /> that begins at it, testing
@@ -1281,33 +1392,62 @@ public ref partial struct Utf8TomlReader
     /// <param name="plainBytes">
     /// The bytes the run may hold, which the masks describe, none of them a line ending.
     /// </param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void SkipPlainRun(ulong low, ulong high, SearchValues<byte> plainBytes) =>
+        _pos = SkipPlainRun(_source, _pos, low, high, plainBytes);
+
+    /// <summary>
+    /// Returns the end of the run of bytes drawn from <paramref name="plainBytes" /> that begins at
+    /// <paramref name="pos" />, testing the first bytes one at a time against the masks of the same bytes.
+    /// </summary>
+    /// <param name="source">The source.</param>
+    /// <param name="pos">The offset at which the run begins.</param>
+    /// <param name="low">The mask of the bytes below 64 the run may hold, bit <c>b</c> set for a byte <c>b</c>.</param>
+    /// <param name="high">
+    /// The mask of the bytes from 64 to 127 the run may hold, bit <c>b - 64</c> set for a byte <c>b</c>.
+    /// </param>
+    /// <param name="plainBytes">
+    /// The bytes the run may hold, which the masks describe, none of them a line ending.
+    /// </param>
+    /// <returns>
+    /// The offset of the first byte after the run, or the source's length when the run reaches its end.
+    /// </returns>
     /// <remarks>
     /// A key or string is usually short, so testing its bytes one at a time costs less than starting a vectorized
     /// search; a run still going after <see cref="ScalarRunLength" /> bytes is finished by the vectorized search.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void SkipPlainRun(ulong low, ulong high, SearchValues<byte> plainBytes)
+    private static int SkipPlainRun(ReadOnlySpan<byte> source, int pos, ulong low, ulong high, SearchValues<byte> plainBytes)
     {
-        ReadOnlySpan<byte> source = _source;
-        int pos = _pos;
         int limit = source.Length - pos > ScalarRunLength ? pos + ScalarRunLength : source.Length;
         while (pos < limit && IsInByteMasks(source[pos], low, high))
             pos++;
 
-        _pos = pos;
-        if (pos == limit && pos < source.Length)
-            SkipPlainBytes(plainBytes);
+        return pos == limit && pos < source.Length ? SkipPlainBytes(source, pos, plainBytes) : pos;
+    }
+
+    /// <summary>
+    /// Returns the end of the run of bytes drawn from <paramref name="plainBytes" /> that begins at
+    /// <paramref name="pos" />.
+    /// </summary>
+    /// <param name="source">The source.</param>
+    /// <param name="pos">The offset at which the run begins.</param>
+    /// <param name="plainBytes">The bytes the run may hold, none of them a line ending.</param>
+    /// <returns>
+    /// The offset of the first byte after the run, or the source's length when the run reaches its end.
+    /// </returns>
+    private static int SkipPlainBytes(ReadOnlySpan<byte> source, int pos, SearchValues<byte> plainBytes)
+    {
+        int run = source[pos..].IndexOfAnyExcept(plainBytes);
+        return run < 0 ? source.Length : pos + run;
     }
 
     /// <summary>
     /// Advances the cursor past the run of bytes drawn from <paramref name="plainBytes" /> that begins at it.
     /// </summary>
     /// <param name="plainBytes">The bytes the run may hold, none of them a line ending.</param>
-    private void SkipPlainBytes(SearchValues<byte> plainBytes)
-    {
-        int run = _source[_pos..].IndexOfAnyExcept(plainBytes);
-        _pos = run < 0 ? _source.Length : _pos + run;
-    }
+    private void SkipPlainBytes(SearchValues<byte> plainBytes) =>
+        _pos = SkipPlainBytes(_source, _pos, plainBytes);
 
     /// <summary>
     /// Validates and consumes one multi-byte UTF-8 sequence at the cursor.
@@ -1343,6 +1483,7 @@ public ref partial struct Utf8TomlReader
     /// <returns>
     /// <see langword="true" /> when the comment was scanned; <see langword="false" /> when more data is required.
     /// </returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private bool TryScanComment()
     {
         BeginToken();
@@ -1397,52 +1538,56 @@ public ref partial struct Utf8TomlReader
     /// <returns>
     /// <see langword="true" /> when the key was scanned; <see langword="false" /> when more data is required.
     /// </returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private bool TryScanKeySegment()
     {
-        if (Eof)
+        ReadOnlySpan<byte> source = _source;
+        int start = _pos;
+        if ((uint)start >= (uint)source.Length)
         {
             if (!_isFinalBlock)
                 return NeedMoreData();
             throw Error(TomlResourceStrings.Format_Invalid_TomlExpectedKey);
         }
 
-        BeginToken();
-        byte b = Current;
-        if (b == (byte)'"')
-        {
-            if (!_isFinalBlock && Peek(1) == (byte)'"' && _pos + 2 >= _source.Length)
-                return NeedMoreData();
-            if (Peek(1) == (byte)'"' && Peek(2) == (byte)'"')
-                throw Error(TomlResourceStrings.Format_Invalid_TomlMultilineKey);
-            if (!TryScanBasicString())
-                return false;
-            _tokenType = TomlTokenType.Key;
-            return true;
-        }
+        BeginToken(start);
+        byte b = source[start];
+        if (b == (byte)'"' || b == (byte)'\'')
+            return TryScanQuotedKeySegment(b);
 
-        if (b == (byte)'\'')
-        {
-            if (!_isFinalBlock && Peek(1) == (byte)'\'' && _pos + 2 >= _source.Length)
-                return NeedMoreData();
-            if (Peek(1) == (byte)'\'' && Peek(2) == (byte)'\'')
-                throw Error(TomlResourceStrings.Format_Invalid_TomlMultilineKey);
-            if (!TryScanLiteralString())
-                return false;
-            _tokenType = TomlTokenType.Key;
-            return true;
-        }
-
-        int start = _pos;
-        SkipPlainRun(BareKeyBytesLow, BareKeyBytesHigh, s_bareKeyBytes);
-
-        if (Eof && !_isFinalBlock)
+        int end = SkipPlainRun(source, start, BareKeyBytesLow, BareKeyBytesHigh, s_bareKeyBytes);
+        _pos = end;
+        if (end >= source.Length && !_isFinalBlock)
             return NeedMoreData();
 
-        if (_pos == start)
+        if (end == start)
             throw Error(TomlResourceStrings.Format_Invalid_TomlExpectedKey);
 
-        SetValueSpan(start, _pos - start);
+        SetValueSpan(start, end - start);
         _textKind = TomlScalarTextKind.Verbatim;
+        _tokenType = TomlTokenType.Key;
+        return true;
+    }
+
+    /// <summary>
+    /// Scans a basic-quoted or literal-quoted key segment, whose opening quote is at the cursor, emitting a
+    /// <see cref="TomlTokenType.Key" /> token.
+    /// </summary>
+    /// <param name="quote">The opening quote: the quotation mark or the apostrophe.</param>
+    /// <returns>
+    /// <see langword="true" /> when the key was scanned; <see langword="false" /> when more data is required.
+    /// </returns>
+    /// <exception cref="TomlFormatException">
+    /// Thrown when the quote opens a multi-line string, which a key may not be.
+    /// </exception>
+    private bool TryScanQuotedKeySegment(byte quote)
+    {
+        if (!_isFinalBlock && Peek(1) == quote && _pos + 2 >= _source.Length)
+            return NeedMoreData();
+        if (Peek(1) == quote && Peek(2) == quote)
+            throw Error(TomlResourceStrings.Format_Invalid_TomlMultilineKey);
+        if (!(quote == (byte)'"' ? TryScanBasicString() : TryScanLiteralString()))
+            return false;
         _tokenType = TomlTokenType.Key;
         return true;
     }
@@ -1453,17 +1598,20 @@ public ref partial struct Utf8TomlReader
     /// <returns>
     /// <see langword="true" /> when a token was emitted; <see langword="false" /> when more data is required.
     /// </returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private bool TryScanValue()
     {
-        if (Eof)
+        ReadOnlySpan<byte> source = _source;
+        int pos = _pos;
+        if ((uint)pos >= (uint)source.Length)
         {
             if (!_isFinalBlock)
                 return NeedMoreData();
             throw Error(TomlResourceStrings.Format_Invalid_TomlExpectedValue);
         }
 
-        BeginToken();
-        switch (Current)
+        BeginToken(pos);
+        switch (source[pos])
         {
             case (byte)'"':
                 // Two quotes at the end of a non-final buffer are ambiguous between an empty string and the opening
@@ -1542,6 +1690,7 @@ public ref partial struct Utf8TomlReader
     /// <see langword="true" /> when scanning may proceed; <see langword="false" /> when the buffer ends inside a
     /// possible byte-order mark and more data is required.
     /// </returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private bool TrySkipByteOrderMark()
     {
         ReadOnlySpan<byte> bom = [0xEF, 0xBB, 0xBF];
@@ -1570,6 +1719,7 @@ public ref partial struct Utf8TomlReader
     /// <see langword="true" /> when the header token was emitted; <see langword="false" /> when more data is required
     /// to distinguish a table header from an array-of-tables header.
     /// </returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private bool TryStartHeader()
     {
         BeginToken();
