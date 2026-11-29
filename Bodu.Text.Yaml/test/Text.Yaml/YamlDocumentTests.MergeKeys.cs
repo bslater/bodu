@@ -179,4 +179,21 @@ public partial class YamlDocumentTests
             outer.EnumerateMapping().Select(property => property.Name + "=" + ToJson(property.Value)).Order(StringComparer.Ordinal));
         Assert.AreEqual(expected, entries);
     }
+
+    /// <summary>
+    /// Verifies that a merge key that is the key of a single pair in a flow sequence merges its value into the pair's
+    /// mapping, when it is the document's only merge key.
+    /// </summary>
+    /// <param name="yaml">A document whose only merge key is a flow sequence pair's key.</param>
+    /// <param name="expected">The document expected, as JSON.</param>
+    [TestMethod]
+    [DataRow("[ <<: {a: 1} ]", """[{"a":1}]""", DisplayName = "a flow mapping")]
+    [DataRow("base: &b {p: 1}\nlist: [ <<: *b ]\n", """{"base":{"p":1},"list":[{"p":1}]}""", DisplayName = "an alias")]
+    [DataRow("[ x, <<: [{a: 1}, {b: 2}] ]", """["x",{"a":1,"b":2}]""", DisplayName = "a sequence of flow mappings")]
+    public void Parse_WhenAFlowSequencePairHasTheMergeKey_ShouldMergeIntoThePair(string yaml, string expected)
+    {
+        using var document = YamlDocument.Parse(yaml);
+
+        Assert.AreEqual(expected, ToJson(document.RootElement));
+    }
 }

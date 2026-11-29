@@ -89,6 +89,15 @@ internal sealed partial class YamlParser
     /// <summary>Indicates whether a leading <c>---</c> document-start marker has already been consumed.</summary>
     private bool _documentStartConsumed;
 
+    /// <summary>Indicates whether the current document has an alias, which the composition passes resolve.</summary>
+    private bool _documentHasAliases;
+
+    /// <summary>Indicates whether a node of the current document has a tag, which the composition passes apply.</summary>
+    private bool _documentHasTags;
+
+    /// <summary>Indicates whether a mapping of the current document has a merge key, which the composition passes expand.</summary>
+    private bool _documentHasMergeKeys;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="YamlParser" /> class, which holds nothing until a parse begins.
     /// </summary>
@@ -319,6 +328,9 @@ internal sealed partial class YamlParser
         // document numbers its rows from zero, so the key index of an earlier one would name rows of this one.
         _anchorNames?.Clear();
         _keyIndex?.Clear();
+        _documentHasAliases = false;
+        _documentHasTags = false;
+        _documentHasMergeKeys = false;
 
         if (AtStreamEnd() || AtDocumentBoundary())
         {
@@ -501,7 +513,10 @@ internal sealed partial class YamlParser
             _store.SetAnchor(ref _store[row], _store.AddName(anchor));
 
         if (tag is not null)
+        {
             _store.SetTag(ref _store[row], _store.AddName(tag));
+            _documentHasTags = true;
+        }
     }
 
     /// <summary>
@@ -899,6 +914,7 @@ internal sealed partial class YamlParser
 
             m.Flags |= YamlReaderRowFlags.HasMergeKey;
             _store[valueRow].Flags |= YamlReaderRowFlags.MergeKey;
+            _documentHasMergeKeys = true;
             AppendChild(mapping, valueRow);
             return;
         }

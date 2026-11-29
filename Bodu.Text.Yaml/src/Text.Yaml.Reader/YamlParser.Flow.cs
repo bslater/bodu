@@ -196,7 +196,10 @@ internal sealed partial class YamlParser
             ref YamlReaderRow v = ref _store[value];
             v.SetKey(keyText);
             if (mergeKey)
+            {
                 v.Flags |= YamlReaderRowFlags.MergeKey;
+                _documentHasMergeKeys = true;
+            }
 
             AppendChild(pair, value);
             return pair;

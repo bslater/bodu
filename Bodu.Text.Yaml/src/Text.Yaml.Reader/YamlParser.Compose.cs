@@ -27,29 +27,19 @@ internal sealed partial class YamlParser
     /// Runs the composition passes over the current row store in dependency order.
     /// </summary>
     /// <remarks>
-    /// One scan of the rows first finds which passes have anything to do. A document with no alias is a plain tree:
-    /// there is nothing to resolve, no cycle to find, and its expansion is its row count, so the alias passes and the
-    /// budget are skipped unless the store alone could exceed the budget. A document with no tag has nothing to coerce,
-    /// and one with no merge key nothing to merge. The passes that run do so in the original order, so a document that
-    /// needs them fails at the same point as before.
+    /// The parse records which passes have anything to do as it adds the rows that need them: an alias, a node with a
+    /// tag, and a mapping entry under a merge key. A document with no alias is a plain tree: there is nothing to
+    /// resolve, no cycle to find, and its expansion is its row count, so the alias passes and the budget are skipped
+    /// unless the store alone could exceed the budget. A document with no tag has nothing to coerce, and one with no
+    /// merge key nothing to merge. The passes that run do so in the original order, so a document that needs them fails
+    /// at the same point as before.
     /// </remarks>
     private void Compose()
     {
-        bool hasAliases = false;
-        bool hasTags = false;
-        bool hasMergeKeys = false;
+        bool hasAliases = _documentHasAliases;
+        bool hasTags = _documentHasTags;
+        bool hasMergeKeys = _documentHasMergeKeys;
         int count = _store.RowCount;
-        for (int i = 0; i < count; i++)
-        {
-            ref YamlReaderRow row = ref _store[i];
-            if (row.Kind == YamlReaderNodeKind.Alias)
-                hasAliases = true;
-            else if (row.Properties != 0 && _store.TagOf(ref row) != 0)
-                hasTags = true;
-
-            if ((row.Flags & YamlReaderRowFlags.MergeKey) != 0)
-                hasMergeKeys = true;
-        }
 
         if (hasAliases)
         {

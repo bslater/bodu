@@ -1100,6 +1100,7 @@ internal sealed partial class YamlParser
         ref YamlReaderRow row = ref _store.AddRow(YamlReaderNodeKind.Alias, offset, out int index);
         row.ScalarStyle = YamlScalarStyle.Plain;
         row.AliasName = alias;
+        _documentHasAliases = true;
         return index;
     }
 
@@ -1271,7 +1272,10 @@ internal sealed partial class YamlParser
             _store.SetAnchor(ref row, anchorName);
 
         if (tagName != 0)
+        {
             _store.SetTag(ref row, tagName);
+            _documentHasTags = true;
+        }
     }
 
     /// <summary>
