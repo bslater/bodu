@@ -152,15 +152,19 @@ internal sealed partial class ObjectConverter<T>
             return;
         }
 
+        HashSet<string>? emittedKeys = null;
         try
         {
             (value as IOnSerializing)?.OnSerializing();
 
-            TypeMetadata metadata = options.GetTypeMetadata(typeof(T));
+            WriteCache cache = GetWriteCache(options);
+            TypeMetadata metadata = cache.Metadata;
 
             // Track emitted keys only when extension data may follow, so a colliding overflow entry is rejected as a
-            // serialization error rather than surfacing as a writer-level duplicate-key failure.
-            HashSet<string>? emittedKeys = metadata.ExtensionData is null ? null : new HashSet<string>(StringComparer.Ordinal);
+            // serialization error rather than surfacing as a writer-level duplicate-key failure. Under the serializer
+            // the set is one an earlier object of the same write returned.
+            if (metadata.ExtensionData is not null)
+                emittedKeys = state is not null ? state.RentKeySet() : new HashSet<string>(StringComparer.Ordinal);
 
             // Refuse to descend past the ceiling before opening the table, so the failure is recorded cooperatively and
             // the recursion unwinds through returns rather than throwing from the deepest writer frame.
@@ -171,6 +175,10 @@ internal sealed partial class ObjectConverter<T>
             }
 
             writer.WriteStartTable();
+
+            // Each member's key was encoded once, when the converter first wrote with these options, so the writer
+            // writes it to this table without checking or encoding it again.
+            writer.UsePropertyKeys(cache.Keys);
             foreach (PropertyMetadata property in metadata.Properties)
             {
                 if (!property.WriteMember(writer, value!, options))
@@ -190,6 +198,9 @@ internal sealed partial class ObjectConverter<T>
         }
         finally
         {
+            if (emittedKeys is not null && state is not null)
+                state.ReturnKeySet(emittedKeys);
+
             if (tracked && state is not null)
                 state.ExitReference(value!);
         }
@@ -212,22 +223,47 @@ internal sealed partial class ObjectConverter<T>
         if (metadata.ExtensionData is not { } member)
             return;
 
-        if (member.GetValue(value!) is not IEnumerable<KeyValuePair<string, TomlNode?>> entries)
+        object? data = member.GetValue(value!);
+
+        // A dictionary of exactly the usual type is enumerated through its own enumerator, which yields the entries the
+        // interface does in the same order, rather than through an enumerator boxed per object.
+        if (data is not null && data.GetType() == typeof(Dictionary<string, TomlNode>))
+        {
+            foreach (KeyValuePair<string, TomlNode?> entry in (Dictionary<string, TomlNode?>)data)
+                WriteExtensionEntry(writer, entry, emittedKeys);
+
+            return;
+        }
+
+        if (data is not IEnumerable<KeyValuePair<string, TomlNode?>> entries)
             return;
 
         foreach (KeyValuePair<string, TomlNode?> entry in entries)
+            WriteExtensionEntry(writer, entry, emittedKeys);
+    }
+
+    /// <summary>
+    /// Writes one entry held by the type's extension-data member, skipping an entry whose value is
+    /// <see langword="null" />.
+    /// </summary>
+    /// <param name="writer">The destination writer, positioned inside the open table.</param>
+    /// <param name="entry">The entry.</param>
+    /// <param name="emittedKeys">The keys already written to the table, or <see langword="null" />.</param>
+    /// <exception cref="TomlSerializationException">
+    /// Thrown when the entry's key collides with a key already written to the table.
+    /// </exception>
+    private static void WriteExtensionEntry(Utf8TomlWriter writer, KeyValuePair<string, TomlNode?> entry, HashSet<string>? emittedKeys)
+    {
+        if (entry.Value is null)
+            return;
+
+        if (emittedKeys is not null && !emittedKeys.Add(entry.Key))
         {
-            if (entry.Value is null)
-                continue;
-
-            if (emittedKeys is not null && !emittedKeys.Add(entry.Key))
-            {
-                throw new TomlSerializationException(
-                    string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_ExtensionDataKeyCollision, entry.Key, typeof(T)));
-            }
-
-            writer.WritePropertyName(entry.Key);
-            entry.Value.WriteTo(writer);
+            throw new TomlSerializationException(
+                string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_ExtensionDataKeyCollision, entry.Key, typeof(T)));
         }
+
+        writer.WritePropertyName(entry.Key);
+        entry.Value.WriteTo(writer);
     }
 }
