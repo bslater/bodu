@@ -1555,7 +1555,7 @@ public ref partial struct Utf8TomlReader
         if (b == (byte)'"' || b == (byte)'\'')
             return TryScanQuotedKeySegment(b);
 
-        int end = SkipPlainRun(source, start, BareKeyBytesLow, BareKeyBytesHigh, s_bareKeyBytes);
+        int end = SkipBareKey(source, start);
         _pos = end;
         if (end >= source.Length && !_isFinalBlock)
             return NeedMoreData();

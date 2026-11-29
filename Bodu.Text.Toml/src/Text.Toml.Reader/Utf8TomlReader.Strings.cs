@@ -62,7 +62,7 @@ public ref partial struct Utf8TomlReader
             // A run of bytes that need no check beyond their own value is passed over at once, so the checks below see
             // only the bytes that end a run. The closing quote and an escape, which are neither a line ending nor a
             // control character, are decided first; every other byte meets the checks in their order.
-            pos = SkipPlainRun(source, pos, PlainBasicStringBytesLow, PlainBasicStringBytesHigh, s_plainBasicStringBytes);
+            pos = SkipPlainBasicString(source, pos);
             if ((uint)pos < (uint)source.Length)
             {
                 byte quoteOrEscape = source[pos];
