@@ -30,7 +30,8 @@ public sealed partial class IniEntryTableTests
 
     /// <summary>
     /// Verifies that a table made and disposed while another is in use, as a deserialization run from a callback makes
-    /// one, leaves the first table's sections, keys and values as they were.
+    /// one, leaves the first table's sections, keys and values as they were, on a thread that already holds the storage
+    /// a table keeps.
     /// </summary>
     [TestMethod]
     public void Dispose_WhenTablesAreNested_ShouldLeaveTheOuterTableIntact()
@@ -38,6 +39,7 @@ public sealed partial class IniEntryTableTests
         var options = new IniDocumentOptions();
         byte[] outer = "g=1\n[a]\nx=1\ny=2\n[b]\nz=3\n"u8.ToArray();
         byte[] inner = "[c]\nq=9\nr=8\ns=7\nt=6\n"u8.ToArray();
+        _ = DescribeTable(outer, options);
 
         var table = new IniEntryTable(outer);
         string before;

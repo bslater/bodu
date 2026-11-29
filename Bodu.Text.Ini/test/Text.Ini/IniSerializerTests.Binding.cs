@@ -103,11 +103,13 @@ public partial class IniSerializerTests
 
     /// <summary>
     /// Verifies that a deserialization run from inside another's deserializing callback, after the outer document is
-    /// read and before its members are set, binds both records.
+    /// read and before its members are set, binds both records, on a thread that already holds the storage a table keeps.
     /// </summary>
     [TestMethod]
     public void Deserialize_WhenCalledFromACallbackOfAnother_ShouldBindBothRecords()
     {
+        _ = IniSerializer.Deserialize<One<int>>(NestedDocument);
+
         NestingConfig config = IniSerializer.Deserialize<NestingConfig>("Outer=5\n");
         One<int>? inner = config.GetInner();
 
