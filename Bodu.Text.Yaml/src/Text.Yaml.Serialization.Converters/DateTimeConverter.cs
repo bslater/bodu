@@ -26,4 +26,7 @@ internal sealed class DateTimeConverter
     /// <inheritdoc />
     public override void Write(Utf8YamlWriter writer, DateTime value, YamlSerializerOptions options) =>
         writer.WriteString(value.ToString("o", CultureInfo.InvariantCulture));
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => true;
 }

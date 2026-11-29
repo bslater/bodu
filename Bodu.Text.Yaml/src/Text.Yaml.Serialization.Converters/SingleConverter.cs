@@ -46,4 +46,7 @@ internal sealed class SingleConverter
     /// <inheritdoc />
     public override void Write(Utf8YamlWriter writer, float value, YamlSerializerOptions options) =>
         writer.WriteDouble(value);
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => true;
 }

@@ -81,6 +81,10 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
         // The set that detects two keys with the same text is reused across the write's dictionaries. A dictionary
         // whose distinct keys cannot share a text needs none.
         HashSet<string>? seen = HasDistinctKeyTexts(value) ? null : state?.RentKeySet() ?? new HashSet<string>(StringComparer.Ordinal);
+
+        // A value written as one scalar records no failure, so its key, which only a failure's path reads, is not
+        // tracked.
+        YamlWriteStack? pathState = _valueConverter.Converter.WritesScalar ? null : state;
         try
         {
             writer.WriteStartMapping();
@@ -96,10 +100,10 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
                         CultureInfo.CurrentCulture, YamlResourceStrings.Op_Invalid_YamlDuplicateDictionaryKey, keyText));
                 }
 
-                state?.PushPath(keyText);
+                pathState?.PushPath(keyText);
                 writer.WritePropertyName(keyText);
                 _valueConverter.Write(writer, entry.Value, options);
-                state?.PopPath();
+                pathState?.PopPath();
             }
 
             if (state is { HasFailure: true })

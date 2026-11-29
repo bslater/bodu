@@ -68,6 +68,9 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
             return;
         }
 
+        // An element written as one scalar records no failure, so its index, which only a failure's path reads, is not
+        // tracked.
+        YamlWriteStack? pathState = _elementConverter.Converter.WritesScalar ? null : state;
         try
         {
             writer.WriteStartSequence();
@@ -77,9 +80,9 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
                 if (state is { HasFailure: true })
                     break;
 
-                state?.PushPath(index);
+                pathState?.PushPath(index);
                 _elementConverter.Write(writer, element, options);
-                state?.PopPath();
+                pathState?.PopPath();
 
                 index++;
             }

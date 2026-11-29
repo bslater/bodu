@@ -94,4 +94,7 @@ internal sealed class EnumNumberConverter<T>
                 ex);
         }
     }
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => true;
 }

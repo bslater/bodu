@@ -26,4 +26,7 @@ internal sealed class DoubleConverter
     /// <inheritdoc />
     public override void Write(Utf8YamlWriter writer, double value, YamlSerializerOptions options) =>
         writer.WriteDouble(value);
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => true;
 }

@@ -194,4 +194,7 @@ internal sealed class IntegerConverter<T>
 
         return (T)Convert.ChangeType(truncated, typeof(T), CultureInfo.InvariantCulture);
     }
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => true;
 }

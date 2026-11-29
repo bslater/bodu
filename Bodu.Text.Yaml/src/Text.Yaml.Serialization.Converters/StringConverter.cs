@@ -24,4 +24,7 @@ internal sealed class StringConverter
     /// <inheritdoc />
     public override void Write(Utf8YamlWriter writer, string value, YamlSerializerOptions options) =>
         writer.WriteString(value);
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => true;
 }

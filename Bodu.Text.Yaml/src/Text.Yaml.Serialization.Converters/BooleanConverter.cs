@@ -38,4 +38,7 @@ internal sealed class BooleanConverter
     /// <inheritdoc />
     public override void Write(Utf8YamlWriter writer, bool value, YamlSerializerOptions options) =>
         writer.WriteBoolean(value);
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => true;
 }

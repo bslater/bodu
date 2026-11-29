@@ -108,4 +108,17 @@ public abstract class YamlConverter
     /// <param name="value">The value to write, boxed.</param>
     /// <param name="options">The serializer options in effect.</param>
     internal abstract void WriteAsObject(FormatWriter writer, object? value, FormatOptions options);
+#if YAML
+
+    /// <summary>
+    /// Gets a value indicating whether the converter writes every value as one scalar, never opening a mapping or a
+    /// sequence, so that no write of it records a failure: only opening a container past the depth limit, or entering a
+    /// reference already being written, does.
+    /// </summary>
+    /// <value>
+    /// <see langword="true" /> for the library's scalar converters; otherwise <see langword="false" />, as for every
+    /// converter of the caller's.
+    /// </value>
+    internal virtual bool WritesScalar => false;
+#endif
 }

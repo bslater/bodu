@@ -35,4 +35,7 @@ internal sealed class CharConverter
     /// <inheritdoc />
     public override void Write(Utf8YamlWriter writer, char value, YamlSerializerOptions options) =>
         writer.WriteString(value.ToString());
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => true;
 }

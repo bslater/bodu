@@ -24,4 +24,7 @@ internal sealed class GuidConverter
     /// <inheritdoc />
     public override void Write(Utf8YamlWriter writer, Guid value, YamlSerializerOptions options) =>
         writer.WriteString(value.ToString());
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => true;
 }

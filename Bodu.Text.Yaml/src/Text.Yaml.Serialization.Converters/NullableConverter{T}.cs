@@ -48,4 +48,7 @@ internal sealed class NullableConverter<T>
         // A null value never reaches this converter - the dispatch seam writes the null scalar - so the value always
         // carries the underlying type here.
         _inner.Write(writer, value!.Value, options);
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => _inner.Converter.WritesScalar;
 }

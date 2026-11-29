@@ -225,4 +225,7 @@ internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAcces
     /// <inheritdoc />
     string IEnumKeyConverter<T>.WriteKey(T value) =>
         _keys.WriteKey(value);
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => true;
 }

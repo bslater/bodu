@@ -66,6 +66,11 @@ internal sealed partial class PropertyMetadata
 
         /// <summary>The member's converter, with its typed form.</summary>
         private readonly TypedConverter<TValue> _converter;
+#if YAML
+
+        /// <summary>Whether the member's converter writes every value as one scalar, which records no failure, so the member's path segment is never read.</summary>
+        private readonly bool _writesScalar;
+#endif
 
         /// <summary>
         /// Initializes a new instance of the <see cref="Accessor{TValue}" /> class.
@@ -76,6 +81,9 @@ internal sealed partial class PropertyMetadata
         {
             _getter = getter;
             _converter = new TypedConverter<TValue>(converter);
+#if YAML
+            _writesScalar = converter.WritesScalar;
+#endif
         }
 
         /// <inheritdoc />
@@ -100,6 +108,14 @@ internal sealed partial class PropertyMetadata
                 writer.WritePropertyName(key);
             else
                 writer.WritePropertyName(property.WireName);
+
+            // The path is read only when a failure is recorded, which a value written as one scalar never records, so
+            // such a member's segment is neither pushed nor popped.
+            if (_writesScalar)
+            {
+                _converter.Write(writer, value, options);
+                return true;
+            }
 #else
             writer.WritePropertyName(property.WireName);
 #endif
