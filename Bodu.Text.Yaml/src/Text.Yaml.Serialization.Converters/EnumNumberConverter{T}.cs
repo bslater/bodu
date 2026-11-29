@@ -78,7 +78,7 @@ internal sealed class EnumNumberConverter<T>
 
         string text = reader.GetString();
         ReadOnlySpan<char> digits = text.AsSpan(text.StartsWith('+') ? 1 : 0);
-        if (digits.IsEmpty || digits.ContainsAnyExceptInRange('0', '9'))
+        if (digits.IsEmpty || digits.ContainsAnyExcept(EnumIntegerConversion.DecimalDigits))
             return false;
 
         try

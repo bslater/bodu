@@ -43,7 +43,7 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 internal static class EnumIntegerConversion
 {
     /// <summary>The decimal digits, searched for anything else: a search of a range of characters boxes its bounds, about 96 bytes a call, until the framework compiles it again.</summary>
-    private static readonly SearchValues<char> s_decimalDigits = SearchValues.Create("0123456789");
+    internal static readonly SearchValues<char> DecimalDigits = SearchValues.Create("0123456789");
 
     /// <summary>
     /// Reads the integer token under the reader as a value of the enumeration <typeparamref name="T" />.
@@ -233,7 +233,7 @@ internal static class EnumIntegerConversion
         if (!text.IsEmpty && text[0] is '+' or '-')
             text = text[1..];
 
-        return !text.IsEmpty && !text.ContainsAnyExcept(s_decimalDigits);
+        return !text.IsEmpty && !text.ContainsAnyExcept(DecimalDigits);
     }
 
     /// <summary>
