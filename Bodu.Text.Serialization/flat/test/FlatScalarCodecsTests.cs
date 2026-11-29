@@ -169,7 +169,7 @@ public sealed partial class FlatScalarCodecsTests
     /// <param name="expected">The expected value.</param>
     /// <param name="actual">The actual value.</param>
     /// <returns><see langword="true" /> if the values are the same; otherwise, <see langword="false" />.</returns>
-    private static bool AreSame(object? expected, object? actual) =>
+    internal static bool AreSame(object? expected, object? actual) =>
         (expected, actual) switch
         {
             (null, null) => true,
@@ -187,7 +187,7 @@ public sealed partial class FlatScalarCodecsTests
     /// </summary>
     /// <param name="text">The text.</param>
     /// <returns>The description.</returns>
-    private static string Show(string text)
+    internal static string Show(string text)
     {
         var builder = new StringBuilder("\"");
         foreach (char c in text)
@@ -214,7 +214,7 @@ public sealed partial class FlatScalarCodecsTests
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>The description.</returns>
-    private static string ShowValue(object? value) =>
+    internal static string ShowValue(object? value) =>
         value switch
         {
             null => "null",

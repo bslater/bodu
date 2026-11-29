@@ -602,4 +602,309 @@ public partial class DotEnvSerializerTests
             throw;
         }
     }
+
+    /// <summary>
+    /// A record of one member of a given type, which the binding tests write and read for every scalar type.
+    /// </summary>
+    /// <typeparam name="T">The type of the member.</typeparam>
+    public sealed class One<T>
+    {
+        /// <summary>Gets or sets the member.</summary>
+        /// <value>The value.</value>
+        public T Value { get; set; } = default!;
+    }
+
+    /// <summary>
+    /// A record that logs its construction, its deserialization callbacks and each setter it runs, in the order they run.
+    /// </summary>
+    public sealed class OrderLoggingConfig : IOnDeserializing, IOnDeserialized
+    {
+        /// <summary>The number of instances made on the current thread.</summary>
+        [ThreadStatic]
+        private static int s_constructed;
+
+        /// <summary>The events, in the order they ran.</summary>
+        private readonly List<string> _log = [];
+
+        /// <summary>The value of <see cref="First" />.</summary>
+        private int _first;
+
+        /// <summary>The value of <see cref="Second" />.</summary>
+        private string _second = string.Empty;
+
+        /// <summary>The value of <see cref="Third" />.</summary>
+        private double? _third;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="OrderLoggingConfig" /> class, logging its construction.
+        /// </summary>
+        public OrderLoggingConfig()
+        {
+            s_constructed++;
+            _log.Add("ctor");
+        }
+
+        /// <summary>Gets the number of instances made on the current thread.</summary>
+        /// <value>The number of instances.</value>
+        public static int Constructed => s_constructed;
+
+        /// <summary>Gets or sets the first member, logging each value set.</summary>
+        /// <value>The value.</value>
+        public int First
+        {
+            get => _first;
+            set
+            {
+                _log.Add("First=" + value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                _first = value;
+            }
+        }
+
+        /// <summary>Gets or sets the second member, logging each value set.</summary>
+        /// <value>The value.</value>
+        public string Second
+        {
+            get => _second;
+            set
+            {
+                _log.Add("Second=" + value);
+                _second = value;
+            }
+        }
+
+        /// <summary>Gets or sets the third member, logging each value set.</summary>
+        /// <value>The value.</value>
+        public double? Third
+        {
+            get => _third;
+            set
+            {
+                _log.Add("Third=" + (value?.ToString("R", System.Globalization.CultureInfo.InvariantCulture) ?? "null"));
+                _third = value;
+            }
+        }
+
+        /// <summary>Gets the events logged, in the order they ran.</summary>
+        /// <returns>The events.</returns>
+        public IReadOnlyList<string> GetLog() => _log;
+
+        /// <inheritdoc />
+        public void OnDeserializing() => _log.Add("OnDeserializing");
+
+        /// <inheritdoc />
+        public void OnDeserialized() => _log.Add("OnDeserialized");
+    }
+
+    /// <summary>
+    /// A record whose deserialized callback deserializes another record, so that one deserialization runs inside another.
+    /// </summary>
+    public sealed class NestingConfig : IOnDeserialized
+    {
+        /// <summary>Gets or sets the outer value.</summary>
+        /// <value>The value.</value>
+        public int Outer { get; set; }
+
+        /// <summary>The record deserialized inside the callback.</summary>
+        private One<int>? _inner;
+
+        /// <summary>
+        /// Gets the record deserialized inside the callback, which is not a member of this record.
+        /// </summary>
+        /// <returns>The inner record.</returns>
+        public One<int>? GetInner() => _inner;
+
+        /// <inheritdoc />
+        public void OnDeserialized() => _inner = NestedRead();
+
+        /// <summary>
+        /// Deserializes the inner record, as the callback does.
+        /// </summary>
+        /// <returns>The inner record.</returns>
+        public static One<int> NestedRead() => DotEnvSerializer.Deserialize<One<int>>(NestedDocument);
+    }
+
+    /// <summary>
+    /// A record of forty members, more than the binders keep on the stack.
+    /// </summary>
+    public sealed class FortyMemberConfig
+    {
+        /// <summary>Gets or sets member 0.</summary>
+        /// <value>The value.</value>
+        public int M00 { get; set; }
+
+        /// <summary>Gets or sets member 1.</summary>
+        /// <value>The value.</value>
+        public int M01 { get; set; }
+
+        /// <summary>Gets or sets member 2.</summary>
+        /// <value>The value.</value>
+        public int M02 { get; set; }
+
+        /// <summary>Gets or sets member 3.</summary>
+        /// <value>The value.</value>
+        public int M03 { get; set; }
+
+        /// <summary>Gets or sets member 4.</summary>
+        /// <value>The value.</value>
+        public int M04 { get; set; }
+
+        /// <summary>Gets or sets member 5.</summary>
+        /// <value>The value.</value>
+        public int M05 { get; set; }
+
+        /// <summary>Gets or sets member 6.</summary>
+        /// <value>The value.</value>
+        public int M06 { get; set; }
+
+        /// <summary>Gets or sets member 7.</summary>
+        /// <value>The value.</value>
+        public int M07 { get; set; }
+
+        /// <summary>Gets or sets member 8.</summary>
+        /// <value>The value.</value>
+        public int M08 { get; set; }
+
+        /// <summary>Gets or sets member 9.</summary>
+        /// <value>The value.</value>
+        public int M09 { get; set; }
+
+        /// <summary>Gets or sets member 10.</summary>
+        /// <value>The value.</value>
+        public int M10 { get; set; }
+
+        /// <summary>Gets or sets member 11.</summary>
+        /// <value>The value.</value>
+        public int M11 { get; set; }
+
+        /// <summary>Gets or sets member 12.</summary>
+        /// <value>The value.</value>
+        public int M12 { get; set; }
+
+        /// <summary>Gets or sets member 13.</summary>
+        /// <value>The value.</value>
+        public int M13 { get; set; }
+
+        /// <summary>Gets or sets member 14.</summary>
+        /// <value>The value.</value>
+        public int M14 { get; set; }
+
+        /// <summary>Gets or sets member 15.</summary>
+        /// <value>The value.</value>
+        public int M15 { get; set; }
+
+        /// <summary>Gets or sets member 16.</summary>
+        /// <value>The value.</value>
+        public int M16 { get; set; }
+
+        /// <summary>Gets or sets member 17.</summary>
+        /// <value>The value.</value>
+        public int M17 { get; set; }
+
+        /// <summary>Gets or sets member 18.</summary>
+        /// <value>The value.</value>
+        public int M18 { get; set; }
+
+        /// <summary>Gets or sets member 19.</summary>
+        /// <value>The value.</value>
+        public int M19 { get; set; }
+
+        /// <summary>Gets or sets member 20.</summary>
+        /// <value>The value.</value>
+        public int M20 { get; set; }
+
+        /// <summary>Gets or sets member 21.</summary>
+        /// <value>The value.</value>
+        public int M21 { get; set; }
+
+        /// <summary>Gets or sets member 22.</summary>
+        /// <value>The value.</value>
+        public int M22 { get; set; }
+
+        /// <summary>Gets or sets member 23.</summary>
+        /// <value>The value.</value>
+        public int M23 { get; set; }
+
+        /// <summary>Gets or sets member 24.</summary>
+        /// <value>The value.</value>
+        public int M24 { get; set; }
+
+        /// <summary>Gets or sets member 25.</summary>
+        /// <value>The value.</value>
+        public int M25 { get; set; }
+
+        /// <summary>Gets or sets member 26.</summary>
+        /// <value>The value.</value>
+        public int M26 { get; set; }
+
+        /// <summary>Gets or sets member 27.</summary>
+        /// <value>The value.</value>
+        public int M27 { get; set; }
+
+        /// <summary>Gets or sets member 28.</summary>
+        /// <value>The value.</value>
+        public int M28 { get; set; }
+
+        /// <summary>Gets or sets member 29.</summary>
+        /// <value>The value.</value>
+        public int M29 { get; set; }
+
+        /// <summary>Gets or sets member 30.</summary>
+        /// <value>The value.</value>
+        public int M30 { get; set; }
+
+        /// <summary>Gets or sets member 31.</summary>
+        /// <value>The value.</value>
+        public int M31 { get; set; }
+
+        /// <summary>Gets or sets member 32.</summary>
+        /// <value>The value.</value>
+        public int M32 { get; set; }
+
+        /// <summary>Gets or sets member 33.</summary>
+        /// <value>The value.</value>
+        public int M33 { get; set; }
+
+        /// <summary>Gets or sets member 34.</summary>
+        /// <value>The value.</value>
+        public int M34 { get; set; }
+
+        /// <summary>Gets or sets member 35.</summary>
+        /// <value>The value.</value>
+        public int M35 { get; set; }
+
+        /// <summary>Gets or sets member 36.</summary>
+        /// <value>The value.</value>
+        public int M36 { get; set; }
+
+        /// <summary>Gets or sets member 37.</summary>
+        /// <value>The value.</value>
+        public int M37 { get; set; }
+
+        /// <summary>Gets or sets member 38.</summary>
+        /// <value>The value.</value>
+        public int M38 { get; set; }
+
+        /// <summary>Gets or sets member 39.</summary>
+        /// <value>The value.</value>
+        public int M39 { get; set; }
+    }
+
+    /// <summary>
+    /// A record whose second member is written under a name that is not a key.
+    /// </summary>
+    public sealed class UnwritableNameConfig
+    {
+        /// <summary>Gets or sets the first member.</summary>
+        /// <value>The value.</value>
+        public int A { get; set; } = 1;
+
+        /// <summary>Gets or sets a member written under a name with spaces, which no key holds.</summary>
+        /// <value>The value.</value>
+        [PropertyName("not a key")]
+        public int B { get; set; } = 2;
+
+        /// <summary>Gets or sets the third member.</summary>
+        /// <value>The value.</value>
+        public int C { get; set; } = 3;
+    }
 }
