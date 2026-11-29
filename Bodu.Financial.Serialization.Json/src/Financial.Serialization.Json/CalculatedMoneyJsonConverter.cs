@@ -75,7 +75,7 @@ public sealed class CalculatedMoneyJsonConverter
         if (_policy == FinancialJsonPolicy.Compact)
         {
             // The amount is rendered verbatim, so the trailing zeros it carries are preserved.
-            FinancialJsonWriter.WriteCompactAmount(writer, value.Amount, default, IsoCurrencyCodes.GetIsoCodeOrEmpty(value.Code));
+            FinancialJsonWriter.WriteCompactAmount(writer, value.Amount, IsoCurrencyCodes.GetIsoCodeOrEmpty(value.Code));
             return;
         }
 

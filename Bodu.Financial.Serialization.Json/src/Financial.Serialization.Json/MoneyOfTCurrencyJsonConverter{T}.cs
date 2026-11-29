@@ -51,14 +51,18 @@ public sealed class MoneyOfTCurrencyJsonConverter<TCurrency>
     /// <summary>The index of <c>"currency"</c> in <see cref="s_propertyNames" />.</summary>
     private const int CurrencyProperty = 1;
 
-    /// <summary>The <c>"amount"</c> property name, encoded once.</summary>
-    private static readonly JsonEncodedText s_amountName = JsonEncodedText.Encode("amount");
-
-    /// <summary>The <c>"currency"</c> property name, encoded once.</summary>
-    private static readonly JsonEncodedText s_currencyName = JsonEncodedText.Encode("currency");
-
-    /// <summary>The property names the object form reads, compared ignoring case and indexed by the constants above.</summary>
-    private static readonly JsonEncodedText[] s_propertyNames = [s_amountName, s_currencyName];
+    /// <summary>The property names of the object form, written as they are and read ignoring case, indexed by the constants above.</summary>
+    /// <remarks>
+    /// The names are written from this array rather than from static <see cref="JsonEncodedText" /> fields, as the
+    /// other converters write theirs, because the JIT does not inline a method that loads a static field of a value
+    /// type. Inlining <see cref="Write" /> into the serializer's loop pays most for this converter: its currency tag
+    /// types are classes, so all of its instantiations share one compiled copy of its code.
+    /// </remarks>
+    private static readonly JsonEncodedText[] s_propertyNames =
+    [
+        JsonEncodedText.Encode("amount"),
+        JsonEncodedText.Encode("currency"),
+    ];
 
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;
@@ -101,18 +105,13 @@ public sealed class MoneyOfTCurrencyJsonConverter<TCurrency>
         {
             // The amount is rendered with no grouping, padded to the currency's minor units.
             CurrencyMetadataDescriptor metadata = CurrencyMetadata<TCurrency>.Value;
-            Span<char> format = stackalloc char[3];
-            FinancialJsonWriter.WriteCompactAmount(
-                writer,
-                value.Amount,
-                FinancialJsonWriter.FixedPointFormat(metadata.MinorUnits, format),
-                metadata.IsoCode);
+            FinancialJsonWriter.WriteCompactAmount(writer, value.Amount, metadata.MinorUnits, metadata.IsoCode);
             return;
         }
 
         writer.WriteStartObject();
-        writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_amountName), value.Amount);
-        writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_currencyName), CurrencyMetadata<TCurrency>.Value.IsoCode);
+        writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_propertyNames[AmountProperty]), value.Amount);
+        writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_propertyNames[CurrencyProperty]), CurrencyMetadata<TCurrency>.Value.IsoCode);
         writer.WriteEndObject();
     }
 

@@ -102,12 +102,7 @@ public sealed class MoneyJsonConverter
         if (_policy == FinancialJsonPolicy.Compact)
         {
             // The amount is padded to the value's minor units, so a unit price prints its finer scale.
-            Span<char> format = stackalloc char[3];
-            FinancialJsonWriter.WriteCompactAmount(
-                writer,
-                value.Amount,
-                FinancialJsonWriter.FixedPointFormat(value.MinorUnits, format),
-                IsoCurrencyCodes.GetIsoCodeOrEmpty(value.Code));
+            FinancialJsonWriter.WriteCompactAmount(writer, value.Amount, value.MinorUnits, IsoCurrencyCodes.GetIsoCodeOrEmpty(value.Code));
             return;
         }
 
