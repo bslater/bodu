@@ -24,7 +24,25 @@ public sealed class YamlArray
     IList<YamlNode?>
 {
     /// <summary>The element nodes in sequence order.</summary>
-    private readonly List<YamlNode?> _items = [];
+    private readonly List<YamlNode?> _items;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="YamlArray" /> class with no elements.
+    /// </summary>
+    public YamlArray()
+    {
+        _items = [];
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="YamlArray" /> class with no elements and room for a known number of
+    /// them, as a parsed sequence is built.
+    /// </summary>
+    /// <param name="capacity">The number of elements the sequence will hold.</param>
+    internal YamlArray(int capacity)
+    {
+        _items = new List<YamlNode?>(capacity);
+    }
 
     /// <summary>
     /// Gets the number of elements in the sequence.

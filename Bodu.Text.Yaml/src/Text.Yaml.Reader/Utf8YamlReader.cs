@@ -148,6 +148,13 @@ public ref struct Utf8YamlReader
     internal readonly Frame[] FrameBuffer => _stack;
 
     /// <summary>
+    /// Gets the number of entries of the mapping or elements of the sequence whose start token the cursor is on, so
+    /// that a node built from it can be given room for them.
+    /// </summary>
+    /// <value>The container's child count; zero for a scalar.</value>
+    internal readonly int CurrentChildCount => _rows[_currentRow].ChildCount;
+
+    /// <summary>
     /// Gets the row index of the node the cursor is positioned on.
     /// </summary>
     /// <value>The current row index, or <c>-1</c> when the reader has not produced a token.</value>
