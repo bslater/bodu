@@ -7,9 +7,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
-#if BENCODE
 using System.Text;
-#endif
 using Bodu.Text.Serialization;
 #if BENCODE
 using Bodu.Text.Bencode.Serialization.Converters;
@@ -210,7 +208,6 @@ internal sealed partial class TypeMetadata
         return true;
     }
 
-#if BENCODE
     /// <summary>
     /// Attempts to match the UTF-8 bytes of an incoming key to the member read after the previous one the last time the
     /// type was read, without decoding the key.
@@ -248,7 +245,6 @@ internal sealed partial class TypeMetadata
         property = null;
         return false;
     }
-#endif
 
     /// <summary>
     /// Constructs an instance of the type from the read member values, passing a parameterized constructor each bound
