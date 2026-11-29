@@ -297,6 +297,24 @@ public ref struct Utf8DotEnvReader
             : default;
 
     /// <summary>
+    /// Gets the offset, in the bytes the reader was given, of the first raw content byte of the current property name,
+    /// string value or comment token, so that the token can be sliced from those bytes after the reader has moved on.
+    /// </summary>
+    /// <value>
+    /// The offset; meaningful for a reader over one whole input, whose tokens are never carried over in a state.
+    /// </value>
+    internal readonly int ValueStart => _valueStart;
+
+    /// <summary>
+    /// Gets the decoded text of the current string value when escape processing made it differ from the raw bytes.
+    /// </summary>
+    /// <value>
+    /// The text <see cref="GetString" /> returns, for a double-quoted value that holds a backslash; otherwise
+    /// <see langword="null" />, and the value's text is its raw bytes decoded.
+    /// </value>
+    internal readonly string? DecodedValue => _decoded;
+
+    /// <summary>
     /// Gets the raw source content bytes of the current token, from the block or from the bytes carried over with it.
     /// </summary>
     /// <value>The raw content bytes of the current token.</value>
