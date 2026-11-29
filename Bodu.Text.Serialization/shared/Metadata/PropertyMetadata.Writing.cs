@@ -8,6 +8,8 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Bodu.Text.Bencode.Writer;
+#elif YAML
+using Bodu.Text.Yaml.Writer;
 #endif
 
 #if BENCODE
@@ -55,5 +57,23 @@ internal sealed partial class PropertyMetadata
             || (_property!.GetMethod is { } getter
                 && (!getter.IsVirtual || getter.IsFinal)
                 && getter.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false));
+#elif YAML
+    /// <summary>The marker <see cref="_encodedKey" /> holds once the member's wire name was found to have no encoded form.</summary>
+    private static readonly object s_noEncodedKey = new();
+
+    /// <summary>The member's key formatted once as the writer writes it, <see cref="s_noEncodedKey" /> when the wire name has no encoded form, or <see langword="null" /> until the member is first written.</summary>
+    private object? _encodedKey;
+
+    /// <summary>
+    /// Gets the member's key formatted once as the writer writes it, plain or double-quoted, with that form's UTF-8
+    /// bytes, or <see langword="null" /> when the wire name holds an unpaired surrogate, which the writer rejects.
+    /// </summary>
+    /// <value>The encoded key, or <see langword="null" />.</value>
+    /// <remarks>
+    /// The form depends on the wire name alone, so writing the encoded key writes exactly what writing the name would.
+    /// A member without one writes its name, and so fails as it always has. Concurrent first writes may each format it;
+    /// every form is the same.
+    /// </remarks>
+    internal YamlEncodedKey? EncodedKey => (_encodedKey ??= (object?)YamlEncodedKey.TryCreate(WireName) ?? s_noEncodedKey) as YamlEncodedKey;
 #endif
 }

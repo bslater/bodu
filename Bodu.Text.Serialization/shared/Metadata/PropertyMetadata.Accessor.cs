@@ -94,7 +94,15 @@ internal sealed partial class PropertyMetadata
             writer.WritePropertyName(property.EncodedKey);
             _converter.Write(writer, value, options);
 #else
+#if YAML
+            // A key formatted once is copied; a wire name with no encoded form is written, and rejected, as it always was.
+            if (property.EncodedKey is { } key)
+                writer.WritePropertyName(key);
+            else
+                writer.WritePropertyName(property.WireName);
+#else
             writer.WritePropertyName(property.WireName);
+#endif
 
             FormatWriteStack? state = writer.WriteStack;
             state?.PushPath(property.WireName);

@@ -152,9 +152,15 @@ public abstract class YamlConverter<T>
             writer.WriteNull();
             return;
         }
-#endif
 
+        // The serializer writes through its writer only inside its own call of this method, at the root, so the writer
+        // counts the calls in progress and returns its pooled state once the serializer's call has returned.
+        writer.EnterConverterCall();
+        Write(writer, (T)value, options);
+        writer.ExitConverterCall();
+#else
         Write(writer, (T)value!, options);
+#endif
     }
 
     /// <summary>

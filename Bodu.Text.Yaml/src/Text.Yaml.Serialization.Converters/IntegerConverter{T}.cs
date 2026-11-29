@@ -61,6 +61,51 @@ internal sealed class IntegerConverter<T>
     /// <inheritdoc />
     public override void Write(Utf8YamlWriter writer, T value, YamlSerializerOptions options)
     {
+        // The widths that fit the writer's signed 64-bit integer surface are written directly. Each test is of the type
+        // the converter is compiled for, so it folds to a constant and the value reaches the writer without being
+        // boxed, which Convert.ToInt64 would do.
+        if (typeof(T) == typeof(int))
+        {
+            writer.WriteInteger((int)(object)value);
+            return;
+        }
+
+        if (typeof(T) == typeof(long))
+        {
+            writer.WriteInteger((long)(object)value);
+            return;
+        }
+
+        if (typeof(T) == typeof(short))
+        {
+            writer.WriteInteger((short)(object)value);
+            return;
+        }
+
+        if (typeof(T) == typeof(uint))
+        {
+            writer.WriteInteger((uint)(object)value);
+            return;
+        }
+
+        if (typeof(T) == typeof(ushort))
+        {
+            writer.WriteInteger((ushort)(object)value);
+            return;
+        }
+
+        if (typeof(T) == typeof(byte))
+        {
+            writer.WriteInteger((byte)(object)value);
+            return;
+        }
+
+        if (typeof(T) == typeof(sbyte))
+        {
+            writer.WriteInteger((sbyte)(object)value);
+            return;
+        }
+
         // The widths whose range exceeds the writer's signed 64-bit integer surface fall back to invariant text,
         // and the native-sized types are not IConvertible, so both route around Convert.ToInt64.
         switch (value)

@@ -78,8 +78,9 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
             return;
         }
 
-        // The set that detects two keys with the same text is reused across the write's dictionaries.
-        HashSet<string> seen = state?.RentKeySet() ?? new HashSet<string>(StringComparer.Ordinal);
+        // The set that detects two keys with the same text is reused across the write's dictionaries. A dictionary
+        // whose distinct keys cannot share a text needs none.
+        HashSet<string>? seen = HasDistinctKeyTexts(value) ? null : state?.RentKeySet() ?? new HashSet<string>(StringComparer.Ordinal);
         try
         {
             writer.WriteStartMapping();
@@ -89,7 +90,7 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
                     break;
 
                 string keyText = FormatKey(entry.Key);
-                if (!seen.Add(keyText))
+                if (seen is not null && !seen.Add(keyText))
                 {
                     throw new YamlSerializationException(string.Format(
                         CultureInfo.CurrentCulture, YamlResourceStrings.Op_Invalid_YamlDuplicateDictionaryKey, keyText));
@@ -111,8 +112,41 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
             if (state is not null)
             {
                 state.ExitReference(value);
-                state.ReturnKeySet(seen);
+                if (seen is not null)
+                    state.ReturnKeySet(seen);
             }
         }
+    }
+
+    /// <summary>
+    /// Determines whether no two of a dictionary's keys can be written as the same text, so the check for a repeated
+    /// key text can be skipped.
+    /// </summary>
+    /// <param name="value">The dictionary.</param>
+    /// <returns>
+    /// <see langword="true" /> when the dictionary is exactly a <see cref="Dictionary{TKey, TValue}" /> whose comparer
+    /// is one of the framework's, under which keys with the same text are equal, and its keys' text is their invariant
+    /// text, which differs for different keys; otherwise <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// The dictionary holds keys that differ under its comparer, and the framework's comparers find two identical
+    /// strings, or two equal values, equal, so the keys of such a dictionary are different values and their texts
+    /// differ. An enumeration's key is written by its name, which a naming policy could give two values alike, so it is
+    /// always checked.
+    /// </remarks>
+    private bool HasDistinctKeyTexts(TDictionary value)
+    {
+        if (_keyKind == DictionaryKeyKind.Enum || value.GetType() != typeof(Dictionary<TKey, TValue>))
+            return false;
+
+        IEqualityComparer<TKey> comparer = ((Dictionary<TKey, TValue>)(object)value).Comparer;
+        if (ReferenceEquals(comparer, EqualityComparer<TKey>.Default))
+            return true;
+
+        return typeof(TKey) == typeof(string)
+            && (ReferenceEquals(comparer, StringComparer.Ordinal)
+                || ReferenceEquals(comparer, StringComparer.OrdinalIgnoreCase)
+                || ReferenceEquals(comparer, StringComparer.InvariantCulture)
+                || ReferenceEquals(comparer, StringComparer.InvariantCultureIgnoreCase));
     }
 }

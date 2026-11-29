@@ -145,7 +145,8 @@ internal sealed partial class ObjectConverter<T>
         {
             (value as IOnSerializing)?.OnSerializing();
 
-            TypeMetadata metadata = options.GetTypeMetadata(typeof(T));
+            WriteMetadata cached = GetWriteMetadata(options);
+            TypeMetadata metadata = cached.Metadata;
 
             writer.WriteStartMapping();
             foreach (PropertyMetadata property in metadata.Properties)
@@ -159,7 +160,7 @@ internal sealed partial class ObjectConverter<T>
             if (state is { HasFailure: true })
                 return;
 
-            WriteExtensionData(writer, metadata, value!, options);
+            WriteExtensionData(writer, cached, value!, options);
 
             if (state is { HasFailure: true })
                 return;
@@ -180,15 +181,15 @@ internal sealed partial class ObjectConverter<T>
     /// key collides with a declared member's wire name.
     /// </summary>
     /// <param name="writer">The destination writer, positioned inside the open mapping.</param>
-    /// <param name="metadata">The type metadata.</param>
+    /// <param name="cached">The type metadata and the declared wire names, cached for the options.</param>
     /// <param name="value">The instance being written.</param>
     /// <param name="options">The serializer options.</param>
     /// <exception cref="YamlSerializationException">
     /// Thrown when an extension-data key collides with a declared member's wire name.
     /// </exception>
-    private static void WriteExtensionData(Utf8YamlWriter writer, TypeMetadata metadata, T value, YamlSerializerOptions options)
+    private static void WriteExtensionData(Utf8YamlWriter writer, WriteMetadata cached, T value, YamlSerializerOptions options)
     {
-        if (metadata.ExtensionData is not { } member)
+        if (cached.Metadata.ExtensionData is not { } member)
             return;
 
         if (member.GetValue(value!) is not IDictionary<string, object?> entries || entries.Count == 0)
@@ -198,9 +199,7 @@ internal sealed partial class ObjectConverter<T>
 
         // The collision check covers every declared wire name - including members omitted from this document by an
         // ignore condition - matching the walker's contract that extension data never shadows a declared member.
-        var declared = new HashSet<string>(StringComparer.Ordinal);
-        foreach (PropertyMetadata property in metadata.Properties)
-            declared.Add(property.WireName);
+        HashSet<string> declared = cached.DeclaredWireNames!;
 
         foreach (KeyValuePair<string, object?> entry in entries)
         {
