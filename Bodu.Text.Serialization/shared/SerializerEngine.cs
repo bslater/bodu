@@ -6,6 +6,11 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+#if BENCODE
+using Bodu.Text.Bencode.Serialization.Converters;
+#elif TOML
+using Bodu.Text.Toml.Serialization.Converters;
+#endif
 
 #if BENCODE
 namespace Bodu.Text.Bencode.Serialization;
@@ -104,6 +109,8 @@ internal static class SerializerEngine
         if (!reader.Read())
             throw new FormatSerializationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_UnexpectedEndOfInput, typeof(T)));
 
-        return (T)converter.ReadAsObject(ref reader, typeof(T), options)!;
+        // A converter of the declared type itself reads the value typed, so a value type is not boxed; any other reads it
+        // as an object, as every converter once did.
+        return new TypedConverter<T>(converter).Read(ref reader, options);
     }
 }
