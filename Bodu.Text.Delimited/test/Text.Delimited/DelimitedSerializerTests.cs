@@ -762,4 +762,284 @@ public partial class DelimitedSerializerTests
         /// <value>The first column's text.</value>
         public string A { get; set; }
     }
+
+    /// <summary>
+    /// A record of one member of a given type, which the binding tests write and read for every scalar type.
+    /// </summary>
+    /// <typeparam name="T">The type of the member.</typeparam>
+    public sealed class One<T>
+    {
+        /// <summary>Gets or sets the member.</summary>
+        /// <value>The value.</value>
+        public T Value { get; set; } = default!;
+    }
+
+    /// <summary>
+    /// A record that logs its construction, its deserialization callbacks and each setter it runs, in the order they run.
+    /// </summary>
+    public sealed class OrderLoggingRecord : Bodu.Text.Serialization.IOnDeserializing, Bodu.Text.Serialization.IOnDeserialized
+    {
+        /// <summary>The number of instances made on the current thread.</summary>
+        [ThreadStatic]
+        private static int s_constructed;
+
+        /// <summary>The events, in the order they ran.</summary>
+        private readonly List<string> _log = [];
+
+        /// <summary>The value of <see cref="First" />.</summary>
+        private int _first;
+
+        /// <summary>The value of <see cref="Second" />.</summary>
+        private string _second = string.Empty;
+
+        /// <summary>The value of <see cref="Third" />.</summary>
+        private double? _third;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="OrderLoggingRecord" /> class, logging its construction.
+        /// </summary>
+        public OrderLoggingRecord()
+        {
+            s_constructed++;
+            _log.Add("ctor");
+        }
+
+        /// <summary>Gets the number of instances made on the current thread.</summary>
+        /// <value>The number of instances.</value>
+        public static int Constructed => s_constructed;
+
+        /// <summary>Gets or sets the first member, logging each value set.</summary>
+        /// <value>The value.</value>
+        public int First
+        {
+            get => _first;
+            set
+            {
+                _log.Add("First=" + value.ToString(CultureInfo.InvariantCulture));
+                _first = value;
+            }
+        }
+
+        /// <summary>Gets or sets the second member, logging each value set.</summary>
+        /// <value>The value.</value>
+        public string Second
+        {
+            get => _second;
+            set
+            {
+                _log.Add("Second=" + value);
+                _second = value;
+            }
+        }
+
+        /// <summary>Gets or sets the third member, logging each value set.</summary>
+        /// <value>The value.</value>
+        public double? Third
+        {
+            get => _third;
+            set
+            {
+                _log.Add("Third=" + (value?.ToString("R", CultureInfo.InvariantCulture) ?? "null"));
+                _third = value;
+            }
+        }
+
+        /// <summary>Gets the events logged, in the order they ran.</summary>
+        /// <returns>The events.</returns>
+        public IReadOnlyList<string> GetLog() => _log;
+
+        /// <inheritdoc />
+        public void OnDeserializing() => _log.Add("OnDeserializing");
+
+        /// <inheritdoc />
+        public void OnDeserialized() => _log.Add("OnDeserialized");
+    }
+
+    /// <summary>
+    /// A record whose getter throws for one value, so that a test can stop a serialization in the middle of a record.
+    /// </summary>
+    public sealed class ThrowingGetterRecord
+    {
+        /// <summary>The value of <see cref="Second" />.</summary>
+        private int _second;
+
+        /// <summary>Gets or sets the first column.</summary>
+        /// <value>The value.</value>
+        public int First { get; set; }
+
+        /// <summary>Gets or sets the second column, whose getter throws for 13.</summary>
+        /// <value>The value.</value>
+        /// <exception cref="InvalidOperationException">The value is 13.</exception>
+        public int Second
+        {
+            get => _second == 13 ? throw new InvalidOperationException("The getter failed.") : _second;
+            set => _second = value;
+        }
+    }
+
+    /// <summary>
+    /// A record of forty columns.
+    /// </summary>
+    public sealed class FortyMemberRecord
+    {
+        /// <summary>Gets or sets column 0.</summary>
+        /// <value>The value.</value>
+        public int M00 { get; set; }
+
+        /// <summary>Gets or sets column 1.</summary>
+        /// <value>The value.</value>
+        public int M01 { get; set; }
+
+        /// <summary>Gets or sets column 2.</summary>
+        /// <value>The value.</value>
+        public int M02 { get; set; }
+
+        /// <summary>Gets or sets column 3.</summary>
+        /// <value>The value.</value>
+        public int M03 { get; set; }
+
+        /// <summary>Gets or sets column 4.</summary>
+        /// <value>The value.</value>
+        public int M04 { get; set; }
+
+        /// <summary>Gets or sets column 5.</summary>
+        /// <value>The value.</value>
+        public int M05 { get; set; }
+
+        /// <summary>Gets or sets column 6.</summary>
+        /// <value>The value.</value>
+        public int M06 { get; set; }
+
+        /// <summary>Gets or sets column 7.</summary>
+        /// <value>The value.</value>
+        public int M07 { get; set; }
+
+        /// <summary>Gets or sets column 8.</summary>
+        /// <value>The value.</value>
+        public int M08 { get; set; }
+
+        /// <summary>Gets or sets column 9.</summary>
+        /// <value>The value.</value>
+        public int M09 { get; set; }
+
+        /// <summary>Gets or sets column 10.</summary>
+        /// <value>The value.</value>
+        public int M10 { get; set; }
+
+        /// <summary>Gets or sets column 11.</summary>
+        /// <value>The value.</value>
+        public int M11 { get; set; }
+
+        /// <summary>Gets or sets column 12.</summary>
+        /// <value>The value.</value>
+        public int M12 { get; set; }
+
+        /// <summary>Gets or sets column 13.</summary>
+        /// <value>The value.</value>
+        public int M13 { get; set; }
+
+        /// <summary>Gets or sets column 14.</summary>
+        /// <value>The value.</value>
+        public int M14 { get; set; }
+
+        /// <summary>Gets or sets column 15.</summary>
+        /// <value>The value.</value>
+        public int M15 { get; set; }
+
+        /// <summary>Gets or sets column 16.</summary>
+        /// <value>The value.</value>
+        public int M16 { get; set; }
+
+        /// <summary>Gets or sets column 17.</summary>
+        /// <value>The value.</value>
+        public int M17 { get; set; }
+
+        /// <summary>Gets or sets column 18.</summary>
+        /// <value>The value.</value>
+        public int M18 { get; set; }
+
+        /// <summary>Gets or sets column 19.</summary>
+        /// <value>The value.</value>
+        public int M19 { get; set; }
+
+        /// <summary>Gets or sets column 20.</summary>
+        /// <value>The value.</value>
+        public int M20 { get; set; }
+
+        /// <summary>Gets or sets column 21.</summary>
+        /// <value>The value.</value>
+        public int M21 { get; set; }
+
+        /// <summary>Gets or sets column 22.</summary>
+        /// <value>The value.</value>
+        public int M22 { get; set; }
+
+        /// <summary>Gets or sets column 23.</summary>
+        /// <value>The value.</value>
+        public int M23 { get; set; }
+
+        /// <summary>Gets or sets column 24.</summary>
+        /// <value>The value.</value>
+        public int M24 { get; set; }
+
+        /// <summary>Gets or sets column 25.</summary>
+        /// <value>The value.</value>
+        public int M25 { get; set; }
+
+        /// <summary>Gets or sets column 26.</summary>
+        /// <value>The value.</value>
+        public int M26 { get; set; }
+
+        /// <summary>Gets or sets column 27.</summary>
+        /// <value>The value.</value>
+        public int M27 { get; set; }
+
+        /// <summary>Gets or sets column 28.</summary>
+        /// <value>The value.</value>
+        public int M28 { get; set; }
+
+        /// <summary>Gets or sets column 29.</summary>
+        /// <value>The value.</value>
+        public int M29 { get; set; }
+
+        /// <summary>Gets or sets column 30.</summary>
+        /// <value>The value.</value>
+        public int M30 { get; set; }
+
+        /// <summary>Gets or sets column 31.</summary>
+        /// <value>The value.</value>
+        public int M31 { get; set; }
+
+        /// <summary>Gets or sets column 32.</summary>
+        /// <value>The value.</value>
+        public int M32 { get; set; }
+
+        /// <summary>Gets or sets column 33.</summary>
+        /// <value>The value.</value>
+        public int M33 { get; set; }
+
+        /// <summary>Gets or sets column 34.</summary>
+        /// <value>The value.</value>
+        public int M34 { get; set; }
+
+        /// <summary>Gets or sets column 35.</summary>
+        /// <value>The value.</value>
+        public int M35 { get; set; }
+
+        /// <summary>Gets or sets column 36.</summary>
+        /// <value>The value.</value>
+        public int M36 { get; set; }
+
+        /// <summary>Gets or sets column 37.</summary>
+        /// <value>The value.</value>
+        public int M37 { get; set; }
+
+        /// <summary>Gets or sets column 38.</summary>
+        /// <value>The value.</value>
+        public int M38 { get; set; }
+
+        /// <summary>Gets or sets column 39.</summary>
+        /// <value>The value.</value>
+        public int M39 { get; set; }
+    }
 }

@@ -14,6 +14,9 @@ namespace Bodu.Text.Delimited;
 /// </summary>
 public partial class DelimitedSerializerTests
 {
+    /// <summary>The last object an allocation test made, kept so that the allocation cannot be optimized away.</summary>
+    private static object? s_allocated;
+
     /// <summary>The number of records each allocation measurement writes or reads.</summary>
     private const int AllocationRecordCount = 1000;
 
@@ -56,6 +59,26 @@ public partial class DelimitedSerializerTests
         long allocated = MeasureAllocations(() => DelimitedSerializer.Deserialize<string[]>(document.AsSpan()));
 
         Assert.IsLessThanOrEqualTo((AllocationRecordCount * 424L) + (64 * 1024), allocated, $"Allocated {allocated} B; .NET {Environment.Version}.");
+    }
+
+    /// <summary>
+    /// Verifies that each further record of ten numbers that deserializing reads allocates exactly the record and the
+    /// list's slot for it: its fields are bound from their ranges, without a string, an array or a boxed value.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRecordsHaveTenNumbers_ShouldAllocateOnlyEachRecordAndItsSlot()
+    {
+        List<TenNumberRecord> records = CreateTenNumberRecords();
+        byte[] half = System.Text.Encoding.UTF8.GetBytes(DelimitedSerializer.Serialize(records.Take(AllocationRecordCount / 2)));
+        byte[] whole = System.Text.Encoding.UTF8.GetBytes(DelimitedSerializer.Serialize(records));
+
+        long recordBytes = MeasureAllocations(() => s_allocated = new TenNumberRecord());
+        long halfBytes = MeasureAllocations(() => s_allocated = DelimitedSerializer.Deserialize<TenNumberRecord>(half.AsSpan()));
+        long wholeBytes = MeasureAllocations(() => s_allocated = DelimitedSerializer.Deserialize<TenNumberRecord>(whole.AsSpan()));
+
+        int further = AllocationRecordCount - (AllocationRecordCount / 2);
+        Assert.AreEqual(further * (recordBytes + IntPtr.Size), wholeBytes - halfBytes, $"Half: {halfBytes} B; whole: {wholeBytes} B; .NET {Environment.Version}.");
+        Assert.IsInstanceOfType<List<TenNumberRecord>>(s_allocated);
     }
 
     /// <summary>
