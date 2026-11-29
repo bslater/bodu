@@ -33,7 +33,7 @@ namespace Bodu.Text.Bencode.Nodes;
 /// files.Add(BencodeValue.Create("c.txt"));
 ///
 /// var root = new BencodeObject { ["files"] = files };
-/// byte[] encoded = root.ToUtf8Bytes();   // d5:filesl5:a.txt5:b.txt5:c.txtee
+/// byte[] encoded = root.ToByteArray();   // d5:filesl5:a.txt5:b.txt5:c.txtee
 ///]]>
 /// </code>
 /// </example>
