@@ -6,6 +6,7 @@
 
 using System.Globalization;
 using System.Numerics;
+using System.Text;
 
 namespace Bodu.Text.Serialization;
 
@@ -38,6 +39,16 @@ internal static partial class FlatScalarCodecs
         /// <inheritdoc />
         internal override bool TryParse(ReadOnlySpan<char> text, InvariantScalarCodec.Policy policy, out TNumber value) =>
             TNumber.TryParse(text, _styles, CultureInfo.InvariantCulture, out value);
+
+        /// <inheritdoc />
+        /// <remarks>
+        /// ASCII text, which decodes to the same characters, is parsed from its bytes by the UTF-8 parser, which shares
+        /// the character parser's code; any other text is decoded first.
+        /// </remarks>
+        internal override bool TryParseUtf8(ReadOnlySpan<byte> utf8, InvariantScalarCodec.Policy policy, out TNumber value) =>
+            Ascii.IsValid(utf8)
+                ? TNumber.TryParse(utf8, _styles, CultureInfo.InvariantCulture, out value)
+                : base.TryParseUtf8(utf8, policy, out value);
 
         /// <inheritdoc />
         internal override FlatFormatResult Format(TNumber value, InvariantScalarCodec.Policy policy, Span<byte> utf8, out int bytesWritten, out string? text)

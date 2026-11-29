@@ -290,6 +290,13 @@ public static partial class IniSerializer
             return;
         }
 
+        if (Utf8IniWriter.IsWritableValue(text!))
+        {
+            writer.WriteStringEntry(member.NameUtf8, text!);
+            return;
+        }
+
+        // The writer refuses the value, as it always has, once the key has been written.
         writer.WriteKeyUtf8(member.NameUtf8);
         WriteEntryValue(ref writer, sectionName, member.Name, text!);
     }
@@ -726,7 +733,7 @@ public static partial class IniSerializer
         for (int entry = table.FirstEntry(section); entry >= 0; entry = table.NextEntry(entry))
         {
             // Documents usually list keys in member order, so the member after the last one named is tried first.
-            int count = lookup.Match(table.GetKey(entry), hint, matches);
+            int count = lookup.Match(table.GetKey(entry), table.IsKeyAscii(entry), hint, matches);
             for (int i = 0; i < count; i++)
             {
                 int member = matches[i];
@@ -893,6 +900,10 @@ public static partial class IniSerializer
     [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
     private static void ThrowIfRootNotSupported(Type rootType, IniSerializerOptions options)
     {
+        // A root type that passed every check below passes it again, so it is checked once per options instance.
+        if (options.SupportedRootTypes.ContainsKey(rootType))
+            return;
+
         if (FlatBinding.TryGetStringKeyedDictionary(rootType, out _))
             return;
 
@@ -901,19 +912,21 @@ public static partial class IniSerializer
 
         // A root of a nullable structure is read into the structure, so the structure's members are checked.
         Type type = Nullable.GetUnderlyingType(rootType) ?? rootType;
-        if (options.CheckedRootTypes.ContainsKey(type))
-            return;
-
-        foreach (FlatMemberDescriptor member in GetMembers(type, options))
+        if (!options.CheckedRootTypes.ContainsKey(type))
         {
-            if (member.IsScalar)
-                continue;
+            foreach (FlatMemberDescriptor member in GetMembers(type, options))
+            {
+                if (member.IsScalar)
+                    continue;
 
-            ThrowIfNotSection(member);
-            ThrowIfSectionNotSupported(member.MemberType, options);
+                ThrowIfNotSection(member);
+                ThrowIfSectionNotSupported(member.MemberType, options);
+            }
+
+            options.CheckedRootTypes.TryAdd(type, true);
         }
 
-        options.CheckedRootTypes.TryAdd(type, true);
+        options.SupportedRootTypes.TryAdd(rootType, true);
     }
 
     /// <summary>

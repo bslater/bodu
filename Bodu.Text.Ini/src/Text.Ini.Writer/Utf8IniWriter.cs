@@ -272,6 +272,37 @@ public ref struct Utf8IniWriter
             && !name.Contains('=');
 
     /// <summary>
+    /// Determines whether <see cref="WriteString(string)" /> writes a value rather than refusing it.
+    /// </summary>
+    /// <param name="value">The value to test, which is not <see langword="null" />.</param>
+    /// <returns>
+    /// <see langword="true" /> when the value holds no carriage return or line feed and neither begins nor ends with a
+    /// space or a tab; otherwise <see langword="false" />.
+    /// </returns>
+    internal static bool IsWritableValue(string value) =>
+        !value.AsSpan().ContainsAny('\r', '\n')
+            && (value.Length == 0 || (value[0] is not (' ' or '\t') && value[^1] is not (' ' or '\t')));
+
+    /// <summary>
+    /// Writes one <c>key=value</c> line of a key that <see cref="IsKey(string)" /> accepts, from its UTF-8 bytes, and a
+    /// value that <see cref="IsWritableValue(string)" /> accepts, as <see cref="WritePropertyName(string)" /> and
+    /// <see cref="WriteString(string)" /> write them, in one write to the destination.
+    /// </summary>
+    /// <param name="utf8Name">The UTF-8 bytes of a name <see cref="IsKey(string)" /> accepts.</param>
+    /// <param name="value">A value <see cref="IsWritableValue(string)" /> accepts.</param>
+    internal void WriteStringEntry(scoped ReadOnlySpan<byte> utf8Name, string value)
+    {
+        int length = utf8Name.Length + Encoding.UTF8.GetByteCount(value) + 2;
+        Span<byte> destination = _sink.GetSpan(length);
+
+        utf8Name.CopyTo(destination);
+        destination[utf8Name.Length] = (byte)'=';
+        int written = Encoding.UTF8.GetBytes(value, destination[(utf8Name.Length + 1)..]);
+        destination[utf8Name.Length + 1 + written] = (byte)'\n';
+        _sink.Advance(length);
+    }
+
+    /// <summary>
     /// Writes a key that <see cref="IsKey(string)" /> accepts, from its UTF-8 bytes, followed by the <c>=</c>
     /// assignment, as <see cref="WritePropertyName(string)" /> writes it.
     /// </summary>

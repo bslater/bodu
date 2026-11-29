@@ -57,6 +57,9 @@ public ref struct Utf8DotEnvReader
     /// <summary>The bytes at which the scan of a double-quoted value stops: a quote, a backslash, a CR and a LF.</summary>
     private static readonly SearchValues<byte> s_doubleQuotedStops = SearchValues.Create("\"\\\r\n"u8);
 
+    /// <summary>The bytes that may continue a key: the ASCII letters and digits and <c>_</c>, <c>[A-Za-z0-9_]</c>.</summary>
+    private static readonly SearchValues<byte> s_keyContinue = SearchValues.Create("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz"u8);
+
     /// <summary>The source bytes being read.</summary>
     private readonly ReadOnlySpan<byte> _data;
 
@@ -623,9 +626,8 @@ public ref struct Utf8DotEnvReader
         }
 
         int keyStart = _position;
-        _position++;
-        while (_position < _data.Length && IsKeyContinue(_data[_position]))
-            _position++;
+        int keyRest = _data[(_position + 1)..].IndexOfAnyExcept(s_keyContinue);
+        _position = keyRest < 0 ? _data.Length : _position + 1 + keyRest;
 
         int keyLength = _position - keyStart;
 
@@ -974,14 +976,6 @@ public ref struct Utf8DotEnvReader
     /// <returns><see langword="true" /> when the byte begins a key.</returns>
     private static bool IsKeyStart(byte b) =>
         b is >= (byte)'A' and <= (byte)'Z' or >= (byte)'a' and <= (byte)'z' or (byte)'_';
-
-    /// <summary>
-    /// Determines whether a byte is a valid key-continuation character (<c>[A-Za-z0-9_]</c>).
-    /// </summary>
-    /// <param name="b">The byte to test.</param>
-    /// <returns><see langword="true" /> when the byte may continue a key.</returns>
-    private static bool IsKeyContinue(byte b) =>
-        IsKeyStart(b) || b is >= (byte)'0' and <= (byte)'9';
 
     /// <summary>
     /// Determines whether an ASCII byte is whitespace other than a line break: a space, tab, vertical tab or form feed.

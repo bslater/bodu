@@ -34,6 +34,9 @@ public ref struct Utf8DotEnvWriter
     /// <summary>The characters a double-quoted value escapes: a quote, a backslash, a line feed, a carriage return and a tab.</summary>
     private static readonly SearchValues<char> s_escapedCharacters = SearchValues.Create("\"\\\n\r\t");
 
+    /// <summary>The characters that can make a value need quoting wherever they fall: a line feed, a carriage return, a quote, a backslash and a <c>#</c>.</summary>
+    private static readonly SearchValues<char> s_quotingCharacters = SearchValues.Create("\n\r\"\\#");
+
     /// <summary>The writer options.</summary>
     private readonly DotEnvWriterOptions _options;
 
@@ -318,6 +321,36 @@ public ref struct Utf8DotEnvWriter
     }
 
     /// <summary>
+    /// Writes one <c>KEY=VALUE</c> line of a key that <see cref="IsKey(string)" /> accepts, from its UTF-8 bytes, and a
+    /// string value, as <see cref="WritePropertyName(string)" /> and <see cref="WriteString(string)" /> write them, in
+    /// one write to the destination when the value needs no quoting.
+    /// </summary>
+    /// <param name="utf8Name">The UTF-8 bytes of a name <see cref="IsKey(string)" /> accepts.</param>
+    /// <param name="value">The value, which is not <see langword="null" />.</param>
+    internal void WriteStringEntry(scoped ReadOnlySpan<byte> utf8Name, string value)
+    {
+        if (NeedsQuoting(value))
+        {
+            WriteKeyUtf8(utf8Name);
+            WriteQuoted(value);
+            _sink.WriteRaw("\n"u8);
+            return;
+        }
+
+        ReadOnlySpan<byte> prefix = _options.WriteExportPrefix ? "export "u8 : default;
+        int length = prefix.Length + utf8Name.Length + Encoding.UTF8.GetByteCount(value) + 2;
+        Span<byte> destination = _sink.GetSpan(length);
+
+        prefix.CopyTo(destination);
+        utf8Name.CopyTo(destination[prefix.Length..]);
+        int position = prefix.Length + utf8Name.Length;
+        destination[position++] = (byte)'=';
+        position += Encoding.UTF8.GetBytes(value, destination[position..]);
+        destination[position] = (byte)'\n';
+        _sink.Advance(length);
+    }
+
+    /// <summary>
     /// Writes one comment line: the <c>#</c> prefix, the text and a line feed.
     /// </summary>
     /// <param name="line">The text of the line, which holds no line break.</param>
@@ -380,14 +413,17 @@ public ref struct Utf8DotEnvWriter
         if (value[0] is '"' or '\'')
             return true;
 
-        for (int i = 0; i < value.Length; i++)
+        // A line break, a quote or a backslash always needs quoting, and a '#' only after white space, so the search
+        // stops at each of them and goes on past a '#' that follows anything else.
+        int from = 0;
+        int index;
+        while ((index = value.AsSpan(from).IndexOfAny(s_quotingCharacters)) >= 0)
         {
-            char c = value[i];
-            if (c is '\n' or '\r' or '"' or '\\')
+            index += from;
+            if (value[index] != '#' || (index > 0 && char.IsWhiteSpace(value[index - 1])))
                 return true;
 
-            if (c == '#' && i > 0 && char.IsWhiteSpace(value[i - 1]))
-                return true;
+            from = index + 1;
         }
 
         return false;

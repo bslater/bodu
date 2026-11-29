@@ -8,6 +8,8 @@ using System.Buffers;
 using System.Globalization;
 using System.Text;
 
+using Bodu.Text.Serialization;
+
 namespace Bodu.Text.Ini.Reader;
 
 /// <summary>
@@ -22,9 +24,9 @@ namespace Bodu.Text.Ini.Reader;
 /// that two invalid UTF-8 sequences that both decode to U+FFFD are the same key, as they are as strings.
 /// </para>
 /// <para>
-/// The table is a <see langword="ref" /> structure that its creator owns: it rents its storage from
-/// <see cref="ArrayPool{T}.Shared" />, holds no reference to any object but those arrays, and returns them on
-/// <see cref="Dispose" />, which the creator calls in a <see langword="finally" /> block, whatever is thrown.
+/// The table is a <see langword="ref" /> structure that its creator owns: it takes its storage from the last table its
+/// thread disposed, or makes its own, holds no reference to any object but those arrays, and leaves them for the next
+/// table on <see cref="Dispose" />, which the creator calls in a <see langword="finally" /> block, whatever is thrown.
 /// </para>
 /// </remarks>
 internal ref partial struct IniEntryTable
@@ -34,6 +36,28 @@ internal ref partial struct IniEntryTable
 
     /// <summary>The longest text decoded onto the stack to compare it; longer text is decoded into a rented buffer.</summary>
     private const int StackDecodeLength = 128;
+
+    /// <summary>The most entries whose storage a thread keeps for its next table; a larger table's is let go.</summary>
+    private const int MaxKeptEntries = 1024;
+
+    /// <summary>The most sections whose storage a thread keeps for its next table; a larger table's is let go.</summary>
+    private const int MaxKeptSections = 256;
+
+    /// <summary>The entry storage the last table the thread disposed left for the next, or <see langword="null" /> while a table holds it.</summary>
+    [ThreadStatic]
+    private static Entry[]? s_keptEntries;
+
+    /// <summary>The section storage the last table the thread disposed left for the next, or <see langword="null" /> while a table holds it.</summary>
+    [ThreadStatic]
+    private static Section[]? s_keptSections;
+
+    /// <summary>The entry buckets the last table the thread disposed left for the next, or <see langword="null" /> while a table holds them.</summary>
+    [ThreadStatic]
+    private static int[]? s_keptEntryBuckets;
+
+    /// <summary>The section buckets the last table the thread disposed left for the next, or <see langword="null" /> while a table holds them.</summary>
+    [ThreadStatic]
+    private static int[]? s_keptSectionBuckets;
 
     /// <summary>The source bytes the ranges index.</summary>
     private readonly ReadOnlySpan<byte> _source;
@@ -67,15 +91,31 @@ internal ref partial struct IniEntryTable
     /// global section.
     /// </summary>
     /// <param name="source">The INI source bytes, which the table's ranges index.</param>
+    /// <remarks>
+    /// The table takes the storage the last table on the thread left, so that a document on a thread that has read one
+    /// before allocates nothing, and leaves the thread's slot empty while it holds it, so that a table created while
+    /// another is in use, by a nested call, makes its own.
+    /// </remarks>
     internal IniEntryTable(ReadOnlySpan<byte> source)
     {
         _source = source;
-        _entries = ArrayPool<Entry>.Shared.Rent(16);
-        _sections = ArrayPool<Section>.Shared.Rent(4);
-        _entryBuckets = RentBuckets(32);
-        _sectionBuckets = RentBuckets(8);
+        _entries = s_keptEntries ?? new Entry[16];
+        _sections = s_keptSections ?? new Section[4];
+        int[] entryBuckets = s_keptEntryBuckets ?? new int[32];
+        int[] sectionBuckets = s_keptSectionBuckets ?? new int[8];
+        s_keptEntries = null;
+        s_keptSections = null;
+        s_keptEntryBuckets = null;
+        s_keptSectionBuckets = null;
+
+        // A table starts with the fewest buckets, whatever the storage left behind holds, and empties only those.
+        _entryBuckets = entryBuckets;
+        _sectionBuckets = sectionBuckets;
         _entryBucketCount = 32;
         _sectionBucketCount = 8;
+        entryBuckets.AsSpan(0, _entryBucketCount).Fill(-1);
+        sectionBuckets.AsSpan(0, _sectionBucketCount).Fill(-1);
+
         _sections[GlobalSection] = new Section { First = -1, Last = -1, BucketNext = -1 };
         _sectionCount = 1;
     }
@@ -149,7 +189,8 @@ internal ref partial struct IniEntryTable
             }
         }
 
-        for (int entry = FirstEntry(GlobalSection); entry >= 0; entry = NextEntry(entry))
+        // Only a named section can collide with a global key.
+        for (int entry = _sectionCount > 1 ? FirstEntry(GlobalSection) : -1; entry >= 0; entry = NextEntry(entry))
         {
             ref Entry global = ref _entries[entry];
             if (FindSection(global.KeyStart, global.KeyLength, global.KeyHash, global.KeyIsAscii) >= 0)
@@ -182,6 +223,13 @@ internal ref partial struct IniEntryTable
     internal readonly ReadOnlySpan<byte> GetKey(int entry) => _source.Slice(_entries[entry].KeyStart, _entries[entry].KeyLength);
 
     /// <summary>
+    /// Gets a value indicating whether an entry's key is ASCII.
+    /// </summary>
+    /// <param name="entry">The index of the entry.</param>
+    /// <returns><see langword="true" /> when every byte of the key is ASCII.</returns>
+    internal readonly bool IsKeyAscii(int entry) => _entries[entry].KeyIsAscii;
+
+    /// <summary>
     /// Gets the bytes of an entry's value: the value the duplicate-key policy kept.
     /// </summary>
     /// <param name="entry">The index of the entry.</param>
@@ -196,14 +244,27 @@ internal ref partial struct IniEntryTable
     internal readonly ReadOnlySpan<byte> GetSectionName(int section) => _source.Slice(_sections[section].NameStart, _sections[section].NameLength);
 
     /// <summary>
-    /// Returns the table's rented storage to the pool. The table must not be used afterwards.
+    /// Leaves the table's storage for the next table the thread creates, unless it has grown beyond what a thread
+    /// keeps. The table must not be used afterwards.
     /// </summary>
+    /// <remarks>
+    /// The storage holds only offsets, lengths, hashes and links, never a reference to an object, so nothing is
+    /// cleared.
+    /// </remarks>
     internal void Dispose()
     {
-        ArrayPool<Entry>.Shared.Return(_entries);
-        ArrayPool<Section>.Shared.Return(_sections);
-        ArrayPool<int>.Shared.Return(_entryBuckets);
-        ArrayPool<int>.Shared.Return(_sectionBuckets);
+        if (_entries.Length <= MaxKeptEntries)
+            s_keptEntries = _entries;
+
+        if (_sections.Length <= MaxKeptSections)
+            s_keptSections = _sections;
+
+        if (_entryBuckets.Length <= MaxKeptEntries * 2)
+            s_keptEntryBuckets = _entryBuckets;
+
+        if (_sectionBuckets.Length <= MaxKeptSections * 2)
+            s_keptSectionBuckets = _sectionBuckets;
+
         _entries = [];
         _sections = [];
         _entryBuckets = [];
@@ -211,7 +272,7 @@ internal ref partial struct IniEntryTable
     }
 
     /// <summary>
-    /// Rents an array twice as long as a full one, copies its items into it, and returns the full one to the pool.
+    /// Makes an array twice as long as a full one and copies its items into it.
     /// </summary>
     /// <typeparam name="T">The item type.</typeparam>
     /// <param name="array">The full array.</param>
@@ -219,24 +280,9 @@ internal ref partial struct IniEntryTable
     /// <returns>The longer array.</returns>
     private static T[] Grow<T>(T[] array, int count)
     {
-        T[] grown = ArrayPool<T>.Shared.Rent(array.Length * 2);
+        var grown = new T[array.Length * 2];
         array.AsSpan(0, count).CopyTo(grown);
-        ArrayPool<T>.Shared.Return(array);
         return grown;
-    }
-
-    /// <summary>
-    /// Rents a bucket array of a power-of-two length and marks every bucket empty.
-    /// </summary>
-    /// <param name="length">The number of buckets, a power of two.</param>
-    /// <returns>
-    /// The buckets, at least <paramref name="length" /> long, of which the first <paramref name="length" /> are used.
-    /// </returns>
-    private static int[] RentBuckets(int length)
-    {
-        int[] buckets = ArrayPool<int>.Shared.Rent(length);
-        buckets.AsSpan(0, length).Fill(-1);
-        return buckets;
     }
 
     /// <summary>
@@ -248,16 +294,11 @@ internal ref partial struct IniEntryTable
     /// <returns>The hash.</returns>
     private static int Hash(ReadOnlySpan<byte> text, out bool isAscii)
     {
-        uint hash = 2166136261;
         isAscii = Ascii.IsValid(text);
         if (isAscii)
-        {
-            foreach (byte value in text)
-                hash = (hash ^ value) * 16777619;
+            return FlatHash.Ascii(text, ignoreCase: false);
 
-            return (int)hash;
-        }
-
+        uint hash = 2166136261;
         char[]? rented = null;
         Span<char> chars = text.Length <= StackDecodeLength
             ? stackalloc char[StackDecodeLength]
@@ -338,13 +379,16 @@ internal ref partial struct IniEntryTable
         Encoding.UTF8.GetString(_source.Slice(start, length));
 
     /// <summary>
-    /// Replaces the entry buckets with a larger set and links every entry into it again.
+    /// Empties a larger set of entry buckets, in the storage the table holds when it is long enough, and links every
+    /// entry into it again.
     /// </summary>
     /// <param name="count">The new number of buckets, a power of two.</param>
     private void RehashEntries(int count)
     {
-        ArrayPool<int>.Shared.Return(_entryBuckets);
-        _entryBuckets = RentBuckets(count);
+        if (_entryBuckets.Length < count)
+            _entryBuckets = new int[count];
+
+        _entryBuckets.AsSpan(0, count).Fill(-1);
         _entryBucketCount = count;
 
         for (int entry = 0; entry < _entryCount; entry++)
@@ -357,13 +401,16 @@ internal ref partial struct IniEntryTable
     }
 
     /// <summary>
-    /// Replaces the section buckets with a larger set and links every named section into it again.
+    /// Empties a larger set of section buckets, in the storage the table holds when it is long enough, and links every
+    /// named section into it again.
     /// </summary>
     /// <param name="count">The new number of buckets, a power of two.</param>
     private void RehashSections(int count)
     {
-        ArrayPool<int>.Shared.Return(_sectionBuckets);
-        _sectionBuckets = RentBuckets(count);
+        if (_sectionBuckets.Length < count)
+            _sectionBuckets = new int[count];
+
+        _sectionBuckets.AsSpan(0, count).Fill(-1);
         _sectionBucketCount = count;
 
         for (int section = GlobalSection + 1; section < _sectionCount; section++)

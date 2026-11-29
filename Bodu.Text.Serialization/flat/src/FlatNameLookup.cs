@@ -80,7 +80,7 @@ internal sealed class FlatNameLookup
                 continue;
             }
 
-            int hash = Hash(members[i].NameUtf8, ignoreCase);
+            int hash = FlatHash.Ascii(members[i].NameUtf8, ignoreCase);
             int bucket = hash & (size - 1);
             _hashes[i] = hash;
             _next[i] = _buckets[bucket];
@@ -125,11 +125,27 @@ internal sealed class FlatNameLookup
     /// The buffer that receives the indexes of the members found, at least <see cref="Count" /> long.
     /// </param>
     /// <returns>The number of members found; zero when the key names none.</returns>
-    internal int Match(ReadOnlySpan<byte> key, int hint, Span<int> matches)
+    internal int Match(ReadOnlySpan<byte> key, int hint, Span<int> matches) =>
+        Match(key, Ascii.IsValid(key), hint, matches);
+
+    /// <summary>
+    /// Finds the members whose names a key decodes to, for a key the caller has already found to be ASCII or not.
+    /// </summary>
+    /// <param name="key">The key's UTF-8 bytes.</param>
+    /// <param name="isAscii">Whether every byte of <paramref name="key" /> is ASCII.</param>
+    /// <param name="hint">
+    /// The index of the member the key most likely names, such as the member after the one the previous key named,
+    /// which is tried first; any other value is ignored.
+    /// </param>
+    /// <param name="matches">
+    /// The buffer that receives the indexes of the members found, at least <see cref="Count" /> long.
+    /// </param>
+    /// <returns>The number of members found; zero when the key names none.</returns>
+    internal int Match(ReadOnlySpan<byte> key, bool isAscii, int hint, Span<int> matches)
     {
         // Only a name that is not ASCII decodes to text with a character beyond ASCII, so ignoring case alone could match
         // such a key to an ASCII name, through a character whose case folds to ASCII.
-        if (!Ascii.IsValid(key))
+        if (!isAscii)
             return MatchDecoded(key, matches, 0, includeAsciiNames: _ignoreCase);
 
         if ((uint)hint < (uint)_members.Length && _alone[hint] && NameEquals(_members[hint].NameUtf8, key))
@@ -139,7 +155,7 @@ internal sealed class FlatNameLookup
         }
 
         int count = 0;
-        int hash = Hash(key, _ignoreCase);
+        int hash = FlatHash.Ascii(key, _ignoreCase);
         for (int i = _buckets[hash & (_buckets.Length - 1)] - 1; i >= 0; i = _next[i] - 1)
         {
             if (_hashes[i] == hash && NameEquals(_members[i].NameUtf8, key))
@@ -150,24 +166,6 @@ internal sealed class FlatNameLookup
             count = MatchDecoded(key, matches, count, includeAsciiNames: false);
 
         return count;
-    }
-
-    /// <summary>
-    /// Hashes ASCII text, folding its letters to lower case when ignoring case.
-    /// </summary>
-    /// <param name="ascii">The ASCII text.</param>
-    /// <param name="ignoreCase">Whether letters are folded.</param>
-    /// <returns>The hash.</returns>
-    private static int Hash(ReadOnlySpan<byte> ascii, bool ignoreCase)
-    {
-        uint hash = 2166136261;
-        foreach (byte value in ascii)
-        {
-            uint folded = ignoreCase && (uint)(value - 'A') <= 'Z' - 'A' ? value | 0x20u : value;
-            hash = (hash ^ folded) * 16777619;
-        }
-
-        return (int)hash;
     }
 
     /// <summary>

@@ -199,20 +199,18 @@ public static partial class DotEnvSerializer
         if (result == FlatFormatResult.Skipped)
             return;
 
-        if (!IsWritableKey(member))
+        if (IsWritableKey(member))
         {
-            WriteKey(ref writer, member.Name);
-        }
-        else if (result == FlatFormatResult.Utf8)
-        {
-            writer.WritePlainEntry(member.NameUtf8, utf8[..length]);
+            if (result == FlatFormatResult.Utf8)
+                writer.WritePlainEntry(member.NameUtf8, utf8[..length]);
+            else
+                writer.WriteStringEntry(member.NameUtf8, text!);
+
             return;
         }
-        else
-        {
-            writer.WriteKeyUtf8(member.NameUtf8);
-        }
 
+        // The writer refuses the name, as it always has, before anything of the entry is written.
+        WriteKey(ref writer, member.Name);
         if (result == FlatFormatResult.Utf8)
             writer.WritePlainValue(utf8[..length]);
         else
@@ -277,13 +275,19 @@ public static partial class DotEnvSerializer
     /// Such a member has no DotEnv value that reads back as it, so writing it would give the value's
     /// <see cref="object.ToString" /> text and reading its key would fail, as INI rejects such a member, and as
     /// <c>System.Text.Json</c> rejects a member type it cannot convert, in both directions. A member declared as
-    /// <see cref="object" /> passes here and is tested on its value as it is written.
+    /// <see cref="object" /> passes here and is tested on its value as it is written. A type that passes is remembered
+    /// by the options, so it is checked once per options instance; one that fails is checked, and fails, every time.
     /// </remarks>
     [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
     private static void ThrowIfAnyMemberIsNotScalar(Type type, DotEnvSerializerOptions options)
     {
+        if (options.CheckedTypes.ContainsKey(type))
+            return;
+
         foreach (FlatMemberDescriptor member in GetMembers(type, options))
             ThrowIfNotScalar(null, member.MemberType, member.ScalarKind, member.Name);
+
+        options.CheckedTypes.TryAdd(type, true);
     }
 
     /// <summary>
@@ -309,9 +313,7 @@ public static partial class DotEnvSerializer
         if (FlatBinding.TryGetStringKeyedDictionary(targetType, out Type? valueType))
             return ReadDictionary(ReadEntries(utf8DotEnv), targetType, valueType, options);
 
-        if (IsScalarOrEnumerable(targetType))
-            throw new DotEnvSerializationException(string.Format(CultureInfo.CurrentCulture, DotEnvResourceStrings.Op_Invalid_DotEnvRootType, targetType));
-
+        // ThrowIfNotReadable has already rejected a scalar or a collection, before the input was read.
         return ReadPoco(utf8DotEnv, Nullable.GetUnderlyingType(targetType) ?? targetType, options);
     }
 
@@ -415,8 +417,9 @@ public static partial class DotEnvSerializer
             switch (reader.TokenType)
             {
                 case DotEnvTokenType.PropertyName:
-                    // Documents usually list keys in member order, so the member after the last one named is tried first.
-                    pending = lookup.Match(reader.ValueSpan, hint, matches);
+                    // The reader reads only keys of ASCII letters, digits and '_'. Documents usually list keys in member
+                    // order, so the member after the last one named is tried first.
+                    pending = lookup.Match(reader.ValueSpan, isAscii: true, hint, matches);
                     if (pending > 0)
                         hint = matches[0] + 1;
 

@@ -213,6 +213,16 @@ public sealed class IniSerializerOptions
     internal ConcurrentDictionary<Type, bool> CheckedRootTypes { get; } = new();
 
     /// <summary>
+    /// Gets the root types, exactly as they were declared or written, that passed every root check with these options:
+    /// neither a scalar nor a collection other than a string-keyed dictionary, with a shape INI represents.
+    /// </summary>
+    /// <value>
+    /// The supported root types, so that a root type is checked once per options instance; a type that fails is never
+    /// added. A nullable structure is kept apart from its structure, which the checks may treat differently.
+    /// </value>
+    internal ConcurrentDictionary<Type, bool> SupportedRootTypes { get; } = new();
+
+    /// <summary>
     /// Gets the section types whose shape has been checked with these options and found to be one INI represents.
     /// </summary>
     /// <value>

@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -32,6 +33,9 @@ internal static partial class FlatScalarCodecs
 
     /// <summary>The codec of each scalar type met, by type.</summary>
     private static readonly ConcurrentDictionary<Type, object> s_codecs = new();
+
+    /// <summary>The ASCII characters <see cref="char.IsWhiteSpace(char)" /> accepts: a space, and the control characters from tab to carriage return.</summary>
+    private static readonly SearchValues<byte> s_asciiWhiteSpace = SearchValues.Create(" \t\n\v\f\r"u8);
 
     /// <summary>
     /// Gets the codec of a scalar type, creating it the first time the type is met.
