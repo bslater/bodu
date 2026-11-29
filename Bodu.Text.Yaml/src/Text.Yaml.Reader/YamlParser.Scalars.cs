@@ -107,7 +107,7 @@ internal sealed partial class YamlParser
             int saveLineStart = _lineStart;
 
             // Most scalars end at a following line that is less indented, which is decided without consuming anything.
-            if (AtEnd || EndsBeforeLessIndentedLine(minIndent))
+            if (AtEnd || EndsBeforeLessIndentedLine(_pos, minIndent))
                 break;
 
             Advance(); // consume the line break ending the previous content line
@@ -190,9 +190,10 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
-    /// Determines whether the line after the line break at the cursor ends a block plain scalar at once: it is the end
-    /// of the input, or a content line indented by fewer spaces than the scalar's continuation lines must be.
+    /// Determines whether the line after a line break ends a block plain scalar at once: it is the end of the input, or
+    /// a content line indented by fewer spaces than the scalar's continuation lines must be.
     /// </summary>
+    /// <param name="lineBreak">The byte offset of the line break that ends the scalar's line.</param>
     /// <param name="minIndent">The minimum continuation indentation.</param>
     /// <returns>
     /// <see langword="true" /> when the scalar ends before the next line; <see langword="false" /> when the full
@@ -203,10 +204,10 @@ internal sealed partial class YamlParser
     /// The full check would consume the line break, measure the line's indentation, find it short of the minimum, and
     /// restore the cursor, so answering early leaves the cursor exactly where the full check leaves it.
     /// </remarks>
-    private bool EndsBeforeLessIndentedLine(int minIndent)
+    private bool EndsBeforeLessIndentedLine(int lineBreak, int minIndent)
     {
         ReadOnlySpan<byte> source = _source.AsSpan(0, _length);
-        int lineStart = _pos + (source[_pos] == (byte)'\r' && (uint)(_pos + 1) < (uint)source.Length && source[_pos + 1] == (byte)'\n' ? 2 : 1);
+        int lineStart = lineBreak + (source[lineBreak] == (byte)'\r' && (uint)(lineBreak + 1) < (uint)source.Length && source[lineBreak + 1] == (byte)'\n' ? 2 : 1);
         int limit = Math.Min(source.Length, lineStart + Math.Max(minIndent, 0));
         int p = lineStart;
         while (p < limit && source[p] == (byte)' ')

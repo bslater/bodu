@@ -545,6 +545,10 @@ internal sealed partial class YamlParser
             if (CurrentColumn() != indent)
                 break;
 
+            // Most entries are a plain key and a plain value on one line, which are read in one pass.
+            if (TryReadPlainEntry(mapping, indent))
+                continue;
+
             // An implicit key is always followed by its ':' value indicator; the ': value' line of an explicit '? key'
             // is optional.
             int keyRow = ParseMappingKey(indent, out YamlText key, out int keyOffset, out bool mergeKey);
@@ -794,6 +798,10 @@ internal sealed partial class YamlParser
                 break;
 
             Advance(); // consume '-'
+
+            // Most entries are a plain scalar on the dash's line, which is read in one pass.
+            if (TryReadPlainItem(sequence, indent))
+                continue;
 
             bool separationHasTab = false;
             while (Peek() is (byte)' ' or (byte)'\t')
