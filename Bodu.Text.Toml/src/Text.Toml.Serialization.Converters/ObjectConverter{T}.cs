@@ -79,10 +79,20 @@ internal sealed partial class ObjectConverter<T>
         int cursor = 0;
         while (reader.Read() && reader.TokenType != TomlTokenType.EndTable)
         {
-            string name = reader.GetString();
+            // A key that matches the member expected next is matched on its UTF-8 bytes and not decoded; any other key
+            // is decoded and looked up by name, so the name is known in every branch below but the first. The first
+            // decodes it, from the row the key names, only for a failure's path or message.
+            int nameRow = reader.CurrentRowIndex;
+            string? name = null;
+            if (!reader.TryGetPropertyNameUtf8(out ReadOnlySpan<byte> utf8Name) || !metadata.TryGetProperty(utf8Name, ref cursor, out PropertyMetadata? property))
+            {
+                name = reader.GetString();
+                _ = metadata.TryGetProperty(name, ref cursor, out property);
+            }
+
             reader.Read();
 
-            if (metadata.TryGetProperty(name, ref cursor, out PropertyMetadata? property))
+            if (property is not null)
             {
                 try
                 {
@@ -95,7 +105,7 @@ internal sealed partial class ObjectConverter<T>
                 }
                 catch (TomlSerializationException ex)
                 {
-                    ex.Path = TomlSerializationException.CombinePath(name, ex.Path);
+                    ex.Path = TomlSerializationException.CombinePath(name ?? reader.GetKeyString(nameRow), ex.Path);
                     reader.StampPosition(ex);
                     throw;
                 }
@@ -104,7 +114,7 @@ internal sealed partial class ObjectConverter<T>
                 if (buffer.IsPresent(property.SlotIndex))
                 {
                     throw new TomlSerializationException(
-                        string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_DuplicateProperty, name));
+                        string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_DuplicateProperty, name ?? reader.GetKeyString(nameRow)));
                 }
 
                 buffer.SetPresent(property.SlotIndex);
@@ -112,12 +122,12 @@ internal sealed partial class ObjectConverter<T>
             else if (metadata.ExtensionData is not null)
             {
                 extensionEntries ??= new Dictionary<string, TomlNode?>(StringComparer.Ordinal);
-                extensionEntries[name] = TomlNode.ReadFrom(ref reader);
+                extensionEntries[name!] = TomlNode.ReadFrom(ref reader);
             }
             else if ((metadata.UnmappedMemberHandling ?? options.UnmappedMemberHandling) == UnmappedMemberHandling.Disallow)
             {
                 throw new TomlSerializationException(
-                    string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_UnmappedMember, name, typeof(T)));
+                    string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_UnmappedMember, name!, typeof(T)));
             }
             else
             {
