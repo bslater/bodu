@@ -175,28 +175,41 @@ internal sealed partial class YamlParser
     private int ScanPlainLineEnd()
     {
         _plainCommentTerminated = false;
-        int end = _pos;
-        while (!IsBreakOrEnd(Peek()))
+        int start = _pos;
+        while (true)
         {
-            if (Peek() is (byte)' ' or (byte)'\t' && PeekAt(1) == (byte)'#')
-            {
-                _plainCommentTerminated = true;
+            _pos = FindPlainLineStop(_pos);
+            byte b = Peek();
+            if (IsBreakOrEnd(b))
                 break;
+
+            if (b == (byte)'#')
+            {
+                if (_pos > start && _source[_pos - 1] is (byte)' ' or (byte)'\t')
+                {
+                    _pos--;
+                    _plainCommentTerminated = true;
+                    break;
+                }
+            }
+            else if (PeekAt(1) is (byte)' ' or (byte)'\t')
+            {
+                // A ' : ' mapping value indicator cannot appear inside a plain scalar; a trailing ':' at end of line is
+                // preserved as content.
+                throw ErrorAt(_pos, YamlResourceStrings.Format_Invalid_YamlUnexpectedContent);
             }
 
-            // A ' : ' mapping value indicator cannot appear inside a plain scalar; a trailing ':' at end of line is
-            // preserved as content.
-            if (Peek() == (byte)':' && PeekAt(1) is (byte)' ' or (byte)'\t')
-                throw ErrorAt(_pos, YamlResourceStrings.Format_Invalid_YamlUnexpectedContent);
-
             _pos++;
-            if (_source[_pos - 1] is not ((byte)' ' or (byte)'\t'))
-                end = _pos;
         }
 
+        int end = TrimmedEnd(start, _pos);
+
         // If we stopped at an inline comment, advance to the line break so the caller can fold correctly.
-        while (!IsBreakOrEnd(Peek()))
-            _pos++;
+        if (_plainCommentTerminated)
+        {
+            int lineBreak = _source.AsSpan(_pos, _length - _pos).IndexOfAny((byte)0, (byte)'\n', (byte)'\r');
+            _pos = lineBreak < 0 ? _length : _pos + lineBreak;
+        }
 
         return end;
     }

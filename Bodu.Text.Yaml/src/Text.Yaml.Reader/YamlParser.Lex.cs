@@ -19,6 +19,9 @@ internal sealed partial class YamlParser
     /// <summary>The bytes that are a whole YAML-printable character by themselves: tab, line feed, carriage return, and the printable ASCII range.</summary>
     private static readonly SearchValues<byte> s_plainSourceBytes = SearchValues.Create(CreatePlainSourceBytes());
 
+    /// <summary>The bytes at which a block line's plain scalar or simple key may stop: the end-of-input sentinel, a line break, a colon, and a number sign.</summary>
+    private static readonly SearchValues<byte> s_plainLineStops = SearchValues.Create("\0\n\r:#"u8);
+
     /// <summary>The decoded-string side table referenced by string scalar rows.</summary>
     private List<string> _strings = [];
 
@@ -591,6 +594,34 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
+    /// Finds the first byte at or after <paramref name="offset" /> that can stop a plain scalar or simple key on a
+    /// block line: a line break, a colon, or a number sign.
+    /// </summary>
+    /// <param name="offset">The byte offset at which the search begins.</param>
+    /// <returns>The byte offset of that byte, or the source length when no such byte follows.</returns>
+    /// <remarks>
+    /// Every other byte continues the scalar or key whatever surrounds it, so the scans pass over a run of them at once
+    /// and examine only the byte that ends it.
+    /// </remarks>
+    private int FindPlainLineStop(int offset)
+    {
+        int stop = _source.AsSpan(offset, _length - offset).IndexOfAny(s_plainLineStops);
+        return stop < 0 ? _length : offset + stop;
+    }
+
+    /// <summary>
+    /// Returns the end of the source range from <paramref name="start" /> to <paramref name="end" /> once its trailing
+    /// spaces and tabs are removed.
+    /// </summary>
+    /// <param name="start">The byte offset at which the range begins.</param>
+    /// <param name="end">The byte offset just past the range.</param>
+    /// <returns>
+    /// The byte offset just past the range's last byte that is not a space or tab, or <paramref name="start" />.
+    /// </returns>
+    private int TrimmedEnd(int start, int end) =>
+        start + 1 + _source.AsSpan(start, end - start).LastIndexOfAnyExcept((byte)' ', (byte)'\t');
+
+    /// <summary>
     /// Probes whether the current line begins a block mapping entry by scanning a candidate simple key followed by a
     /// value indicator, without advancing the cursor.
     /// </summary>
@@ -635,18 +666,27 @@ internal sealed partial class YamlParser
             return Peek() == (byte)':' && IsBlankOrBreakOrEnd(PeekAt(1));
         }
 
-        while (!IsBreakOrEnd(Peek()))
+        int start = _pos;
+        while (true)
         {
-            if (Peek() == (byte)':' && IsBlankOrBreakOrEnd(PeekAt(1)))
-                return true;
-
-            if (Peek() is (byte)' ' or (byte)'\t' && PeekAt(1) == (byte)'#')
+            _pos = FindPlainLineStop(_pos);
+            byte b = Peek();
+            if (IsBreakOrEnd(b))
                 return false;
+
+            if (b == (byte)':')
+            {
+                if (IsBlankOrBreakOrEnd(PeekAt(1)))
+                    return true;
+            }
+            else if (_pos > start && _source[_pos - 1] is (byte)' ' or (byte)'\t')
+            {
+                // A number sign after a space or tab begins a comment, which ends the line's content.
+                return false;
+            }
 
             _pos++;
         }
-
-        return false;
     }
 
     /// <summary>
@@ -750,19 +790,29 @@ internal sealed partial class YamlParser
             throw Error(YamlResourceStrings.Format_Invalid_YamlUnexpectedContent);
 
         int start = _pos;
-        int end = _pos;
-        while (!IsBreakOrEnd(Peek()))
+        while (true)
         {
-            if (Peek() == (byte)':' && IsBlankOrBreakOrEnd(PeekAt(1)))
+            _pos = FindPlainLineStop(_pos);
+            byte b = Peek();
+            if (IsBreakOrEnd(b))
                 break;
 
-            if (Peek() is (byte)' ' or (byte)'\t' && PeekAt(1) == (byte)'#')
+            if (b == (byte)':')
+            {
+                if (IsBlankOrBreakOrEnd(PeekAt(1)))
+                    break;
+            }
+            else if (_pos > start && _source[_pos - 1] is (byte)' ' or (byte)'\t')
+            {
+                // A number sign after a space or tab begins a comment; the key stops at the space before it.
+                _pos--;
                 break;
+            }
 
             _pos++;
-            if (_source[_pos - 1] is not ((byte)' ' or (byte)'\t'))
-                end = _pos;
         }
+
+        int end = TrimmedEnd(start, _pos);
 
         ThrowIfImplicitKeyTooLong(keyStart);
         if (anchor is not null)
