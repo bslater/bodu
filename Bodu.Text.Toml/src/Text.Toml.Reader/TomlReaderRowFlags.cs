@@ -13,6 +13,7 @@ namespace Bodu.Text.Toml.Reader;
 /// </summary>
 [Flags]
 internal enum TomlReaderRowFlags
+    : byte
 {
     /// <summary>
     /// No structural classification.

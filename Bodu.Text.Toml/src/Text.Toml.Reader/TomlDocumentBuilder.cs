@@ -550,7 +550,10 @@ internal sealed partial class TomlDocumentBuilder
     /// Appends a table row to the store and returns its index.
     /// </summary>
     /// <param name="offset">The source byte offset at which the table begins.</param>
-    /// <param name="depth">The nesting depth of the table within its tree.</param>
+    /// <param name="depth">
+    /// The nesting depth of the table within its tree, which <see cref="CreateChildTable" /> bounds by
+    /// <see cref="_maxDepth" />, so that it fits the row's single byte.
+    /// </param>
     /// <returns>The row index of the new table.</returns>
     private int NewTable(int offset, int depth)
     {
@@ -558,7 +561,7 @@ internal sealed partial class TomlDocumentBuilder
         {
             Kind = TomlReaderNodeKind.Table,
             Offset = offset,
-            Depth = depth,
+            Depth = (byte)depth,
             FirstChild = -1,
             LastChild = -1,
             NextSibling = -1,
@@ -592,6 +595,7 @@ internal sealed partial class TomlDocumentBuilder
     /// <returns>The row index of the new scalar.</returns>
     private int NewScalar(TomlTokenType tokenType, int offset, long bits = 0L, short offsetMinutes = 0)
     {
+        // A scalar's payload shares its bytes with a container's child links, so only the scalar's own fields are set.
         return AddRow(new TomlReaderRow
         {
             Kind = TomlReaderNodeKind.Scalar,
@@ -599,8 +603,6 @@ internal sealed partial class TomlDocumentBuilder
             ScalarBits = bits,
             ScalarOffsetMinutes = offsetMinutes,
             Offset = offset,
-            FirstChild = -1,
-            LastChild = -1,
             NextSibling = -1,
         });
     }
