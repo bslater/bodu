@@ -93,8 +93,8 @@ public ref partial struct Utf8TomlReader
     /// <summary>The lexical context the next <see cref="Read" /> resumes from.</summary>
     private TomlScanState _state;
 
-    /// <summary>The container context stack: one entry per open array or inline table, lazily allocated on first nesting.</summary>
-    private byte[]? _containers;
+    /// <summary>The container context stack, one bit per open array or inline table from the outermost up: a set bit is an inline table, a clear bit an array. The nesting bound never exceeds <see cref="TomlLimits.AbsoluteMaxDepth" />, 64, so the whole stack fits the 64 bits and pushing allocates nothing.</summary>
+    private ulong _containers;
 
     /// <summary>The number of open containers on <see cref="_containers" />.</summary>
     private int _containerCount;
@@ -882,8 +882,7 @@ public ref partial struct Utf8TomlReader
         !_isFinalBlock && !Eof && Current == (byte)'\r' && _pos + 1 >= _source.Length;
 
     /// <summary>
-    /// Pushes an array or inline-table context onto the container stack, growing it as needed and enforcing the maximum
-    /// bracket nesting depth.
+    /// Pushes an array or inline-table context onto the container stack, enforcing the maximum bracket nesting depth.
     /// </summary>
     /// <param name="isInlineTable">
     /// <see langword="true" /> for an inline table; <see langword="false" /> for an array.
@@ -894,11 +893,10 @@ public ref partial struct Utf8TomlReader
         if (_containerCount >= _maxDepth)
             throw Error(string.Format(System.Globalization.CultureInfo.CurrentCulture, TomlResourceStrings.Format_Invalid_TomlNestingTooDeep, _maxDepth));
 
-        _containers ??= new byte[16];
-        if (_containerCount == _containers.Length)
-            Array.Resize(ref _containers, _containers.Length * 2);
-
-        _containers[_containerCount++] = isInlineTable ? (byte)1 : (byte)0;
+        // The depth bound is at most 64, so the container being pushed has a bit of the stack to itself.
+        ulong bit = 1UL << _containerCount;
+        _containers = isInlineTable ? _containers | bit : _containers & ~bit;
+        _containerCount++;
     }
 
     /// <summary>
@@ -1092,7 +1090,7 @@ public ref partial struct Utf8TomlReader
                         continue;
                     }
 
-                    if (_containers![_containerCount - 1] == 0)
+                    if ((_containers & (1UL << (_containerCount - 1))) == 0)
                     {
                         // Inside an array: the ws-comment-newline production separates elements.
                         SkipInlineWhitespace();

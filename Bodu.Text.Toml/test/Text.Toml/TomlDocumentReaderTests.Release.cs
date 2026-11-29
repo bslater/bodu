@@ -43,6 +43,43 @@ public sealed partial class TomlDocumentReaderTests
     }
 
     /// <summary>
+    /// Verifies that a pooled reader read to its end and released allocates nothing for its parse once the pools hold
+    /// its buffers, whatever the size of the document: the reader's own share of a deserialization.
+    /// </summary>
+    [TestMethod]
+    public void Release_WhenPooledReaderIsReusedOnTheThread_ShouldAllocateNothing()
+    {
+        var toml = new StringBuilder();
+        for (int i = 0; i < 2_000; i++)
+            toml.Append("[[rows]]\nid = ").Append(i).Append("\nname = \"row\"\nnested.flag = true\nlist = [1, 2]\n");
+
+        byte[] source = Encoding.UTF8.GetBytes(toml.ToString());
+        static void ReadAll(byte[] bytes)
+        {
+            var reader = new TomlDocumentReader(bytes, default, recordKeyOffsets: false, pooled: true);
+            try
+            {
+                while (reader.Read())
+                {
+                    if (reader.TokenType == TomlTokenType.PropertyName)
+                        _ = reader.TryGetPropertyNameUtf8(out _);
+                }
+            }
+            finally
+            {
+                reader.Release();
+            }
+        }
+
+        ReadAll(source);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        ReadAll(source);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.AreEqual(0L, allocated);
+    }
+
+    /// <summary>
     /// Verifies that releasing a pooled reader twice, or releasing a reader that owns its store, has no further effect,
     /// and that the owning reader reads on regardless.
     /// </summary>
