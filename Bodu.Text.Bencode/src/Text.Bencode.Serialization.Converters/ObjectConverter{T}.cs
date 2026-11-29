@@ -148,6 +148,15 @@ internal sealed partial class ObjectConverter<T>
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A type whose members can be written in any order without the order showing - every member read without running
+    /// code of the caller's, through a converter that runs none either and fails only through the write state, and no
+    /// two members sharing a key - is written with its members in canonical key order, straight through, rather than
+    /// recorded and sorted when its dictionary closes. Such a write is speculative: should anything in it fail, or turn
+    /// out to need code of the caller's, it is withdrawn before that code runs and the value is written again in
+    /// declaration order, which reproduces the failure, or runs the code, exactly where the declaration-order write
+    /// does. Every other type is written in declaration order.
+    /// </remarks>
     public override void Write(Utf8BencodeWriter writer, T value, BencodeSerializerOptions options)
     {
         ThrowHelper.ThrowIfNull(options);
@@ -155,35 +164,176 @@ internal sealed partial class ObjectConverter<T>
         if (value is null)
             return;
 
-        BencodeWriteStack? state = writer.WriteStack;
-        if (state is { HasFailure: true })
+        BencodeWriteStack state = writer.WriteStack;
+        if (state.HasFailure)
             return;
+
+        // Inside a speculative write only a value whose own write runs no code of the caller's may be written: its type
+        // must have shown that for its members, and it may not implement a serialization callback.
+        if (state.IsSpeculating && !CanWriteSpeculatively(value, options))
+        {
+            state.AbandonSpeculation();
+            return;
+        }
 
         (value as IOnSerializing)?.OnSerializing();
 
-        TypeMetadata metadata = options.GetTypeMetadata(typeof(T));
+        WritePlan plan = GetWritePlan(options);
 
         // Refuse to descend past the ceiling before opening the dictionary, so the failure is recorded cooperatively
         // and the recursion unwinds through returns rather than throwing from the deepest writer frame.
-        if (state is not null && writer.CurrentDepth >= writer.EffectiveMaxDepth)
+        if (state.IsAttached && writer.CurrentDepth >= writer.EffectiveMaxDepth)
         {
             state.SetFailure(string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Op_Invalid_WriterMaxDepthExceeded, writer.EffectiveMaxDepth));
             return;
         }
 
+        bool written;
+        if (state.IsSpeculating)
+        {
+            written = plan.WritesInKeyOrder ? WriteInKeyOrder(writer, plan, value, options) : WriteInDeclarationOrder(writer, plan.Metadata, value, options);
+        }
+        else if (state.IsAttached && plan.ShouldSpeculate)
+        {
+            written = TryWriteSpeculatively(writer, plan, value, options);
+            if (!written)
+            {
+                // A value that writes in declaration order after its speculative write was abandoned has a runtime
+                // shape the speculative write could not take, which the plan counts.
+                written = WriteInDeclarationOrder(writer, plan.Metadata, value, options);
+                if (written)
+                    plan.RecordAbandonedSpeculation();
+            }
+        }
+        else
+        {
+            written = WriteInDeclarationOrder(writer, plan.Metadata, value, options);
+        }
+
+        if (!written)
+            return;
+
+        (value as IOnSerialized)?.OnSerialized();
+    }
+
+    /// <summary>
+    /// Writes the value with its members in canonical key order as a speculative write, withdrawing it when the write
+    /// is abandoned.
+    /// </summary>
+    /// <param name="writer">The destination writer.</param>
+    /// <param name="plan">The type's write plan, which writes in key order.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <returns>
+    /// <see langword="true" /> when the value was written; <see langword="false" /> when the write was abandoned and
+    /// withdrawn, and the value is still to be written.
+    /// </returns>
+    /// <remarks>
+    /// A <see cref="BencodeSerializationException" /> thrown during the write also withdraws it: no code of the
+    /// caller's runs in a speculative write, so the exception comes from the library, and the declaration-order write
+    /// that follows throws it again, or the failure it meets first, exactly where the declaration-order write meets it.
+    /// </remarks>
+    private static bool TryWriteSpeculatively(Utf8BencodeWriter writer, WritePlan plan, T value, BencodeSerializerOptions options)
+    {
+        BencodeWriteStack state = writer.WriteStack;
+        Utf8BencodeWriter.Checkpoint checkpoint = writer.CreateCheckpoint();
+
+        bool written = false;
+        state.BeginSpeculation();
+        try
+        {
+            written = WriteInKeyOrder(writer, plan, value, options);
+        }
+        catch (BencodeSerializationException)
+        {
+            // The declaration-order write that follows reproduces the failure where it arises.
+        }
+        finally
+        {
+            state.EndSpeculation();
+        }
+
+        if (!written)
+            writer.Rollback(in checkpoint);
+
+        return written;
+    }
+
+    /// <summary>
+    /// Writes the value's members in canonical key order into a dictionary whose keys therefore arrive in order.
+    /// </summary>
+    /// <param name="writer">The destination writer.</param>
+    /// <param name="plan">The type's write plan, which writes in key order.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <returns>
+    /// <see langword="true" /> when the dictionary was written; <see langword="false" /> when the write stopped.
+    /// </returns>
+    private static bool WriteInKeyOrder(Utf8BencodeWriter writer, WritePlan plan, T value, BencodeSerializerOptions options)
+    {
+        BencodeWriteStack state = writer.WriteStack;
+
+        // Every member is read without running code of the caller's, so one box serves every read of a value type.
+        object owner = value!;
+
+        writer.WriteStartPresortedDictionary();
+        foreach (PropertyMetadata property in plan.KeyOrder)
+        {
+            if (property.WriteMember(writer, owner, options) && state.HasFailure)
+                return false;
+        }
+
+        writer.WriteEndDictionary();
+        return !state.HasFailure;
+    }
+
+    /// <summary>
+    /// Writes the value's members, and its extension data, in declaration order into a dictionary sorted when it
+    /// closes.
+    /// </summary>
+    /// <param name="writer">The destination writer.</param>
+    /// <param name="metadata">The type metadata.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <returns>
+    /// <see langword="true" /> when the dictionary was written; <see langword="false" /> when a member's write recorded
+    /// a failure, or abandoned a speculative write, and the write stopped.
+    /// </returns>
+    private static bool WriteInDeclarationOrder(Utf8BencodeWriter writer, TypeMetadata metadata, T value, BencodeSerializerOptions options)
+    {
+        BencodeWriteStack state = writer.WriteStack;
+
         writer.WriteStartDictionary();
         foreach (PropertyMetadata property in metadata.Properties)
         {
-            if (property.WriteMember(writer, value!, options) && state is { HasFailure: true })
-                return;
+            if (property.WriteMember(writer, value!, options) && state.HasFailure)
+                return false;
         }
 
         WriteExtensionData(writer, metadata, value);
 
         writer.WriteEndDictionary();
-
-        (value as IOnSerialized)?.OnSerialized();
+        return true;
     }
+
+    /// <summary>
+    /// Determines whether the value may be written inside a speculative write: its type's write plan exists for these
+    /// options and shows that its members are written without code of the caller's, and the value implements no
+    /// serialization callback.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <returns><see langword="true" /> when the value may be written speculatively.</returns>
+    /// <remarks>
+    /// The plan must already exist: building it resolves the type's metadata, which may run code of the caller's (a
+    /// naming policy, or a converter a member names), so a speculative write is abandoned rather than resolve it, and
+    /// the type's first write builds it in declaration order.
+    /// </remarks>
+    private bool CanWriteSpeculatively(T value, BencodeSerializerOptions options) =>
+        _writePlan is { } plan
+            && ReferenceEquals(plan.Options, options)
+            && plan.IsSpeculationSafe
+            && value is not (IOnSerializing or IOnSerialized);
 
     /// <summary>
     /// Writes the entries held by the type's extension-data member, when one is declared and populated. The writer

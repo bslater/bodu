@@ -35,6 +35,9 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
     : BencodeConverter<TCollection>
     where TCollection : class
 {
+    /// <summary>Whether the elements' converter takes part in speculative writes: <c>1</c> when it does, <c>-1</c> when it does not, and <c>0</c> until a speculative write first asks.</summary>
+    private int _elementSupportsSpeculation;
+
     /// <inheritdoc />
     public override TCollection Read(ref Utf8BencodeReader reader, Type typeToConvert, BencodeSerializerOptions options)
     {
@@ -53,17 +56,29 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Inside a speculative write the collection is written only when its enumeration is the framework's own - it is
+    /// exactly an array or a <see cref="List{T}" /> - and its elements' converter takes part in speculative writes; a
+    /// <see langword="null" /> element abandons the write rather than failing it, so the declaration-order write that
+    /// follows fails where it always has.
+    /// </remarks>
     public override void Write(Utf8BencodeWriter writer, TCollection value, BencodeSerializerOptions options)
     {
         ThrowHelper.ThrowIfNull(value);
 
-        BencodeWriteStack? state = writer.WriteStack;
-        if (state is { HasFailure: true })
+        BencodeWriteStack state = writer.WriteStack;
+        if (state.HasFailure)
             return;
 
-        if (state is not null && writer.CurrentDepth >= writer.EffectiveMaxDepth)
+        if (state.IsAttached && writer.CurrentDepth >= writer.EffectiveMaxDepth)
         {
             state.SetFailure(string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Op_Invalid_WriterMaxDepthExceeded, writer.EffectiveMaxDepth));
+            return;
+        }
+
+        if (state.IsSpeculating && !CanWriteSpeculatively(value, options))
+        {
+            state.AbandonSpeculation();
             return;
         }
 
@@ -71,13 +86,45 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
         foreach (TElement element in new ElementEnumerator<TElement>((IEnumerable<TElement>)value))
         {
             if (element is null)
+            {
+                if (state.IsSpeculating)
+                {
+                    state.AbandonSpeculation();
+                    return;
+                }
+
                 throw new BencodeSerializationException(BencodeResourceStrings.Op_NotSupported_NullCollectionElement);
+            }
 
             _elementConverter.Write(writer, element, options);
-            if (state is { HasFailure: true })
+            if (state.HasFailure)
                 return;
         }
 
         writer.WriteEndList();
+    }
+
+    /// <summary>
+    /// Determines whether the collection may be written inside a speculative write: it is exactly an array or a
+    /// <see cref="List{T}" />, whose enumeration is the framework's own, and its elements' converter takes part in
+    /// speculative writes.
+    /// </summary>
+    /// <param name="value">The collection.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <returns><see langword="true" /> when the collection may be written speculatively.</returns>
+    [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode", Justification = "The elements' converter was resolved by the options' converter pipeline, which requires unreferenced code itself, when this converter was created; a nullable elements' converter is asked for the underlying type's converter, which that pipeline resolved and cached then.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = "The elements' converter was resolved by the options' converter pipeline, which requires dynamic code itself, when this converter was created; a nullable elements' converter is asked for the underlying type's converter, which that pipeline resolved and cached then.")]
+    private bool CanWriteSpeculatively(TCollection value, BencodeSerializerOptions options)
+    {
+        Type type = value.GetType();
+        if (type != typeof(TElement[]) && type != typeof(List<TElement>))
+            return false;
+
+        // The answer depends only on the element converter and the options, which resolved it, so it is kept.
+        int supported = _elementSupportsSpeculation;
+        if (supported == 0)
+            _elementSupportsSpeculation = supported = SpeculativeWrite.Supports(_elementConverter.Converter, options) ? 1 : -1;
+
+        return supported > 0;
     }
 }

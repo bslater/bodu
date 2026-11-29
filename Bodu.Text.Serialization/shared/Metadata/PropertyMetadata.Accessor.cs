@@ -89,10 +89,13 @@ internal sealed partial class PropertyMetadata
             if (IsOmitted(property, value, options))
                 return false;
 
-            writer.WritePropertyName(property.WireName);
 #if BENCODE
+            // The key is copied from its encoding, made once, which is the bytes writing the wire name would encode.
+            writer.WritePropertyName(property.EncodedKey);
             _converter.Write(writer, value, options);
 #else
+            writer.WritePropertyName(property.WireName);
+
             FormatWriteStack? state = writer.WriteStack;
             state?.PushPath(property.WireName);
             _converter.Write(writer, value, options);
