@@ -4,8 +4,10 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Text;
 using Bodu.Text.Bencode.Reader;
+using Bodu.Text.Bencode.Writer;
 
 namespace Bodu.Text.Bencode;
 
@@ -111,6 +113,20 @@ public sealed class BencodeAllocationTests
     }
 
     /// <summary>
+    /// Verifies that writing dictionaries whose keys arrive out of order allocates nothing per dictionary, so sorting
+    /// each dictionary into canonical key order allocates no comparison once the writer reuses its frames.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void Utf8BencodeWriter_WhenSortingDictionaryKeys_ShouldNotAllocatePerDictionary()
+    {
+        long few = MeasureUnsortedDictionaries(16);
+        long many = MeasureUnsortedDictionaries(1_016);
+
+        Assert.IsLessThan(1_024, many - few, $"Writing 1,000 more dictionaries with unsorted keys allocated {many - few} more bytes; sorting a dictionary's keys should not allocate.");
+    }
+
+    /// <summary>
     /// Builds a canonical flat Bencode dictionary of <paramref name="count" /> integer entries with zero-padded,
     /// bytewise-sorted keys.
     /// </summary>
@@ -143,6 +159,44 @@ public sealed class BencodeAllocationTests
 
         sb.Append("ee");
         return Encoding.Latin1.GetBytes(sb.ToString());
+    }
+
+    /// <summary>
+    /// Measures the bytes allocated by writing a list of <paramref name="count" /> dictionaries whose keys are written
+    /// out of order, after a warm-up write of the same list into the same destination.
+    /// </summary>
+    /// <param name="count">The number of dictionaries.</param>
+    /// <returns>The bytes allocated on the current thread by the measured write.</returns>
+    private static long MeasureUnsortedDictionaries(int count)
+    {
+        var output = new ArrayBufferWriter<byte>((count * 32) + 64);
+        WriteUnsortedDictionaries(output, count);
+        output.ResetWrittenCount();
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        WriteUnsortedDictionaries(output, count);
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
+    /// <summary>
+    /// Writes a list of <paramref name="count" /> dictionaries, each with the key <c>b</c> written before the key
+    /// <c>a</c>, so every dictionary is sorted when it closes.
+    /// </summary>
+    /// <param name="output">The destination.</param>
+    /// <param name="count">The number of dictionaries.</param>
+    private static void WriteUnsortedDictionaries(IBufferWriter<byte> output, int count)
+    {
+        var writer = new Utf8BencodeWriter(output);
+        writer.WriteStartList();
+        for (int i = 0; i < count; i++)
+        {
+            writer.WriteStartDictionary();
+            writer.WriteInteger("b"u8, i);
+            writer.WriteInteger("a"u8, i);
+            writer.WriteEndDictionary();
+        }
+
+        writer.WriteEndList();
     }
 
     /// <summary>
