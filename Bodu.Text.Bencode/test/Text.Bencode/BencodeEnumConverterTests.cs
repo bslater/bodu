@@ -942,6 +942,160 @@ public class BencodeEnumConverterTests
     }
 
     /// <summary>
+    /// Verifies that a name that is one member's configured name and another member's CLR name in another case binds
+    /// the member it is the configured name of, while the CLR name binds its own member in any other case, as
+    /// <c>JsonStringEnumConverter</c> matches a whole name before a CLR name.
+    /// </summary>
+    /// <param name="text">The byte string's text.</param>
+    /// <param name="expected">The expected underlying value.</param>
+    [TestMethod]
+    [DataRow("open", 1, DisplayName = "the configured name")]
+    [DataRow("Open", 0, DisplayName = "the CLR name as declared")]
+    [DataRow("OPEN", 0, DisplayName = "the CLR name in upper case")]
+    public void Deserialize_WhenWireNameIsAnotherMembersClrNameInAnotherCase_ShouldBindTheWireNamesMember(string text, int expected)
+    {
+        WireNameModel<ShadowedStatus> model = BencodeSerializer.Deserialize<WireNameModel<ShadowedStatus>>(ValueDocument(Encoding.UTF8.GetBytes(text)));
+
+        Assert.AreEqual((ShadowedStatus)expected, model.Value);
+    }
+
+    /// <summary>
+    /// Verifies that when two members each carry the other's CLR name as their configured name, each name binds the
+    /// member it is configured for, since a renamed member does not bind by its CLR name.
+    /// </summary>
+    /// <param name="text">The byte string's text.</param>
+    /// <param name="expected">The expected underlying value.</param>
+    [TestMethod]
+    [DataRow("Second", 1, DisplayName = "the name configured for First")]
+    [DataRow("First", 2, DisplayName = "the name configured for Second")]
+    public void Deserialize_WhenWireNamesAreOtherMembersClrNames_ShouldBindByWireName(string text, int expected)
+    {
+        WireNameModel<SwappedStatus> model = BencodeSerializer.Deserialize<WireNameModel<SwappedStatus>>(ValueDocument(Encoding.UTF8.GetBytes(text)));
+
+        Assert.AreEqual((SwappedStatus)expected, model.Value);
+    }
+
+    /// <summary>
+    /// Verifies that a name two members are configured with binds the member declared last, which the name map holds
+    /// for it.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenMembersShareConfiguredName_ShouldBindTheMemberDeclaredLast()
+    {
+        WireNameModel<SharedName> model = BencodeSerializer.Deserialize<WireNameModel<SharedName>>(ValueDocument("shared"u8));
+
+        Assert.AreEqual(SharedName.Second, model.Value);
+    }
+
+    /// <summary>
+    /// Verifies that a name a naming policy makes of one member's CLR name, which another member is configured with,
+    /// binds the member declared last, which the name map holds for it.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenPolicyNameEqualsConfiguredName_ShouldBindTheMemberDeclaredLast()
+    {
+        var options = new BencodeSerializerOptions();
+        options.Converters.Add(new BencodeStringEnumConverter(NamingPolicy.CamelCase, allowIntegerValues: true));
+
+        WireNameModel<PolicyCollision> model = BencodeSerializer.Deserialize<WireNameModel<PolicyCollision>>(ValueDocument("secondItem"u8), options);
+
+        Assert.AreEqual(PolicyCollision.SecondItem, model.Value);
+    }
+
+    /// <summary>
+    /// Verifies that the name a naming policy would make of a member's CLR name does not bind a member that a
+    /// <see cref="StringEnumMemberNameAttribute" /> renames, since its configured name is its only wire name.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRenamedMemberIsReadByItsPolicyName_ShouldThrowBencodeSerializationException()
+    {
+        var options = new BencodeSerializerOptions();
+        options.Converters.Add(new BencodeStringEnumConverter(NamingPolicy.CamelCase, allowIntegerValues: true));
+
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            _ = BencodeSerializer.Deserialize<WireNameModel<PolicyRenamed>>(ValueDocument("firstItem"u8), options);
+        });
+
+        StringAssert.Contains(ex.Message, "'firstItem'");
+        Assert.AreEqual(1 + "5:Value".Length, ex.BytesOffset, "BytesOffset");
+    }
+
+    /// <summary>
+    /// Verifies that a name a naming policy ends with a lone surrogate does not bind the byte string its UTF-8
+    /// encoding writes, which decodes to the name with U+FFFD in place of the surrogate.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenPolicyNameHoldsLoneSurrogate_ShouldNotBindTheBytesItEncodesTo()
+    {
+        var options = new BencodeSerializerOptions();
+        options.Converters.Add(new BencodeStringEnumConverter(new LoneSurrogateSuffixPolicy(), allowIntegerValues: true));
+
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            _ = BencodeSerializer.Deserialize<WireNameModel<Status>>(ValueDocument(Encoding.UTF8.GetBytes("Active\uD800")), options);
+        });
+
+        StringAssert.Contains(ex.Message, "'Active�'");
+        Assert.AreEqual(1 + "5:Value".Length, ex.BytesOffset, "BytesOffset");
+    }
+
+    /// <summary>
+    /// Verifies that when a naming policy ends one member's name with a lone surrogate and another member is configured
+    /// with that name ending in U+FFFD, the byte string of the latter binds its member, as its decoded text does.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenLoneSurrogateNameEncodesAsAnotherName_ShouldBindTheOtherName()
+    {
+        var options = new BencodeSerializerOptions();
+        options.Converters.Add(new BencodeStringEnumConverter(new LoneSurrogateSuffixPolicy(), allowIntegerValues: true));
+
+        WireNameModel<ReplacementNamed> model = BencodeSerializer.Deserialize<WireNameModel<ReplacementNamed>>(ValueDocument(Encoding.UTF8.GetBytes("Alpha�")), options);
+
+        Assert.AreEqual(ReplacementNamed.Beta, model.Value);
+    }
+
+    /// <summary>
+    /// Verifies that a byte string that is not valid UTF-8 binds the member whose name is the text it decodes to, with
+    /// each invalid sequence replaced by U+FFFD, as it did before names were matched on their bytes.
+    /// </summary>
+    /// <param name="hex">The byte string's content, in hexadecimal.</param>
+    [TestMethod]
+    [DataRow("FF", DisplayName = "a byte UTF-8 never uses")]
+    [DataRow("C0", DisplayName = "a lead byte of an overlong encoding")]
+    [DataRow("80", DisplayName = "a stray continuation byte")]
+    [DataRow("EFBFBD", DisplayName = "the UTF-8 encoding of U+FFFD")]
+    public void Deserialize_WhenBytesAreNotValidUtf8_ShouldBindTheNameTheyDecodeTo(string hex)
+    {
+        WireNameModel<ReplacementNamed> model = BencodeSerializer.Deserialize<WireNameModel<ReplacementNamed>>(ValueDocument(Convert.FromHexString(hex)));
+
+        Assert.AreEqual(ReplacementNamed.Unknown, model.Value);
+    }
+
+    /// <summary>
+    /// Verifies that a flags member configured with a name that holds a comma binds by that whole name, which is matched
+    /// before the text is read as a list of names.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenFlagsWireNameHoldsComma_ShouldBindTheWholeName()
+    {
+        WireNameModel<CommaFlags> model = BencodeSerializer.Deserialize<WireNameModel<CommaFlags>>(ValueDocument("Read,Write"u8));
+
+        Assert.AreEqual(CommaFlags.All, model.Value);
+    }
+
+    /// <summary>
+    /// Builds the Bencode document of a <see cref="WireNameModel{TEnum}" /> whose value is the byte string given.
+    /// </summary>
+    /// <param name="content">The byte string's content.</param>
+    /// <returns>The document's bytes.</returns>
+    private static byte[] ValueDocument(ReadOnlySpan<byte> content)
+    {
+        byte[] prefix = Encoding.ASCII.GetBytes($"d5:Value{content.Length}:");
+        return [.. prefix, .. content, (byte)'e'];
+    }
+
+    /// <summary>
     /// Creates options that convert enumerations by name through a <see cref="BencodeStringEnumConverter" /> with the lower snake-case
     /// naming policy.
     /// </summary>
@@ -1378,5 +1532,170 @@ public class BencodeEnumConverterTests
         /// <value>The value.</value>
         [Converter(typeof(BencodeNumberEnumConverter<UInt64BasedLevel>))]
         public UInt64BasedLevel Value { get; set; }
+    }
+
+    /// <summary>
+    /// An enumeration one of whose members is configured with the CLR name of another in lower case.
+    /// </summary>
+    private enum ShadowedStatus
+    {
+        /// <summary>
+        /// The open state, which binds by its CLR name in any case other than the configured name of
+        /// <see cref="Closed" />.
+        /// </summary>
+        Open = 0,
+
+        /// <summary>
+        /// The closed state, written under the name <c>open</c>.
+        /// </summary>
+        [StringEnumMemberName("open")]
+        Closed = 1,
+    }
+
+    /// <summary>
+    /// An enumeration whose two members are each configured with the other's CLR name.
+    /// </summary>
+    private enum SwappedStatus
+    {
+        /// <summary>
+        /// The first state, written under the name <c>Second</c>.
+        /// </summary>
+        [StringEnumMemberName("Second")]
+        First = 1,
+
+        /// <summary>
+        /// The second state, written under the name <c>First</c>.
+        /// </summary>
+        [StringEnumMemberName("First")]
+        Second = 2,
+    }
+
+    /// <summary>
+    /// An enumeration whose two members are configured with the same name.
+    /// </summary>
+    private enum SharedName
+    {
+        /// <summary>
+        /// The first member configured with the name <c>shared</c>.
+        /// </summary>
+        [StringEnumMemberName("shared")]
+        First = 1,
+
+        /// <summary>
+        /// The second member configured with the name <c>shared</c>.
+        /// </summary>
+        [StringEnumMemberName("shared")]
+        Second = 2,
+    }
+
+    /// <summary>
+    /// An enumeration one of whose members is configured with the name the camel-case policy makes of the other's.
+    /// </summary>
+    private enum PolicyCollision
+    {
+        /// <summary>
+        /// The first item, written under the name <c>secondItem</c>.
+        /// </summary>
+        [StringEnumMemberName("secondItem")]
+        FirstItem = 1,
+
+        /// <summary>
+        /// The second item, which the camel-case policy names <c>secondItem</c>.
+        /// </summary>
+        SecondItem = 2,
+    }
+
+    /// <summary>
+    /// An enumeration one of whose members carries a configured name, which a naming policy does not change.
+    /// </summary>
+    private enum PolicyRenamed
+    {
+        /// <summary>
+        /// The first item, written under the name <c>first-item</c>.
+        /// </summary>
+        [StringEnumMemberName("first-item")]
+        FirstItem = 1,
+
+        /// <summary>
+        /// The second item, named by the naming policy.
+        /// </summary>
+        SecondItem = 2,
+    }
+
+    /// <summary>
+    /// An enumeration whose configured names hold U+FFFD, the character a decoder puts in place of an invalid sequence
+    /// and an encoder in place of a lone surrogate.
+    /// </summary>
+    private enum ReplacementNamed
+    {
+        /// <summary>
+        /// The alpha member, named by the naming policy or by its CLR name.
+        /// </summary>
+        Alpha = 1,
+
+        /// <summary>
+        /// The beta member, written under the name <c>Alpha</c> followed by U+FFFD.
+        /// </summary>
+        [StringEnumMemberName("Alpha�")]
+        Beta = 2,
+
+        /// <summary>
+        /// The unknown member, written under the name U+FFFD.
+        /// </summary>
+        [StringEnumMemberName("�")]
+        Unknown = 3,
+    }
+
+    /// <summary>
+    /// A flags enumeration one of whose members is configured with a name that holds a comma.
+    /// </summary>
+    [Flags]
+    private enum CommaFlags
+    {
+        /// <summary>
+        /// No flags.
+        /// </summary>
+        None = 0,
+
+        /// <summary>
+        /// The read flag.
+        /// </summary>
+        Read = 1,
+
+        /// <summary>
+        /// The write flag.
+        /// </summary>
+        Write = 2,
+
+        /// <summary>
+        /// Every flag and one more bit, written under the name <c>Read,Write</c>.
+        /// </summary>
+        [StringEnumMemberName("Read,Write")]
+        All = 7,
+    }
+
+    /// <summary>
+    /// A model carrying one value of an enumeration under the key <c>Value</c>.
+    /// </summary>
+    /// <typeparam name="TEnum">The enumeration type.</typeparam>
+    private sealed class WireNameModel<TEnum>
+        where TEnum : struct, Enum
+    {
+        /// <summary>
+        /// Gets or sets the value.
+        /// </summary>
+        /// <value>The value.</value>
+        public TEnum Value { get; set; }
+    }
+
+    /// <summary>
+    /// A naming policy that ends each name with a lone high surrogate, which no UTF-8 encoding carries: an encoder
+    /// writes U+FFFD in its place.
+    /// </summary>
+    private sealed class LoneSurrogateSuffixPolicy : NamingPolicy
+    {
+        /// <inheritdoc />
+        public override string ConvertName(string name) =>
+            name + "\uD800";
     }
 }

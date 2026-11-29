@@ -45,6 +45,16 @@ public sealed class TomlAllocationTests
     private const int SampleLineCount = 500;
 
     /// <summary>
+    /// The number of values in the arrays that measure what reading an enumeration value by name allocates.
+    /// </summary>
+    private const int EnumValueCount = 1_000;
+
+    /// <summary>
+    /// The names of the members of <see cref="Level" />, in the order of their values.
+    /// </summary>
+    private static readonly string[] LevelNames = ["Low", "Medium", "High"];
+
+    /// <summary>
     /// Verifies that tokenizing a contiguous document with <see cref="Utf8TomlReader" /> performs no per-token heap
     /// allocation, so the lexical reader's cost is independent of document size for a flat document.
     /// </summary>
@@ -236,6 +246,41 @@ public sealed class TomlAllocationTests
     }
 
     /// <summary>
+    /// Verifies that reading enumeration values written by name allocates nothing per value beyond what reading as many
+    /// integers allocates, so that a string without escapes that is a member's name binds without being decoded into a
+    /// string.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TomlSerializer_WhenDeserializingEnumNames_ShouldNotAllocatePerValue()
+    {
+        byte[] names = Encoding.UTF8.GetBytes(BuildArrayDocument(EnumValueCount, static i => $"\"{LevelNames[i % 3]}\""));
+        byte[] integers = Encoding.UTF8.GetBytes(BuildArrayDocument(EnumValueCount, static i => (i % 3).ToString(CultureInfo.InvariantCulture)));
+
+        long namesAllocated = Measure(() => { _ = TomlSerializer.Deserialize<LevelsModel>(names); });
+        long integersAllocated = Measure(() => { _ = TomlSerializer.Deserialize<IntegersModel>(integers); });
+
+        Assert.IsLessThan(1_024, namesAllocated - integersAllocated, $"Reading {EnumValueCount} enumeration names allocated {namesAllocated - integersAllocated} bytes more than reading as many integers; a name should bind without allocating.");
+    }
+
+    /// <summary>
+    /// Builds a TOML document whose key <c>Values</c> holds an array of <paramref name="count" /> values, each written by
+    /// <paramref name="value" />.
+    /// </summary>
+    /// <param name="count">The number of values.</param>
+    /// <param name="value">Writes the TOML text of the value at an index.</param>
+    /// <returns>The TOML text.</returns>
+    private static string BuildArrayDocument(int count, Func<int, string> value)
+    {
+        var sb = new StringBuilder("Values = [");
+        for (int i = 0; i < count; i++)
+            sb.Append(i == 0 ? string.Empty : ", ").Append(value(i));
+
+        sb.Append("]\n");
+        return sb.ToString();
+    }
+
+    /// <summary>
     /// Builds a TOML document of <paramref name="count" /> array-of-table rows, each binding to one POCO instance.
     /// </summary>
     /// <param name="count">The number of rows.</param>
@@ -252,6 +297,52 @@ public sealed class TomlAllocationTests
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// An enumeration read by name in the allocation measurements.
+    /// </summary>
+    private enum Level
+    {
+        /// <summary>
+        /// The low level.
+        /// </summary>
+        Low,
+
+        /// <summary>
+        /// The medium level.
+        /// </summary>
+        Medium,
+
+        /// <summary>
+        /// The high level.
+        /// </summary>
+        High,
+    }
+
+    /// <summary>
+    /// A model holding an array of <see cref="Level" /> values, read by name.
+    /// </summary>
+    private sealed class LevelsModel
+    {
+        /// <summary>
+        /// Gets or sets the values.
+        /// </summary>
+        /// <value>The values.</value>
+        public List<Level>? Values { get; set; }
+    }
+
+    /// <summary>
+    /// A model holding an array of integers, the counterpart of <see cref="LevelsModel" /> whose values allocate
+    /// nothing when read.
+    /// </summary>
+    private sealed class IntegersModel
+    {
+        /// <summary>
+        /// Gets or sets the values.
+        /// </summary>
+        /// <value>The values.</value>
+        public List<int>? Values { get; set; }
     }
 
     /// <summary>

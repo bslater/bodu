@@ -31,6 +31,16 @@ public sealed class BencodeAllocationTests
     private const int SampleEntryCount = 500;
 
     /// <summary>
+    /// The number of values in the lists that measure what reading an enumeration value by name allocates.
+    /// </summary>
+    private const int EnumValueCount = 1_000;
+
+    /// <summary>
+    /// The names of the members of <see cref="Level" />, in the order of their values.
+    /// </summary>
+    private static readonly string[] LevelNames = ["Low", "Medium", "High"];
+
+    /// <summary>
     /// Verifies that tokenizing a document with <see cref="Utf8BencodeReader" /> performs no per-token heap
     /// allocation beyond the container frame list, so the reader's cost is independent of document size for a flat
     /// document.
@@ -124,6 +134,39 @@ public sealed class BencodeAllocationTests
         long many = MeasureUnsortedDictionaries(1_016);
 
         Assert.IsLessThan(1_024, many - few, $"Writing 1,000 more dictionaries with unsorted keys allocated {many - few} more bytes; sorting a dictionary's keys should not allocate.");
+    }
+
+    /// <summary>
+    /// Verifies that reading enumeration values written by name allocates nothing per value beyond what reading as many
+    /// integers allocates, so that a byte string that is a member's name binds without being decoded into a string.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void BencodeSerializer_WhenDeserializingEnumNames_ShouldNotAllocatePerValue()
+    {
+        byte[] names = BuildList(EnumValueCount, static i => $"{LevelNames[i % 3].Length}:{LevelNames[i % 3]}");
+        byte[] integers = BuildList(EnumValueCount, static i => $"i{i % 3}e");
+
+        long namesAllocated = Measure(() => { _ = BencodeSerializer.Deserialize<List<Level>>(names); });
+        long integersAllocated = Measure(() => { _ = BencodeSerializer.Deserialize<List<int>>(integers); });
+
+        Assert.IsLessThan(1_024, namesAllocated - integersAllocated, $"Reading {EnumValueCount} enumeration names allocated {namesAllocated - integersAllocated} bytes more than reading as many integers; a name should bind without allocating.");
+    }
+
+    /// <summary>
+    /// Builds a Bencode list of <paramref name="count" /> values, each written by <paramref name="value" />.
+    /// </summary>
+    /// <param name="count">The number of values.</param>
+    /// <param name="value">Writes the Bencode text of the value at an index.</param>
+    /// <returns>The Bencode bytes.</returns>
+    private static byte[] BuildList(int count, Func<int, string> value)
+    {
+        var sb = new StringBuilder("l");
+        for (int i = 0; i < count; i++)
+            sb.Append(value(i));
+
+        sb.Append('e');
+        return Encoding.Latin1.GetBytes(sb.ToString());
     }
 
     /// <summary>
@@ -238,6 +281,27 @@ public sealed class BencodeAllocationTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         action();
         return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
+    /// <summary>
+    /// An enumeration read by name in the allocation measurements.
+    /// </summary>
+    private enum Level
+    {
+        /// <summary>
+        /// The low level.
+        /// </summary>
+        Low,
+
+        /// <summary>
+        /// The medium level.
+        /// </summary>
+        Medium,
+
+        /// <summary>
+        /// The high level.
+        /// </summary>
+        High,
     }
 
     /// <summary>
