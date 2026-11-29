@@ -138,25 +138,15 @@ public static partial class DelimitedSerializer
         bool isStringArray = recordType == typeof(string[]);
         FlatMemberDescriptor[] members = isStringArray ? [] : GetRecordMembers(recordType, effective, reading: false);
 
-        var writer = new Utf8DelimitedWriter(destination, effective.ToWriterOptions());
+        DelimitedWriterOptions writerOptions = effective.ToWriterOptions();
+        var writer = new Utf8DelimitedWriter(destination, writerOptions);
         writer.WriteStartArray();
 
         if (value is IEnumerable records)
         {
-            bool wroteRecord = false;
-
-            foreach (object? record in records)
-            {
-                if (record is null)
-                    continue;
-
-                if (isStringArray)
-                    WriteStringArrayRecord(ref writer, (string[])record);
-                else
-                    WriteRecord(ref writer, record, members);
-
-                wroteRecord = true;
-            }
+            bool wroteRecord = isStringArray
+                ? WriteStringArrayRecords(ref writer, records)
+                : WriteRecords(ref writer, records, members, writerOptions);
 
             // The header row comes from the record type, so a collection without records still writes it.
             if (!wroteRecord && !isStringArray && !effective.NoHeader)
@@ -254,20 +244,14 @@ public static partial class DelimitedSerializer
         bool isStringArray = typeof(TRecord) == typeof(string[]);
         FlatMemberDescriptor[] members = isStringArray ? [] : GetRecordMembers(typeof(TRecord), effective, reading: true);
 
-        ReadRows(utf8Delimited, effective.ToReaderOptions(), out List<string> headers, out List<string[]> rows);
+        if (!isStringArray)
+            return ReadRecords<TRecord>(utf8Delimited, effective, members);
+
+        ReadRows(utf8Delimited, effective.ToReaderOptions(), out _, out List<string[]> rows);
 
         var result = new List<TRecord>(rows.Count);
-        if (isStringArray)
-        {
-            foreach (string[] row in rows)
-                result.Add((TRecord)(object)row);
-
-            return result;
-        }
-
-        int[]? columns = CreateColumnMap(headers, members, typeof(TRecord), effective);
         foreach (string[] row in rows)
-            result.Add((TRecord)BindRecord(row, columns, members, typeof(TRecord)));
+            result.Add((TRecord)(object)row);
 
         return result;
     }

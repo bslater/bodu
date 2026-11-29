@@ -6,6 +6,7 @@
 
 using System.Buffers;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using Bodu.Text.Serialization;
 
@@ -96,6 +97,12 @@ public ref partial struct Utf8DelimitedReader
 
     /// <summary>The decoded text of the current property-name or string token.</summary>
     private string? _current;
+
+    /// <summary>Whether records are read as ranges alone, their fields not decoded, once <see cref="StartRangeReading" /> has read the header.</summary>
+    private bool _rangesOnly;
+
+    /// <summary>The indexes, within the current record, of the quoted fields that hold doubled quotes, when records are read as ranges; otherwise <see langword="null" />.</summary>
+    private List<int>? _escapedFields;
 
     /// <summary>The raw source range of the current token, or a zero-length range when none.</summary>
     private (int Start, int Length) _currentRange;
@@ -335,6 +342,90 @@ public ref partial struct Utf8DelimitedReader
     /// <exception cref="InvalidOperationException">Thrown when the current token has no text.</exception>
     public readonly string GetString() =>
         _current ?? throw new InvalidOperationException();
+
+    /// <summary>
+    /// Gets the raw source ranges of the fields of the record <see cref="ReadRecordRanges" /> read last.
+    /// </summary>
+    /// <value>
+    /// For each field, the offset and length of its text in the source: an unquoted field trimmed as the options trim
+    /// it, and a quoted field's content between its quotes, doubled quotes included.
+    /// </value>
+    internal readonly ReadOnlySpan<(int Start, int Length)> RecordRanges => CollectionsMarshal.AsSpan(_fieldRanges);
+
+    /// <summary>
+    /// Gets the indexes, in <see cref="RecordRanges" />, of the quoted fields that hold doubled quotes, whose text is
+    /// their content with each pair collapsed, as
+    /// <see cref="DecodeEscapedQuotes(ReadOnlySpan{byte}, byte, Span{char})" /> collapses it.
+    /// </summary>
+    /// <value>The indexes in ascending order, or <see langword="null" /> or empty when no field holds one.</value>
+    internal readonly List<int>? EscapedFields => _escapedFields;
+
+    /// <summary>
+    /// Decodes the content of a quoted field that holds escaped (doubled) quotes into characters, collapsing each pair
+    /// to one quote, as the reader decodes the field's text.
+    /// </summary>
+    /// <param name="raw">The content between the opening and closing quotes, every quote in it doubled.</param>
+    /// <param name="quote">The quote byte.</param>
+    /// <param name="destination">
+    /// The buffer that receives the text, at least as many characters as <paramref name="raw" /> has bytes.
+    /// </param>
+    /// <returns>The number of characters written.</returns>
+    /// <remarks>
+    /// Each run between escaped quotes is decoded whole. Since a quote is an ASCII byte, which ends any invalid UTF-8
+    /// sequence before it and never falls inside a valid one, the runs decode exactly as the content would with the
+    /// pairs collapsed.
+    /// </remarks>
+    internal static int DecodeEscapedQuotes(ReadOnlySpan<byte> raw, byte quote, Span<char> destination)
+    {
+        int written = 0;
+        while (true)
+        {
+            int next = raw.IndexOf(quote);
+            if (next < 0)
+                return written + Encoding.UTF8.GetChars(raw, destination[written..]);
+
+            written += Encoding.UTF8.GetChars(raw[..next], destination[written..]);
+            destination[written++] = (char)quote;
+            raw = raw[(next + 2)..];
+        }
+    }
+
+    /// <summary>
+    /// Starts reading a whole input record by record as ranges: reads the header row, when the options expect one, as
+    /// the first <see cref="Read" /> reads it, and makes every later record be read by <see cref="ReadRecordRanges" />.
+    /// </summary>
+    /// <exception cref="DelimitedFormatException">
+    /// Thrown when the header row is malformed, or repeats a name under
+    /// <see cref="DelimitedDuplicateHeaderBehavior.Throw" />.
+    /// </exception>
+    /// <remarks>
+    /// The reader is one over a whole input, created by a constructor that takes no state, and this is its first call.
+    /// </remarks>
+    internal void StartRangeReading()
+    {
+        _ = Read();
+        _rangesOnly = true;
+    }
+
+    /// <summary>
+    /// Reads the next record's field ranges without decoding them, applying the policies <see cref="Read" /> applies,
+    /// and raising the exceptions it raises, at the same records.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true" /> when a record was read, its ranges in <see cref="RecordRanges" />;
+    /// <see langword="false" /> at the end of the input.
+    /// </returns>
+    /// <exception cref="DelimitedFormatException">
+    /// Thrown when a record is malformed under the configured policy.
+    /// </exception>
+    internal bool ReadRecordRanges()
+    {
+        if (LoadRecord() == ReadStatus.Complete)
+            return true;
+
+        _stage = Stage.End;
+        return false;
+    }
 
     /// <summary>
     /// Advances the reader to the next token.
@@ -578,13 +669,13 @@ public ref partial struct Utf8DelimitedReader
 
             if (_options.HasHeader && _headers.Count > 0 &&
                 _options.FieldCountBehavior == DelimitedFieldCountBehavior.Strict &&
-                _fields.Count != _headers.Count)
+                _fieldRanges.Count != _headers.Count)
             {
                 if (_options.MalformedRecordBehavior == DelimitedMalformedRecordBehavior.SkipRecord)
                     continue;
 
                 throw CreateFormatException(
-                    string.Format(CultureInfo.CurrentCulture, DelimitedResourceStrings.Format_Invalid_DelimitedFieldCount, _headers.Count, _fields.Count), _recordLine, _recordStart);
+                    string.Format(CultureInfo.CurrentCulture, DelimitedResourceStrings.Format_Invalid_DelimitedFieldCount, _headers.Count, _fieldRanges.Count), _recordLine, _recordStart);
             }
 
             return ReadStatus.Complete;
@@ -616,6 +707,7 @@ public ref partial struct Utf8DelimitedReader
     {
         _fields.Clear();
         _fieldRanges.Clear();
+        _escapedFields?.Clear();
         _recordSource = null;
 
         while (true)
@@ -697,7 +789,9 @@ public ref partial struct Utf8DelimitedReader
                 end--;
         }
 
-        _fields.Add(Encoding.UTF8.GetString(_data[start..end]));
+        if (!_rangesOnly)
+            _fields.Add(Encoding.UTF8.GetString(_data[start..end]));
+
         _fieldRanges.Add((start, end - start));
         return ReadStatus.Complete;
     }
@@ -766,7 +860,11 @@ public ref partial struct Utf8DelimitedReader
         _position++; // consume closing quote
 
         ReadOnlySpan<byte> raw = _data[rawStart..rawEnd];
-        _fields.Add(hasEscapedQuote ? DecodeEscapedQuotes(raw, quote) : Encoding.UTF8.GetString(raw));
+        if (!_rangesOnly)
+            _fields.Add(hasEscapedQuote ? DecodeEscapedQuotes(raw, quote) : Encoding.UTF8.GetString(raw));
+        else if (hasEscapedQuote)
+            (_escapedFields ??= []).Add(_fieldRanges.Count);
+
         _fieldRanges.Add((rawStart, rawEnd - rawStart));
 
         // With TrimFields, white space between the closing quote and what ends the field is skipped.
@@ -804,20 +902,7 @@ public ref partial struct Utf8DelimitedReader
             ? stackalloc char[256]
             : (rented = ArrayPool<char>.Shared.Rent(raw.Length));
 
-        int written = 0;
-        while (true)
-        {
-            int next = raw.IndexOf(quote);
-            if (next < 0)
-            {
-                written += Encoding.UTF8.GetChars(raw, chars[written..]);
-                break;
-            }
-
-            written += Encoding.UTF8.GetChars(raw[..next], chars[written..]);
-            chars[written++] = (char)quote;
-            raw = raw[(next + 2)..];
-        }
+        int written = DecodeEscapedQuotes(raw, quote, chars);
 
         string text = new(chars[..written]);
         if (rented is not null)

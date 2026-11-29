@@ -358,26 +358,63 @@ public ref struct Utf8DelimitedWriter
     /// <param name="isOnly">Whether the field is the only one of its record.</param>
     private void WriteField(string field, bool isFirst, bool isOnly)
     {
-        if (!NeedsQuoting(field, isFirst, isOnly))
+        if (!NeedsQuoting(field, isFirst, isOnly, _rowWritten, _options))
         {
             _sink.WriteText(field);
             return;
         }
 
-        char quote = _options.EffectiveQuote;
-        var sb = new StringBuilder(field.Length + 2);
-        sb.Append(quote);
-        foreach (char c in field)
-        {
-            if (c == quote)
-                sb.Append(quote);
+        // The quote is ASCII, so writing the text run by run between quotes, each quote doubled, never splits a
+        // surrogate pair, and gives the bytes the doubled text would.
+        byte quote = (byte)_options.EffectiveQuote;
+        ReadOnlySpan<byte> doubled = [quote, quote];
+        ReadOnlySpan<char> remaining = field;
+        _sink.WriteByte(quote);
 
-            sb.Append(c);
+        int next;
+        while ((next = remaining.IndexOf((char)quote)) >= 0)
+        {
+            _sink.WriteText(remaining[..next]);
+            _sink.WriteRaw(doubled);
+            remaining = remaining[(next + 1)..];
         }
 
-        sb.Append(quote);
-        _sink.WriteText(sb.ToString());
+        _sink.WriteText(remaining);
+        _sink.WriteByte(quote);
     }
+
+    /// <summary>
+    /// Writes rows a <see cref="DelimitedRowEncoder" /> encoded, as the writer would have written the same fields, and
+    /// records that a row, and when they include it the header row, have been written.
+    /// </summary>
+    /// <param name="rows">The encoded rows, each ending with a CRLF terminator.</param>
+    /// <param name="includesHeader">Whether the rows begin with the header row.</param>
+    /// <remarks>
+    /// The encoder quotes each field with
+    /// <see cref="NeedsQuoting(ReadOnlySpan{char}, bool, bool, bool, DelimitedWriterOptions)" />, given
+    /// <see cref="RowWritten" /> for the first row, which is the rule <see cref="WriteEndObject" /> applies.
+    /// </remarks>
+    internal void WriteEncodedRows(scoped ReadOnlySpan<byte> rows, bool includesHeader)
+    {
+        _sink.WriteRaw(rows);
+        _rowWritten = true;
+        if (includesHeader)
+            _headerWritten = true;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the next object record is preceded by the header row.
+    /// </summary>
+    /// <value>
+    /// <see langword="true" /> before the first object record is written, unless the options suppress the header row.
+    /// </value>
+    internal readonly bool HeaderPending => !_headerWritten && !_options.NoHeader;
+
+    /// <summary>
+    /// Gets a value indicating whether any row has been written, so that no later field begins the document.
+    /// </summary>
+    /// <value><see langword="true" /> once a row has been written.</value>
+    internal readonly bool RowWritten => _rowWritten;
 
     /// <summary>
     /// Determines whether a field must be quoted to read back as written.
@@ -385,30 +422,52 @@ public ref struct Utf8DelimitedWriter
     /// <param name="field">The field value.</param>
     /// <param name="isFirst">Whether the field is the first of its record.</param>
     /// <param name="isOnly">Whether the field is the only one of its record.</param>
+    /// <param name="rowWritten">
+    /// Whether a row has been written before the field's own, so that the field does not begin the document.
+    /// </param>
+    /// <param name="options">The writer options, whose delimiter, quote and comment character are ASCII.</param>
     /// <returns><see langword="true" /> when the field must be quoted; otherwise <see langword="false" />.</returns>
-    private readonly bool NeedsQuoting(string field, bool isFirst, bool isOnly)
+    internal static bool NeedsQuoting(ReadOnlySpan<char> field, bool isFirst, bool isOnly, bool rowWritten, DelimitedWriterOptions options)
     {
         // A record of one empty field would otherwise be an empty line, which the reader skips.
         if (field.Length == 0)
             return isOnly;
 
         // A U+FEFF that begins the document is encoded as the UTF-8 byte order mark, which the reader skips.
-        if (isFirst && !_rowWritten && field[0] == '\uFEFF')
+        if (isFirst && !rowWritten && field[0] == '\uFEFF')
             return true;
 
         // A first field beginning with the comment character would read as a comment line, and a reader with TrimFields
         // would trim a space or a tab at either end.
-        if ((isFirst && field[0] == _options.EffectiveCommentChar) || field[0] is ' ' or '\t' || field[^1] is ' ' or '\t')
+        if ((isFirst && field[0] == options.EffectiveCommentChar) || field[0] is ' ' or '\t' || field[^1] is ' ' or '\t')
             return true;
 
-        char quote = _options.EffectiveQuote;
-        char delimiter = _options.EffectiveDelimiter;
-        foreach (char c in field)
-        {
-            if (c == delimiter || c == quote || c is '\r' or '\n')
-                return true;
-        }
+        ReadOnlySpan<char> stops = [options.EffectiveDelimiter, options.EffectiveQuote, '\r', '\n'];
+        return field.IndexOfAny(stops) >= 0;
+    }
 
-        return false;
+    /// <summary>
+    /// Determines whether a field of ASCII text must be quoted to read back as written, as
+    /// <see cref="NeedsQuoting(ReadOnlySpan{char}, bool, bool, bool, DelimitedWriterOptions)" /> decides for its
+    /// characters.
+    /// </summary>
+    /// <param name="ascii">The field's ASCII bytes.</param>
+    /// <param name="isFirst">Whether the field is the first of its record.</param>
+    /// <param name="isOnly">Whether the field is the only one of its record.</param>
+    /// <param name="options">The writer options, whose delimiter, quote and comment character are ASCII.</param>
+    /// <returns><see langword="true" /> when the field must be quoted; otherwise <see langword="false" />.</returns>
+    /// <remarks>
+    /// Each ASCII byte is the character it encodes, and none is U+FEFF, so the tests are the tests on the characters.
+    /// </remarks>
+    internal static bool NeedsQuoting(ReadOnlySpan<byte> ascii, bool isFirst, bool isOnly, DelimitedWriterOptions options)
+    {
+        if (ascii.Length == 0)
+            return isOnly;
+
+        if ((isFirst && ascii[0] == (byte)options.EffectiveCommentChar) || ascii[0] is (byte)' ' or (byte)'\t' || ascii[^1] is (byte)' ' or (byte)'\t')
+            return true;
+
+        ReadOnlySpan<byte> stops = [(byte)options.EffectiveDelimiter, (byte)options.EffectiveQuote, (byte)'\r', (byte)'\n'];
+        return ascii.IndexOfAny(stops) >= 0;
     }
 }
