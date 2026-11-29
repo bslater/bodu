@@ -17,11 +17,15 @@ namespace Bodu.Text.Toml.Reader;
 /// </summary>
 /// <remarks>
 /// <para>
-/// No scalar holds a reference. A numeric, Boolean, or date/time scalar packs its value into <see cref="ScalarBits" />
-/// (with <see cref="ScalarOffsetMinutes" /> for an offset date-time), and a string scalar packs its content's source
-/// span into <see cref="ScalarBits" /> instead - decoded on demand from the retained source rather than at parse. The
-/// <c>As…</c> value accessors and the <c>StringContent…</c> span accessors are the single counterpart to the packing
-/// the builder performs, so the two cannot drift.
+/// No row holds a reference. The key under which a row sits in its parent table is held as the span of its UTF-8 bytes:
+/// in the source for a key without escapes, which a bare or literal key always is, and otherwise in a store beside the
+/// rows of the UTF-8 bytes of the key's decoded text. Two keys are therefore equal exactly when their bytes are, since
+/// the lexer has validated the source as UTF-8 and the text an escaped key decodes to is well formed. A numeric,
+/// Boolean, or date/time scalar packs its value into <see cref="ScalarBits" /> (with <see cref="ScalarOffsetMinutes" />
+/// for an offset date-time), and a string scalar packs its content's source span into <see cref="ScalarBits" />
+/// instead - decoded on demand from the retained source rather than at parse. The <c>As…</c> value accessors and the
+/// <c>StringContent…</c> span accessors are the single counterpart to the packing the builder performs, so the two
+/// cannot drift.
 /// </para>
 /// <para>
 /// A row is 32 bytes. A scalar and a container never use each other's fields, so the fields only a scalar reads share
@@ -41,9 +45,16 @@ internal struct TomlReaderRow
     /// <summary>The mask selecting a string scalar's content length from the low 32 bits of <see cref="ScalarBits" />.</summary>
     private const uint LengthMask = 0x7FFF_FFFFU;
 
-    /// <summary>The key under which this row sits in its parent table, or <see langword="null" /> for an array element or the document root.</summary>
+    /// <summary>The bit of <see cref="KeyLength" /> that places a key's bytes in the store of escaped keys rather than in the source.</summary>
+    private const int EscapedKeyFlag = int.MinValue;
+
+    /// <summary>The offset at which the UTF-8 bytes of the key under which this row sits in its parent table begin: in the source, or in the store of escaped keys when <see cref="KeyIsEscaped" /> is set. Unused for an array element or the document root, which no key names.</summary>
     [FieldOffset(0)]
-    public string? Key;
+    public int KeyStart;
+
+    /// <summary>The number of UTF-8 bytes of the key, with <see cref="EscapedKeyFlag" /> set when they lie in the store of escaped keys; read through <see cref="KeyByteCount" /> and <see cref="KeyIsEscaped" />.</summary>
+    [FieldOffset(4)]
+    public int KeyLength;
 
     /// <summary>For a scalar, the packed payload, interpreted by <see cref="TokenType" />. A value-type scalar stores its value: the integer itself; the float reinterpreted with <see cref="BitConverter.DoubleToInt64Bits(double)" />; zero or one for a Boolean; the day number for a local date; or the tick count for a local time, a local date-time, or the local clock time of an offset date-time. A string scalar stores its content's source span, packed by <see cref="PackStringSpan(int, int, bool)" />. It shares its bytes with <see cref="FirstChild" /> and <see cref="LastChild" />, so it is meaningless for a table or array.</summary>
     [FieldOffset(8)]
@@ -184,4 +195,51 @@ internal struct TomlReaderRow
     /// <returns>The offset date-time.</returns>
     public readonly DateTimeOffset AsDateTimeOffset() =>
         new(ScalarBits, new TimeSpan(0, ScalarOffsetMinutes, 0));
+
+    /// <summary>
+    /// Gets the number of UTF-8 bytes of the key under which this row sits in its parent table.
+    /// </summary>
+    /// <value>The key's byte count, which is zero for an empty key.</value>
+    public readonly int KeyByteCount =>
+        KeyLength & ~EscapedKeyFlag;
+
+    /// <summary>
+    /// Gets a value indicating whether the key's bytes lie in the store of escaped keys rather than in the source.
+    /// </summary>
+    /// <value>
+    /// <see langword="true" /> for a key spelled with escapes, whose bytes are those of its decoded text.
+    /// </value>
+    public readonly bool KeyIsEscaped =>
+        (KeyLength & EscapedKeyFlag) != 0;
+
+    /// <summary>
+    /// Packs the span of a key's UTF-8 bytes into the value <see cref="KeyLength" /> holds.
+    /// </summary>
+    /// <param name="byteCount">The number of bytes in the key.</param>
+    /// <param name="escaped">
+    /// <see langword="true" /> when the bytes lie in the store of escaped keys rather than in the source.
+    /// </param>
+    /// <returns>The byte count, with the escaped-key bit set when <paramref name="escaped" /> is set.</returns>
+    public static int PackKeyLength(int byteCount, bool escaped) =>
+        escaped ? byteCount | EscapedKeyFlag : byteCount;
+
+    /// <summary>
+    /// Returns the UTF-8 bytes of the key under which this row sits in its parent table.
+    /// </summary>
+    /// <param name="source">The source the row store was parsed from.</param>
+    /// <param name="escapedKeys">The store of the decoded bytes of the keys spelled with escapes.</param>
+    /// <returns>The key's bytes, which are the UTF-8 encoding of the key's text.</returns>
+    public readonly ReadOnlySpan<byte> GetKey(ReadOnlySpan<byte> source, ReadOnlySpan<byte> escapedKeys) =>
+        GetKey(KeyStart, KeyLength, source, escapedKeys);
+
+    /// <summary>
+    /// Returns the UTF-8 bytes of a key held, as a row holds its key, as a start and a packed length.
+    /// </summary>
+    /// <param name="keyStart">The offset at which the key's bytes begin.</param>
+    /// <param name="keyLength">The key's byte count, packed by <see cref="PackKeyLength(int, bool)" />.</param>
+    /// <param name="source">The source the row store was parsed from.</param>
+    /// <param name="escapedKeys">The store of the decoded bytes of the keys spelled with escapes.</param>
+    /// <returns>The key's bytes, in <paramref name="source" /> or in <paramref name="escapedKeys" />.</returns>
+    public static ReadOnlySpan<byte> GetKey(int keyStart, int keyLength, ReadOnlySpan<byte> source, ReadOnlySpan<byte> escapedKeys) =>
+        (keyLength & EscapedKeyFlag) == 0 ? source.Slice(keyStart, keyLength) : escapedKeys.Slice(keyStart, keyLength & ~EscapedKeyFlag);
 }

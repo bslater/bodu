@@ -179,8 +179,18 @@ public static class TomlSerializer
     {
         TomlSerializerOptions effective = options ?? s_defaultOptions;
 
-        var reader = new TomlDocumentReader(utf8Toml, new TomlReaderOptions { SpecVersion = effective.SpecVersion, MaxDepth = effective.MaxDepth });
-        return SerializerEngine.Deserialize<T>(ref reader, effective);
+        // The reader walks the parse's pooled buffers in place. What the binder keeps holds none of them - a document
+        // or element it materializes copies its value out of the read - so they go back to the pools when the value is
+        // bound, or when binding it fails.
+        var reader = new TomlDocumentReader(utf8Toml, new TomlReaderOptions { SpecVersion = effective.SpecVersion, MaxDepth = effective.MaxDepth }, recordKeyOffsets: false, pooled: true);
+        try
+        {
+            return SerializerEngine.Deserialize<T>(ref reader, effective);
+        }
+        finally
+        {
+            reader.Release();
+        }
     }
 
     /// <summary>

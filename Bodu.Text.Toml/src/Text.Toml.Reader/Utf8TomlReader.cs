@@ -380,6 +380,12 @@ public ref partial struct Utf8TomlReader
     public readonly ReadOnlySpan<byte> ValueSpan => _source.Slice(_valueStart, _valueLength);
 
     /// <summary>
+    /// Gets the UTF-8 source bytes the reader lexes.
+    /// </summary>
+    /// <value>The source, into which <see cref="ValueStart" /> and <see cref="TokenStartIndex" /> are offsets.</value>
+    internal readonly ReadOnlySpan<byte> Source => _source;
+
+    /// <summary>
     /// Gets the byte offset into the source at which the current token's raw text content begins, inside any
     /// delimiters.
     /// </summary>
@@ -496,31 +502,6 @@ public ref partial struct Utf8TomlReader
 
         if (!_hasEscapes)
             return Encoding.UTF8.GetString(ValueSpan);
-
-        return DecodeEscapedString(ValueSpan);
-    }
-
-    /// <summary>
-    /// Reads the current token's text as a string, as <see cref="GetString" /> does, taking text without escapes from
-    /// the supplied cache, so that a parse that reads the same key again gets the string it decoded the first time.
-    /// </summary>
-    /// <param name="cache">The cache of the keys the current parse has decoded.</param>
-    /// <returns>The decoded string value of a string, key, or comment token.</returns>
-    /// <exception cref="InvalidOperationException">
-    /// Thrown when the current token is not a <see cref="TomlTokenType.String" />, <see cref="TomlTokenType.Key" />, or
-    /// <see cref="TomlTokenType.Comment" />.
-    /// </exception>
-    /// <remarks>
-    /// Text without escapes decodes to the same string either way, since the cache decodes it as
-    /// <see cref="GetString" /> does; text with escapes is decoded each time it is read.
-    /// </remarks>
-    internal readonly string GetKeyString(KeyStringCache cache)
-    {
-        if (_textKind == TomlScalarTextKind.None)
-            throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_TomlReaderValueType);
-
-        if (!_hasEscapes)
-            return cache.GetString(ValueSpan);
 
         return DecodeEscapedString(ValueSpan);
     }

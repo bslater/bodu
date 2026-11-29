@@ -237,12 +237,21 @@ public abstract class TomlNode
     /// </remarks>
     public static TomlNode? Parse(ReadOnlySpan<byte> utf8Toml, TomlNodeOptions options)
     {
-        // A case-insensitive parse records where each key starts, so a collision is reported at the second key.
-        var reader = new TomlDocumentReader(utf8Toml, default, recordKeyOffsets: options.PropertyNameCaseInsensitive);
-        if (!reader.Read())
-            throw new TomlFormatException(TomlResourceStrings.Format_Invalid_TomlExpectedValue);
+        // A case-insensitive parse records where each key starts, so a collision is reported at the second key. The
+        // reader walks the parse's pooled buffers in place, and the tree it builds holds none of them, so they go back
+        // to the pools when the tree is built, or when building it fails.
+        var reader = new TomlDocumentReader(utf8Toml, default, recordKeyOffsets: options.PropertyNameCaseInsensitive, pooled: true);
+        try
+        {
+            if (!reader.Read())
+                throw new TomlFormatException(TomlResourceStrings.Format_Invalid_TomlExpectedValue);
 
-        return ReadFrom(ref reader, options);
+            return ReadFrom(ref reader, options);
+        }
+        finally
+        {
+            reader.Release();
+        }
     }
 
     /// <summary>

@@ -8,6 +8,7 @@ using System.Buffers;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Unicode;
 using Bodu.Text.Toml.Reader;
 
 namespace Bodu.Text.Toml.Document;
@@ -27,8 +28,8 @@ namespace Bodu.Text.Toml.Document;
 /// <para>
 /// Call <see cref="Dispose" /> when finished to invalidate the document and the <see cref="TomlElement" /> views taken
 /// from it; after disposal, any operation on such an element throws <see cref="ObjectDisposedException" />. A parsed
-/// document rents its retained source from the shared array pool, so disposal returns that buffer as well as dropping
-/// the row store; neglecting to dispose leaks the buffer back to the garbage collector rather than the pool.
+/// document rents its row store and its retained source from the shared array pools, so disposal returns those buffers;
+/// neglecting to dispose leaks them back to the garbage collector rather than the pools.
 /// </para>
 /// <para>
 /// The root value of a TOML document is always a table, so for a document produced by <see cref="Parse(string)" /> or
@@ -55,54 +56,78 @@ public sealed partial class TomlDocument
     /// <summary>The default maximum container nesting depth applied when the configured depth is zero or less. It equals <see cref="TomlLimits.AbsoluteMaxDepth" />, the hard ceiling any larger configured depth is clamped to.</summary>
     private const int DefaultMaxDepth = TomlLimits.AbsoluteMaxDepth;
 
+    /// <summary>The longest property name, in UTF-16 code units, whose UTF-8 bytes a lookup in an indexed table encodes on the stack; a longer one is encoded into a rented buffer.</summary>
+    private const int StackNameLength = 256;
+
+    /// <summary>The longest property name, in UTF-16 code units, that a lookup in an indexed table encodes to look up in the index; a longer one is compared with each key's text instead.</summary>
+    private const int MaxIndexedNameLength = 1 << 20;
+
     /// <summary>The UTF-8 encoding used to encode the <see cref="string" /> overload of <see cref="Parse(string)" />; invalid sequences are rejected rather than replaced.</summary>
     private static readonly UTF8Encoding s_utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    /// <summary>The row index of this document's root within <see cref="_rows" />, which is zero for a parsed document and the subtree root for a value materialized over a shared store.</summary>
+    /// <summary>The row index of this document's root within <see cref="_rows" />, which is zero for a parsed document and for a value copied out of a read.</summary>
     private readonly int _rootIndex;
 
-    /// <summary>Whether <see cref="_source" /> was rented from <see cref="ArrayPool{T}" /> and must be returned on disposal. A subtree view shares a garbage-collected copy instead, so it does not return the buffer.</summary>
-    private readonly bool _pooledSource;
+    /// <summary>The number of rows of <see cref="_rows" /> in use.</summary>
+    private readonly int _rowCount;
 
-    /// <summary>The parent rows tracked in <see cref="_childIndex" />, or <see langword="null" />.</summary>
-    private readonly HashSet<int>? _indexedParents;
+    /// <summary>The number of bytes of <see cref="_escapedKeys" /> in use.</summary>
+    private readonly int _escapedKeyCount;
 
-    /// <summary>The hashed key index the structural parser built for large tables, inherited so property lookups over those tables stay O(1); <see langword="null" /> when no table crossed the builder's threshold.</summary>
-    private readonly Dictionary<(int Parent, string Key), int>? _childIndex;
+    /// <summary>Whether the row store and <see cref="_source" /> were rented from the shared array pools and must be returned on disposal. A value copied out of a read owns its row store and shares the read's garbage-collected copy of the source, so it returns nothing.</summary>
+    private readonly bool _pooled;
 
-    /// <summary>The flat row store describing the parsed document, or <see langword="null" /> once the document has been disposed. The store may be shared with the owning read when this document is a subtree view.</summary>
+    /// <summary>The hashed key index the structural parser built for large tables, inherited so property lookups over those tables stay O(1); empty when no table crossed the builder's threshold.</summary>
+    private TomlKeyIndex _index;
+
+    /// <summary>The flat row store describing the parsed document, or <see langword="null" /> once the document has been disposed.</summary>
     private TomlReaderRow[]? _rows;
 
-    /// <summary>The UTF-8 source the document retains so a string scalar can be decoded on demand, or <see langword="null" /> once the document has been disposed. A parsed document rents this from the shared array pool; a subtree view shares the owning read's garbage-collected copy.</summary>
+    /// <summary>The decoded key of each row, indexed by row and <see langword="null" /> for a row no key names; <see langword="null" /> once the document has been disposed.</summary>
+    private string?[]? _keys;
+
+    /// <summary>The store of the decoded bytes of the keys spelled with escapes, which the rows of such keys refer to and the key index compares, or <see langword="null" />.</summary>
+    private byte[]? _escapedKeys;
+
+    /// <summary>The UTF-8 source the document retains so a string scalar can be decoded on demand, or <see langword="null" /> once the document has been disposed. A parsed document rents this from the shared array pool; a value copied out of a read shares the read's garbage-collected copy.</summary>
     private byte[]? _source;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TomlDocument" /> class over the supplied store and retained source.
     /// </summary>
-    /// <param name="rows">The flat row store, possibly shared with the owning read.</param>
+    /// <param name="rows">The flat row store, of which the first <paramref name="rowCount" /> rows are in use.</param>
+    /// <param name="rowCount">The number of rows in use.</param>
+    /// <param name="keys">The decoded key of each row.</param>
+    /// <param name="escapedKeys">
+    /// The store of the decoded bytes of the keys spelled with escapes, or <see langword="null" />.
+    /// </param>
+    /// <param name="escapedKeyCount">The number of bytes of <paramref name="escapedKeys" /> in use.</param>
+    /// <param name="index">The builder's hashed key index for large tables, which may be empty.</param>
     /// <param name="rootIndex">The row index of this document's root.</param>
     /// <param name="source">The UTF-8 source retained for on-demand string decoding.</param>
-    /// <param name="pooledSource">
-    /// <see langword="true" /> when <paramref name="source" /> is pooled and disposal must return it.
-    /// </param>
-    /// <param name="childIndex">The builder's hashed key index for large tables, or <see langword="null" />.</param>
-    /// <param name="indexedParents">
-    /// The parent rows tracked in <paramref name="childIndex" />, or <see langword="null" />.
+    /// <param name="pooled">
+    /// <see langword="true" /> when the buffers were rented from the shared pools and disposal must return them.
     /// </param>
     private TomlDocument(
         TomlReaderRow[] rows,
+        int rowCount,
+        string?[] keys,
+        byte[]? escapedKeys,
+        int escapedKeyCount,
+        TomlKeyIndex index,
         int rootIndex,
         byte[] source,
-        bool pooledSource,
-        Dictionary<(int Parent, string Key), int>? childIndex = null,
-        HashSet<int>? indexedParents = null)
+        bool pooled)
     {
         _rows = rows;
+        _rowCount = rowCount;
+        _keys = keys;
+        _escapedKeys = escapedKeys;
+        _escapedKeyCount = escapedKeyCount;
+        _index = index;
         _rootIndex = rootIndex;
         _source = source;
-        _pooledSource = pooledSource;
-        _childIndex = childIndex;
-        _indexedParents = indexedParents;
+        _pooled = pooled;
     }
 
     /// <summary>
@@ -146,22 +171,28 @@ public sealed partial class TomlDocument
         int maxDepth = options.MaxDepth <= 0 ? DefaultMaxDepth : Math.Min(options.MaxDepth, TomlLimits.AbsoluteMaxDepth);
 
         // Retain a copy of the source so string scalars can be decoded on demand; rent it so the retention costs no
-        // managed allocation across repeated parses, and return it on disposal.
+        // managed allocation across repeated parses, and return it on disposal. The row store is rented too, and the
+        // document takes it from the builder, which the thread keeps for its next parse.
         byte[] source = ArrayPool<byte>.Shared.Rent(utf8Toml.Length);
+        TomlDocumentBuilder builder = TomlDocumentBuilder.Rent(options.SpecVersion, maxDepth);
         try
         {
             utf8Toml.CopyTo(source);
-            var builder = new TomlDocumentBuilder(options.SpecVersion, maxDepth);
-            TomlReaderRow[] rows = builder.Parse(source.AsSpan(0, utf8Toml.Length));
+            builder.Build(source.AsSpan(0, utf8Toml.Length), decodeKeys: true, recordKeyOffsets: false);
+            builder.TakeStore(out TomlReaderRow[] rows, out int rowCount, out string?[]? keys, out byte[]? escapedKeys, out int escapedKeyCount, out TomlKeyIndex index);
 
             // A large table's hashed key index is inherited from the builder rather than discarded, so property
-            // lookups over it stay O(1) instead of degrading to a linear sibling scan.
-            return new TomlDocument(rows, 0, source, pooledSource: true, builder.ChildIndex, builder.IndexedParents);
+            // lookups over it stay O(1) instead of degrading to a walk of its children.
+            return new TomlDocument(rows, rowCount, keys!, escapedKeys, escapedKeyCount, index, 0, source, pooled: true);
         }
         catch
         {
             ArrayPool<byte>.Shared.Return(source);
             throw;
+        }
+        finally
+        {
+            builder.Return();
         }
     }
 
@@ -211,20 +242,21 @@ public sealed partial class TomlDocument
 
     /// <summary>
     /// Materializes the single complete value at the reader's current token into a <see cref="TomlDocument" /> whose
-    /// root is that value, sharing the reader's row store rather than copying.
+    /// root is that value.
     /// </summary>
     /// <param name="reader">The reader, positioned on the value's first token.</param>
     /// <returns>A document over the value's subtree, which may root any value kind.</returns>
     /// <remarks>
     /// On return the reader is positioned on the value's last token, matching the converter read contract. The
     /// serializer uses this entry point to materialize a <see cref="TomlElement" /> for an element-typed or
-    /// <see cref="object" />-typed member. The returned document references the same store as the read and shares the
-    /// read's single garbage-collected source copy, so it remains valid for as long as both are reachable and never
+    /// <see cref="object" />-typed member. The returned document holds a copy of the value's rows, with their keys
+    /// decoded, and shares the read's single garbage-collected source copy, so it holds nothing the read rents: it
+    /// remains valid for as long as it is reachable, after the read has ended and returned its buffers, and never
     /// requires disposal.
     /// </remarks>
     internal static TomlDocument ParseValue(ref TomlDocumentReader reader)
     {
-        var document = new TomlDocument(reader.Rows, reader.CurrentRowIndex, reader.GetOwnedSource(), pooledSource: false);
+        TomlDocument document = CopyValue(ref reader);
         reader.Skip();
 
         return document;
@@ -234,21 +266,43 @@ public sealed partial class TomlDocument
     /// Releases the row store and the retained source, and invalidates the document.
     /// </summary>
     /// <remarks>
-    /// Disposal is idempotent: calling it more than once has no further effect. A parsed document returns its pooled
-    /// source buffer to the shared array pool; a subtree view shares a garbage-collected copy and returns nothing.
-    /// After disposal, every element, enumerator, and property obtained from the document throws
-    /// <see cref="ObjectDisposedException" />.
+    /// Disposal is idempotent: calling it more than once, from any number of threads, returns the buffers once and has
+    /// no further effect. A parsed document returns its pooled row store and source buffer to the shared array pools; a
+    /// value copied out of a read owns garbage-collected buffers and returns nothing. After disposal, every element,
+    /// enumerator, and property obtained from the document throws <see cref="ObjectDisposedException" />.
     /// </remarks>
     public void Dispose()
     {
-        if (_rows is null)
+        TomlReaderRow[]? rows = Interlocked.Exchange(ref _rows, null);
+        if (rows is null)
             return;
 
-        _rows = null;
-        if (_pooledSource && _source is not null)
-            ArrayPool<byte>.Shared.Return(_source);
-
+        string?[]? keys = _keys;
+        byte[]? escapedKeys = _escapedKeys;
+        byte[]? source = _source;
+        _keys = null;
+        _escapedKeys = null;
         _source = null;
+
+        if (!_pooled)
+            return;
+
+        ArrayPool<TomlReaderRow>.Shared.Return(rows);
+        if (keys is not null)
+        {
+            keys.AsSpan(0, _rowCount).Clear();
+            ArrayPool<string?>.Shared.Return(keys);
+        }
+
+        if (escapedKeys is not null)
+        {
+            escapedKeys.AsSpan(0, _escapedKeyCount).Clear();
+            ArrayPool<byte>.Shared.Return(escapedKeys);
+        }
+
+        _index.Release();
+        if (source is not null)
+            ArrayPool<byte>.Shared.Return(source);
     }
 
     /// <summary>
@@ -347,24 +401,6 @@ public sealed partial class TomlDocument
         ScalarRow(index, TomlValueKind.LocalTime).AsTimeOnly();
 
     /// <summary>
-    /// Returns the scalar row at the supplied index, requiring it to be of the supplied kind.
-    /// </summary>
-    /// <param name="index">The row index.</param>
-    /// <param name="required">The scalar kind the accessor requires.</param>
-    /// <returns>The scalar row, from which the typed value is decoded by the caller.</returns>
-    /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the element is not of the required kind.</exception>
-    private ref readonly TomlReaderRow ScalarRow(int index, TomlValueKind required)
-    {
-        ref readonly TomlReaderRow row = ref RowAt(index);
-        TomlValueKind kind = ToValueKind(row.Kind, row.TokenType);
-        if (kind != required)
-            throw KindMismatch(required, kind);
-
-        return ref row;
-    }
-
-    /// <summary>
     /// Gets the number of elements in the array at the supplied row index.
     /// </summary>
     /// <param name="index">The row index.</param>
@@ -447,8 +483,11 @@ public sealed partial class TomlDocument
     /// <param name="pairRow">The row index of the pair's value, which also carries the key.</param>
     /// <returns>The property pairing the key with a view of the value on the same row.</returns>
     /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
-    internal TomlProperty CreateProperty(int pairRow) =>
-        new((string)RowAt(pairRow).Key!, new TomlElement(this, pairRow));
+    internal TomlProperty CreateProperty(int pairRow)
+    {
+        _ = RowAt(pairRow);
+        return new TomlProperty(_keys![pairRow]!, new TomlElement(this, pairRow));
+    }
 
     /// <summary>
     /// Gets the row index of the table pair that follows the pair at the supplied row.
@@ -476,30 +515,23 @@ public sealed partial class TomlDocument
         if (table.Kind != TomlReaderNodeKind.Table)
             throw KindMismatch(TomlValueKind.Table, ToValueKind(table.Kind, table.TokenType));
 
-        // A table the builder indexed resolves the key through the inherited hash index; small tables scan.
-        if (_indexedParents is not null && _indexedParents.Contains(tableIndex))
-        {
-            if (_childIndex!.TryGetValue((tableIndex, name), out int indexed))
-            {
-                valueRow = indexed;
-                return true;
-            }
+        // A table the builder indexed resolves the key through the inherited hash index; small tables walk their
+        // children, comparing each decoded key.
+        if ((table.Flags & TomlReaderRowFlags.Indexed) != 0 && name.Length <= MaxIndexedNameLength)
+            return TryGetIndexedProperty(tableIndex, name, out valueRow);
 
-            valueRow = 0;
-            return false;
-        }
-
+        TomlReaderRow[] rows = _rows!;
+        string?[] keys = _keys!;
         int child = table.FirstChild;
         while (child >= 0)
         {
-            ref readonly TomlReaderRow row = ref RowAt(child);
-            if (string.Equals(row.Key, name, StringComparison.Ordinal))
+            if (string.Equals(keys[child], name, StringComparison.Ordinal))
             {
                 valueRow = child;
                 return true;
             }
 
-            child = row.NextSibling;
+            child = rows[child].NextSibling;
         }
 
         valueRow = 0;
@@ -531,31 +563,102 @@ public sealed partial class TomlDocument
         };
 
     /// <summary>
-    /// Ensures the document has not been disposed and returns its row store.
+    /// Copies the value at the reader's current token, and everything beneath it, into a document of its own.
     /// </summary>
-    /// <returns>The flat row store.</returns>
-    /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
-    private TomlReaderRow[] EnsureNotDisposed() =>
-        _rows ?? throw new ObjectDisposedException(nameof(TomlDocument));
+    /// <param name="reader">The reader, positioned on the value's first token.</param>
+    /// <returns>A document whose root, at row zero, is a copy of the value.</returns>
+    /// <remarks>
+    /// The value's rows are visited breadth first, so that the children of each container take consecutive rows of the
+    /// copy, after the rows of everything visited before them: a container's children are linked to the row that
+    /// follows each, and the last to none. The rows keep their offsets into the source, which the copy shares, and the
+    /// keys are decoded, so the copy needs neither the read's row store nor its store of escaped keys. The copy has no
+    /// key index, so a lookup walks a table's children, as a lookup in a table below the index threshold does.
+    /// </remarks>
+    private static TomlDocument CopyValue(ref TomlDocumentReader reader)
+    {
+        byte[] source = reader.GetOwnedSource();
+        int root = reader.CurrentRowIndex;
+        if (root < 0)
+            return new TomlDocument([], 0, [], null, 0, default, root, source, pooled: false);
+
+        TomlReaderRow[] rows = reader.Rows;
+        int[] order = ArrayPool<int>.Shared.Rent(16);
+        try
+        {
+            int count = 0;
+            order[count++] = root;
+            for (int visited = 0; visited < count; visited++)
+            {
+                ref readonly TomlReaderRow row = ref rows[order[visited]];
+                if (row.Kind == TomlReaderNodeKind.Scalar)
+                    continue;
+
+                for (int child = row.FirstChild; child >= 0; child = rows[child].NextSibling)
+                {
+                    if (count == order.Length)
+                        order = GrowOrder(order, count);
+
+                    order[count++] = child;
+                }
+            }
+
+            var copy = new TomlReaderRow[count];
+            var keys = new string?[count];
+            for (int i = 0; i < count; i++)
+            {
+                copy[i] = rows[order[i]];
+                copy[i].Flags &= ~TomlReaderRowFlags.Indexed;
+            }
+
+            copy[0].NextSibling = -1;
+            int next = 1;
+            for (int i = 0; i < count; i++)
+            {
+                ref TomlReaderRow container = ref copy[i];
+                if (container.Kind == TomlReaderNodeKind.Scalar)
+                    continue;
+
+                int children = container.ChildCount;
+                if (children == 0)
+                {
+                    container.FirstChild = -1;
+                    container.LastChild = -1;
+                    continue;
+                }
+
+                bool table = container.Kind == TomlReaderNodeKind.Table;
+                container.FirstChild = next;
+                container.LastChild = next + children - 1;
+                for (int c = next; c < next + children; c++)
+                {
+                    copy[c].NextSibling = c < next + children - 1 ? c + 1 : -1;
+                    if (table)
+                        keys[c] = reader.GetKeyString(order[c]);
+                }
+
+                next += children;
+            }
+
+            return new TomlDocument(copy, count, keys, null, 0, default, 0, source, pooled: false);
+        }
+        finally
+        {
+            ArrayPool<int>.Shared.Return(order);
+        }
+    }
 
     /// <summary>
-    /// Gets a read-only reference to the row at the supplied index, so that reading a field does not copy the whole row
-    /// out of the store.
+    /// Moves the rows visited so far to a rented buffer of twice the size, returning the outgrown one to the pool.
     /// </summary>
-    /// <param name="index">The row index.</param>
-    /// <returns>A reference to the row in the store.</returns>
-    /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// Thrown when <paramref name="index" /> is outside the store, as the list the rows were once held in threw it.
-    /// </exception>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private ref readonly TomlReaderRow RowAt(int index)
+    /// <param name="order">The full buffer of visited rows.</param>
+    /// <param name="count">The number of visited rows it holds.</param>
+    /// <returns>The larger buffer, holding the same rows first.</returns>
+    private static int[] GrowOrder(int[] order, int count)
     {
-        TomlReaderRow[] rows = EnsureNotDisposed();
-        if ((uint)index >= (uint)rows.Length)
-            ThrowIndexOutOfRange(index);
-
-        return ref rows[index];
+        int[] larger = ArrayPool<int>.Shared.Rent(order.Length * 2);
+        order.AsSpan(0, count).CopyTo(larger);
+        ArrayPool<int>.Shared.Return(order);
+        return larger;
     }
 
     /// <summary>
@@ -576,4 +679,91 @@ public sealed partial class TomlDocument
     /// <returns>The exception to throw.</returns>
     private static InvalidOperationException KindMismatch(TomlValueKind required, TomlValueKind actual) =>
         new(string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_ElementKindMismatch, required, actual));
+
+    /// <summary>
+    /// Looks a property up in an indexed table through the hashed key index, by the UTF-8 bytes of its name.
+    /// </summary>
+    /// <param name="tableIndex">The table's row index, which the index covers.</param>
+    /// <param name="name">The property name to find, of at most <see cref="MaxIndexedNameLength" /> code units.</param>
+    /// <param name="valueRow">When this method returns, the row index of the matching value; otherwise zero.</param>
+    /// <returns>
+    /// <see langword="true" /> when a matching property was found; otherwise <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// A name that is not well-formed UTF-16, holding an unpaired surrogate, has no UTF-8 encoding, and matches no key,
+    /// since every key decodes from UTF-8 or from escapes that name Unicode scalar values; so it is reported missing,
+    /// as comparing it with each key's text reports it.
+    /// </remarks>
+    private bool TryGetIndexedProperty(int tableIndex, string name, out int valueRow)
+    {
+        byte[]? rented = null;
+        Span<byte> buffer = name.Length <= StackNameLength
+            ? stackalloc byte[StackNameLength * 3]
+            : (rented = ArrayPool<byte>.Shared.Rent(name.Length * 3));
+        try
+        {
+            if (Utf8.FromUtf16(name, buffer, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+            {
+                valueRow = 0;
+                return false;
+            }
+
+            ReadOnlySpan<byte> key = buffer[..written];
+            int found = _index.Find(tableIndex, key, TomlKeyIndex.Hash(tableIndex, key), _rows, _source, _escapedKeys);
+            valueRow = found >= 0 ? found : 0;
+            return found >= 0;
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    /// <summary>
+    /// Returns the scalar row at the supplied index, requiring it to be of the supplied kind.
+    /// </summary>
+    /// <param name="index">The row index.</param>
+    /// <param name="required">The scalar kind the accessor requires.</param>
+    /// <returns>The scalar row, from which the typed value is decoded by the caller.</returns>
+    /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the element is not of the required kind.</exception>
+    private ref readonly TomlReaderRow ScalarRow(int index, TomlValueKind required)
+    {
+        ref readonly TomlReaderRow row = ref RowAt(index);
+        TomlValueKind kind = ToValueKind(row.Kind, row.TokenType);
+        if (kind != required)
+            throw KindMismatch(required, kind);
+
+        return ref row;
+    }
+
+    /// <summary>
+    /// Ensures the document has not been disposed and returns its row store.
+    /// </summary>
+    /// <returns>The flat row store.</returns>
+    /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
+    private TomlReaderRow[] EnsureNotDisposed() =>
+        _rows ?? throw new ObjectDisposedException(nameof(TomlDocument));
+
+    /// <summary>
+    /// Gets a read-only reference to the row at the supplied index, so that reading a field does not copy the whole row
+    /// out of the store.
+    /// </summary>
+    /// <param name="index">The row index.</param>
+    /// <returns>A reference to the row in the store.</returns>
+    /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="index" /> is outside the rows in use, as the list the rows were once held in threw
+    /// it; the rented buffer may be longer than the rows in use.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ref readonly TomlReaderRow RowAt(int index)
+    {
+        TomlReaderRow[] rows = EnsureNotDisposed();
+        if ((uint)index >= (uint)_rowCount)
+            ThrowIndexOutOfRange(index);
+
+        return ref rows[index];
+    }
 }

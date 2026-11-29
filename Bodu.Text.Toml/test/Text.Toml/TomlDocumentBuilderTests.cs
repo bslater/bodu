@@ -16,7 +16,7 @@ namespace Bodu.Text.Toml;
 /// rejected by the builder even though the same input lexes cleanly.
 /// </summary>
 [TestClass]
-public sealed class TomlDocumentBuilderTests
+public sealed partial class TomlDocumentBuilderTests
 {
     /// <summary>
     /// Verifies that a structurally invalid document lexes cleanly but is rejected by the builder, proving the

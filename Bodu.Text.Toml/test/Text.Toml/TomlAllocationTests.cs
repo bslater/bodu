@@ -155,8 +155,8 @@ public sealed class TomlAllocationTests
 
     /// <summary>
     /// Verifies that parsing an array of tables whose tables repeat the same keys allocates nothing per key beyond the
-    /// document's rows, so four hundred more tables of four keys cost only their rows: each key is decoded once per parse
-    /// and shared by every row it names.
+    /// document's rows, so four hundred more tables of four keys cost nothing at all: each key is decoded once per parse
+    /// and shared by every row it names, and the rows and decoded keys are rented from the shared pools.
     /// </summary>
     [TestMethod]
     [TestCategory("Regression")]
@@ -168,8 +168,10 @@ public sealed class TomlAllocationTests
             _ = document.RootElement;
         }
 
-        long few = MeasureBeyondRows(BuildItemsKeysDocument(10), Parse);
-        long many = MeasureBeyondRows(BuildItemsKeysDocument(410), Parse);
+        byte[] fewBytes = BuildItemsKeysDocument(10);
+        byte[] manyBytes = BuildItemsKeysDocument(410);
+        long few = Measure(() => Parse(fewBytes));
+        long many = Measure(() => Parse(manyBytes));
 
         Assert.IsLessThan(1_024, many - few, $"Parsing 400 more tables of repeated keys allocated {many - few} bytes beyond their rows; a repeated key should not allocate.");
     }
@@ -503,19 +505,20 @@ public sealed class TomlAllocationTests
     }
 
     /// <summary>
-    /// Measures the managed bytes a parse of <paramref name="bytes" /> allocates beyond the row store it keeps, whose size
-    /// a separate parse through <see cref="TomlDocumentBuilder" /> gives.
+    /// Measures the managed bytes a parse of <paramref name="bytes" /> allocates beyond the row store it keeps, whose
+    /// number of rows a separate parse through <see cref="TomlDocumentBuilder" /> gives: a row, and the reference to the
+    /// decoded key a reader that owns its store keeps for each row.
     /// </summary>
     /// <param name="bytes">The UTF-8 TOML bytes.</param>
     /// <param name="parse">The parse to measure.</param>
     /// <returns>
-    /// The bytes the parse allocates, less the rows' size; it differs between documents by what they allocate beyond
-    /// their rows, since the row array's own header is the same for every document.
+    /// The bytes the parse allocates, less the store's size; it differs between documents by what they allocate beyond
+    /// their rows, since the arrays' own headers are the same for every document.
     /// </returns>
     private static long MeasureBeyondRows(byte[] bytes, Action<byte[]> parse)
     {
         long rows = new TomlDocumentBuilder(TomlSpecVersion.V1_0, TomlLimits.AbsoluteMaxDepth).Parse(bytes).Length;
-        return Measure(() => parse(bytes)) - (rows * Unsafe.SizeOf<TomlReaderRow>());
+        return Measure(() => parse(bytes)) - (rows * (Unsafe.SizeOf<TomlReaderRow>() + IntPtr.Size));
     }
 
     /// <summary>
