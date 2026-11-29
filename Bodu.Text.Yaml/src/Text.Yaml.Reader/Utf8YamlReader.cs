@@ -81,6 +81,7 @@ public ref struct Utf8YamlReader
         byte[] buffer = GC.AllocateUninitializedArray<byte>(utf8Yaml.Length);
         utf8Yaml.CopyTo(buffer);
         store.SetSource(buffer, buffer.Length);
+        store.ReserveRows();
         YamlParser.ParseDocument(store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
         store.TrimToSize();
         _store = store;

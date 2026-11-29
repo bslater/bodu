@@ -38,6 +38,12 @@ internal sealed partial class YamlReaderStore
     /// <summary>The number of source bytes per row a document of data typically holds, by which the first row buffer is sized so that the rows of most documents are never copied to a larger one.</summary>
     private const int SourceBytesPerRow = 16;
 
+    /// <summary>The share of an unpooled store's row buffer, as a right shift of its length, that may go unused when the parse ends without the rows being moved to a buffer of exactly their number.</summary>
+    private const int UnusedRowShift = 2;
+
+    /// <summary>The length from which <see cref="ReserveRows" /> allocates a store's first row buffer for it rather than leaving it to be rented: a buffer this long is a large object, which moving the rows to an exact array would allocate in full a second time.</summary>
+    private const int AllocatedRowBufferLength = 2048;
+
     /// <summary>The smallest decoded-text buffer the store rents.</summary>
     private const int MinimumTextCapacity = 256;
 
@@ -53,6 +59,9 @@ internal sealed partial class YamlReaderStore
 
     /// <summary>The number of rows in use.</summary>
     private int _rowCount;
+
+    /// <summary>Whether <see cref="_rows" /> was rented from the shared pool, to which it returns when it is outgrown, trimmed or released, rather than allocated for the store by <see cref="ReserveRows" />.</summary>
+    private bool _rowsRented;
 
     /// <summary>The UTF-8 source, of which the first <see cref="_sourceLength" /> bytes hold the document.</summary>
     private byte[] _source = [];
@@ -457,12 +466,14 @@ internal sealed partial class YamlReaderStore
 
     /// <summary>
     /// Moves the rows and the decoded text of an unpooled store, which is never released, from their rented buffers to
-    /// arrays of exactly the size in use, returning the rented buffers to the shared pools; a pooled store is left as
-    /// it is.
+    /// arrays of exactly the size in use, returning the rented buffers to the shared pools, and moves rows allocated
+    /// for the store only when more than a quarter of their buffer is unused; a pooled store is left as it is.
     /// </summary>
     /// <remarks>
     /// A rented buffer is up to twice as long as the rows it holds, so an unpooled store keeps no more than its
-    /// document needs, and the buffers it grew in serve the next parse.
+    /// document needs, and the buffers it grew in serve the next parse. The buffer <see cref="ReserveRows" /> allocated
+    /// is sized by the lines of the source, so a document's rows usually fill it and are kept where they are, sparing a
+    /// copy of every row and a second large allocation.
     /// </remarks>
     internal void TrimToSize()
     {
@@ -470,12 +481,15 @@ internal sealed partial class YamlReaderStore
             return;
 
         YamlReaderRow[] rows = _rows;
-        if (rows.Length > 0)
+        if (_rowsRented || rows.Length - _rowCount > rows.Length >> UnusedRowShift)
         {
             YamlReaderRow[] exact = GC.AllocateUninitializedArray<YamlReaderRow>(_rowCount);
             rows.AsSpan(0, _rowCount).CopyTo(exact);
             _rows = exact;
-            ArrayPool<YamlReaderRow>.Shared.Return(rows);
+            if (_rowsRented)
+                ArrayPool<YamlReaderRow>.Shared.Return(rows);
+
+            _rowsRented = false;
         }
 
         byte[] text = _text;
@@ -508,9 +522,11 @@ internal sealed partial class YamlReaderStore
             return;
 
         YamlReaderRow[] rows = _rows;
+        bool rowsRented = _rowsRented;
         _rows = [];
         _rowCount = 0;
-        if (rows.Length > 0)
+        _rowsRented = false;
+        if (rowsRented)
             ArrayPool<YamlReaderRow>.Shared.Return(rows);
 
         byte[] text = _text;
@@ -562,20 +578,45 @@ internal sealed partial class YamlReaderStore
         _keys?.Release();
 
     /// <summary>
-    /// Moves the rows to a rented buffer twice the size and returns the outgrown one to the pool; the first buffer is
-    /// sized for the rows a source of the store's length typically holds.
+    /// Gives an unpooled store that keeps the rows of one document a first row buffer allocated for it, when the
+    /// document is large, so that the rows are kept where the parse writes them rather than moved to an exact array.
+    /// </summary>
+    /// <remarks>
+    /// The buffer holds one row per line of the source and an eighth more, since a document of block collections holds
+    /// about one node a line and a line rarely holds several, and at least one row per <see cref="SourceBytesPerRow" />
+    /// source bytes, for a document written in flow style on few lines. A buffer shorter than
+    /// <see cref="AllocatedRowBufferLength" /> rows is left to be rented as the parse needs it. The rows of a document
+    /// that outgrows the buffer move to rented buffers, as a pooled store's do, and the buffer is left to the garbage
+    /// collector.
+    /// </remarks>
+    internal void ReserveRows()
+    {
+        long lines = _source.AsSpan(0, _sourceLength).Count((byte)'\n') + 1L;
+        long estimate = Math.Max(lines + (lines >> 3), _sourceLength / SourceBytesPerRow);
+        if (estimate < AllocatedRowBufferLength)
+            return;
+
+        _rows = GC.AllocateUninitializedArray<YamlReaderRow>((int)Math.Min(estimate, Array.MaxLength));
+        _rowsRented = false;
+    }
+
+    /// <summary>
+    /// Moves the rows to a rented buffer twice the size and returns an outgrown rented one to the pool; the first
+    /// buffer is sized for the rows a source of the store's length typically holds.
     /// </summary>
     private void GrowRows()
     {
         YamlReaderRow[] previous = _rows;
         int capacity = previous.Length == 0
             ? Math.Max(_sourceLength / SourceBytesPerRow, MinimumRowCapacity)
-            : previous.Length * 2;
+            : (int)Math.Min(previous.Length * 2L, Array.MaxLength);
         YamlReaderRow[] larger = ArrayPool<YamlReaderRow>.Shared.Rent(capacity);
         previous.AsSpan(0, _rowCount).CopyTo(larger);
         _rows = larger;
-        if (previous.Length > 0)
+        if (_rowsRented)
             ArrayPool<YamlReaderRow>.Shared.Return(previous);
+
+        _rowsRented = true;
     }
 
     /// <summary>
