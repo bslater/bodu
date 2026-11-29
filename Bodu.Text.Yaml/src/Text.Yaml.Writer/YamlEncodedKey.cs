@@ -11,7 +11,7 @@ namespace Bodu.Text.Yaml.Writer;
 /// <summary>
 /// Holds a mapping key formatted once as the writer writes it - plain when that is safe, double-quoted and escaped
 /// otherwise - with the UTF-8 bytes of that form, so that a key written for every instance of a type is copied rather
-/// than analysed and encoded each time.
+/// than analyzed and encoded each time.
 /// </summary>
 /// <remarks>
 /// The form depends on the key's text alone, never on where it is written, so writing it is writing the text through

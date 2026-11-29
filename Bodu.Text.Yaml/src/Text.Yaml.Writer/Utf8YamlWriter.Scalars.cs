@@ -21,6 +21,9 @@ public ref partial struct Utf8YamlWriter
     /// <summary>The characters a double-quoted scalar escapes: the quote, the backslash, and the C0 and C1 controls and DEL.</summary>
     private static readonly SearchValues<char> s_quotedEscapes = SearchValues.Create(BuildQuotedEscapes());
 
+    /// <summary>The high and low surrogates, U+D800 to U+DFFF, the characters a string is searched for before its pairs are checked.</summary>
+    private static readonly SearchValues<char> s_surrogates = SearchValues.Create(BuildSurrogates());
+
     /// <summary>
     /// Attempts to format a string as the scalar <see cref="WriteString(string)" /> writes it as, so that a caller that
     /// writes the same string many times can format it once.
@@ -121,8 +124,9 @@ public ref partial struct Utf8YamlWriter
     private static bool HasUnpairedSurrogate(string value)
     {
         // Most strings hold no surrogate at all, which one vectorized search establishes; the pairs are walked from
-        // the first surrogate on.
-        int start = value.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF');
+        // the first surrogate on. The search goes through search values rather than the generic range search, whose
+        // unoptimized code for characters, which runs until the method is recompiled, boxes its bounds on every call.
+        int start = value.AsSpan().IndexOfAny(s_surrogates);
         if (start < 0)
             return false;
 
@@ -451,6 +455,19 @@ public ref partial struct Utf8YamlWriter
             characters.Append(c);
 
         return characters.Append(':').Append('#').ToString();
+    }
+
+    /// <summary>
+    /// Builds the characters <see cref="s_surrogates" /> searches for.
+    /// </summary>
+    /// <returns>The characters.</returns>
+    private static string BuildSurrogates()
+    {
+        var characters = new StringBuilder(0xE000 - 0xD800);
+        for (int c = 0xD800; c < 0xE000; c++)
+            characters.Append((char)c);
+
+        return characters.ToString();
     }
 
     /// <summary>
