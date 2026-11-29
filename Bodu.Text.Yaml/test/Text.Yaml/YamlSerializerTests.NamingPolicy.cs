@@ -6,6 +6,9 @@
 
 using Bodu.Test.Kat;
 using Bodu.Text.Serialization;
+using Bodu.Text.Yaml.Reader;
+using Bodu.Text.Yaml.Serialization;
+using Bodu.Text.Yaml.Writer;
 
 namespace Bodu.Text.Yaml;
 
@@ -80,6 +83,26 @@ public partial class YamlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a converter resolved under one options instance and called with another writes the keys of the
+    /// options it is called with, each time it alternates between them, as it writes them under each options instance
+    /// alone.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenConverterIsCalledWithOtherOptions_ShouldWriteKeysOfOptionsItIsCalledWith()
+    {
+        var camel = new YamlSerializerOptions { PropertyNamingPolicy = NamingPolicy.CamelCase };
+        var shared = (YamlConverter<TwoWordModel>)camel.GetConverter(typeof(TwoWordModel));
+        var snake = new YamlSerializerOptions { PropertyNamingPolicy = NamingPolicy.SnakeCaseLower, Converters = { new BorrowingConverter(shared) } };
+        var model = new TwoWordModel { FirstName = "x" };
+
+        for (int round = 0; round < 2; round++)
+        {
+            Assert.AreEqual("firstName: x\n", YamlSerializer.Serialize(model, camel), $"round {round}, camel case");
+            Assert.AreEqual("model:\n  first_name: x\n", YamlSerializer.Serialize(new BorrowingHolder { Model = new BorrowingModel { Inner = model } }, snake), $"round {round}, snake case");
+        }
+    }
+
+    /// <summary>
     /// A POCO with one multi-word member, used to observe key rewriting.
     /// </summary>
     private sealed class TwoWordModel
@@ -89,5 +112,57 @@ public partial class YamlSerializerTests
         /// </summary>
         /// <value>The first name.</value>
         public string? FirstName { get; set; }
+    }
+
+    /// <summary>
+    /// A holder whose member <see cref="BorrowingConverter" /> writes, with a converter resolved under other options.
+    /// </summary>
+    private sealed class BorrowingHolder
+    {
+        /// <summary>
+        /// Gets or sets the model.
+        /// </summary>
+        /// <value>The model.</value>
+        public BorrowingModel? Model { get; set; }
+    }
+
+    /// <summary>
+    /// A value that <see cref="BorrowingConverter" /> writes as the <see cref="TwoWordModel" /> it holds.
+    /// </summary>
+    private sealed class BorrowingModel
+    {
+        /// <summary>
+        /// Gets or sets the model written in this value's place.
+        /// </summary>
+        /// <value>The model.</value>
+        public TwoWordModel? Inner { get; set; }
+    }
+
+    /// <summary>
+    /// Writes a <see cref="BorrowingModel" /> through a converter resolved under other options, passing it the options
+    /// in effect.
+    /// </summary>
+    private sealed class BorrowingConverter
+        : YamlConverter<BorrowingModel>
+    {
+        /// <summary>The converter resolved under other options.</summary>
+        private readonly YamlConverter<TwoWordModel> _shared;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="BorrowingConverter" /> class.
+        /// </summary>
+        /// <param name="shared">The converter resolved under other options.</param>
+        public BorrowingConverter(YamlConverter<TwoWordModel> shared)
+        {
+            _shared = shared;
+        }
+
+        /// <inheritdoc />
+        public override BorrowingModel Read(ref Utf8YamlReader reader, Type typeToConvert, YamlSerializerOptions options) =>
+            throw new NotSupportedException();
+
+        /// <inheritdoc />
+        public override void Write(Utf8YamlWriter writer, BorrowingModel value, YamlSerializerOptions options) =>
+            _shared.Write(writer, value.Inner!, options);
     }
 }

@@ -4,8 +4,10 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Text;
+using Bodu.Text.Serialization;
 using Bodu.Text.Yaml.Document;
 using Bodu.Text.Yaml.Reader;
 
@@ -29,6 +31,17 @@ public sealed class YamlAllocationTests
     /// The number of mapping lines in the sample document used to measure allocation.
     /// </summary>
     private const int SampleLineCount = 500;
+
+    /// <summary>
+    /// The number of serializer calls measured by the per-value allocation test.
+    /// </summary>
+    private const int SerializeCallCount = 20;
+
+    /// <summary>
+    /// The most bytes a serializer call to a buffer writer may allocate: the write state it creates, with the writer's
+    /// state taken from the thread's cache.
+    /// </summary>
+    private const int MaxBytesPerSerializeCall = 512;
 
     /// <summary>
     /// Verifies that parsing a plain-scalar-heavy document into a <see cref="YamlDocument" /> stays within the
@@ -174,6 +187,75 @@ public sealed class YamlAllocationTests
     }
 
     /// <summary>
+    /// Verifies that serializing rows of objects to a buffer writer allocates nothing per value - five hundred more rows,
+    /// each holding plain and quoted strings, a key written quoted, integers of several widths, a floating-point
+    /// number, a Boolean, an enumeration, a nullable integer, a sequence, a mapping and a nested object, allocate no
+    /// more than ten - and allocates no more per call than the serializer's write state.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void YamlSerializer_WhenSerializingToBufferWriter_ShouldNotAllocatePerValue()
+    {
+        var output = new ArrayBufferWriter<byte>(1 << 20);
+
+        long few = MeasureSerializeCalls(output, CreateRows(10), SerializeCallCount);
+        long many = MeasureSerializeCalls(output, CreateRows(510), SerializeCallCount);
+
+        Assert.IsLessThan(1_024, many - few, $"Serializing 500 more rows {SerializeCallCount} times allocated {many - few} more bytes; a value should be written without allocating.");
+        Assert.IsLessThan(SerializeCallCount * MaxBytesPerSerializeCall, few, $"{SerializeCallCount} serializations of 10 rows allocated {few} bytes; a call should allocate no more than its write state.");
+    }
+
+    /// <summary>
+    /// Measures the bytes allocated by serializing a value a number of times into a destination reset before each call,
+    /// after warm-up calls.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="output">The destination.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="calls">The number of measured calls.</param>
+    /// <returns>The bytes allocated on the current thread by the measured calls.</returns>
+    private static long MeasureSerializeCalls<T>(ArrayBufferWriter<byte> output, T value, int calls)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            output.ResetWrittenCount();
+            YamlSerializer.Serialize(output, value);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < calls; i++)
+        {
+            output.ResetWrittenCount();
+            YamlSerializer.Serialize(output, value);
+        }
+
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
+    /// <summary>
+    /// Creates rows of objects whose members cover every kind of value a row is written with.
+    /// </summary>
+    /// <param name="count">The number of rows.</param>
+    /// <returns>The rows.</returns>
+    private static List<AllocationRow> CreateRows(int count) =>
+        Enumerable.Range(0, count).Select(i => new AllocationRow
+        {
+            Name = "row",
+            Note = "a: b",
+            Answer = i,
+            Small = (short)-i,
+            Large = long.MaxValue - i,
+            Unsigned = (uint)i,
+            Ratio = i + 0.25,
+            Active = i % 2 == 0,
+            Level = (AllocationLevel)(i % 3),
+            Optional = i % 2 == 0 ? i : null,
+            Tags = ["first", "true"],
+            Counters = new Dictionary<string, int>(StringComparer.Ordinal) { ["views"] = i, ["orders"] = 2 },
+            Child = new AllocationChild { Value = i },
+        }).ToList();
+
+    /// <summary>
     /// Builds a flat YAML mapping of <paramref name="count" /> integer-valued lines.
     /// </summary>
     /// <param name="count">The number of lines.</param>
@@ -286,5 +368,89 @@ public sealed class YamlAllocationTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         action();
         return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
+    /// <summary>
+    /// The levels a row is written with, by name.
+    /// </summary>
+    private enum AllocationLevel
+    {
+        /// <summary>The low level.</summary>
+        Low,
+
+        /// <summary>The medium level.</summary>
+        Medium,
+
+        /// <summary>The high level.</summary>
+        High,
+    }
+
+    /// <summary>
+    /// A row holding every kind of value the per-value allocation test writes.
+    /// </summary>
+    private sealed class AllocationRow
+    {
+        /// <summary>Gets or sets a string written plain.</summary>
+        /// <value>The name.</value>
+        public string? Name { get; set; }
+
+        /// <summary>Gets or sets a string written quoted.</summary>
+        /// <value>The note.</value>
+        public string? Note { get; set; }
+
+        /// <summary>Gets or sets an integer whose key is written quoted.</summary>
+        /// <value>The answer.</value>
+        [PropertyName("yes")]
+        public int Answer { get; set; }
+
+        /// <summary>Gets or sets a 16-bit integer.</summary>
+        /// <value>The small value.</value>
+        public short Small { get; set; }
+
+        /// <summary>Gets or sets a 64-bit integer.</summary>
+        /// <value>The large value.</value>
+        public long Large { get; set; }
+
+        /// <summary>Gets or sets an unsigned 32-bit integer.</summary>
+        /// <value>The unsigned value.</value>
+        public uint Unsigned { get; set; }
+
+        /// <summary>Gets or sets a floating-point number.</summary>
+        /// <value>The ratio.</value>
+        public double Ratio { get; set; }
+
+        /// <summary>Gets or sets a Boolean.</summary>
+        /// <value>Whether the row is active.</value>
+        public bool Active { get; set; }
+
+        /// <summary>Gets or sets an enumeration value.</summary>
+        /// <value>The level.</value>
+        public AllocationLevel Level { get; set; }
+
+        /// <summary>Gets or sets a nullable integer.</summary>
+        /// <value>The optional value.</value>
+        public int? Optional { get; set; }
+
+        /// <summary>Gets or sets a sequence of strings.</summary>
+        /// <value>The tags.</value>
+        public List<string>? Tags { get; set; }
+
+        /// <summary>Gets or sets a mapping of counters.</summary>
+        /// <value>The counters.</value>
+        public Dictionary<string, int>? Counters { get; set; }
+
+        /// <summary>Gets or sets a nested object.</summary>
+        /// <value>The child.</value>
+        public AllocationChild? Child { get; set; }
+    }
+
+    /// <summary>
+    /// A nested object of a row.
+    /// </summary>
+    private sealed class AllocationChild
+    {
+        /// <summary>Gets or sets the value.</summary>
+        /// <value>The value.</value>
+        public int Value { get; set; }
     }
 }
