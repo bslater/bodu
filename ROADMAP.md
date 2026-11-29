@@ -298,10 +298,28 @@ Its additions, each on an existing type or beside one:
   `IsAotCompatible`, so the trim and AOT analyzers check them; the shared
   converter engine annotates its reflection where it happens.
 
+Its speed-ups, none of which changes a result, an error or a byte of
+output:
+
+- **TOML, YAML and Bencode.** The shared converter engine reads and
+  writes members through typed accessors without boxing, and tries each
+  object's next member before looking its key up; the document models
+  build their rows in pooled buffers and read them in place; the writers
+  reuse their buffers; and the readers scan runs of plain bytes with
+  vectorized searches. Code the three formats repeated (the object,
+  collection and dictionary converters' binding, the public converter
+  bases, the write stack, and the Bencode and TOML document enumerators
+  and node array) moved into `Bodu.Text.Serialization/shared/`.
+- **The Numerics and Financial JSON converters** match property names
+  and parse numbers, compact forms and dates on their tokens' UTF-8 in
+  place, and write without intermediate strings, through token helpers
+  both packages compile from `shared/Serialization.Json/`.
+
 **1.5.0.** The additive items the per-project sections list, foremost
 packaging `Bodu.Text.Formats.Generators`, deciding whether to publish
 the calendar toolchain, and the AOT-compatibility declarations that
-remain under *AOT and trim readiness*.
+remain under *AOT and trim readiness*, with the speed-ups the 1.4.0 work
+left (see `Bodu.Text.Serialization`).
 
 **1.3.0, shipped.** Everything planned for it landed:
 
@@ -553,17 +571,25 @@ Current state: Stable; first shipped at 0.5.0. The shared core of the six
 `System.Text.Json`-shaped text serializers: the compiled attribute family,
 the ignore / creation / unmapped-member / naming enums, the serialization
 callback interfaces and the naming policies, plus the source the format
-packages compile in. `shared/**` (the metadata resolver and converter
-engine) compiles into Bencode, TOML and YAML under their format symbols;
+packages compile in. `shared/**` (the metadata resolver, the converter
+engine and the public converter bases, and in `shared/Dom/` the node
+array and document enumerators Bencode and TOML share) compiles into
+Bencode, TOML and YAML under their format symbols;
 the line formats compile every file of `flat/src/` as-is
 (`InvariantScalarCodec`, `FlatScalarKind`, `FlatMemberDescriptor`,
 `FlatMemberDiscovery`, `FlatMemberCache`, `FlatBinding`, `Utf8LineCursor`
 and `Utf8OutputSink`), and their test projects one
 copy of `flat/test/`. For
 1.3.0 the shared binding's handling of `[Include]` and
-`ObjectCreationHandling.Populate` was fixed.
+`ObjectCreationHandling.Populate` was fixed; for 1.4.0 the engine, the
+readers, the writers and the document models were made faster without
+changing a result.
 
-No open items recorded.
+- **Speed-ups the 1.4.0 work left.** Interning repeated keys in the TOML
+  and YAML document models, their largest remaining allocation; scanning
+  YAML flow scalars a run at a time, as block scalars now are; the Bencode
+  reader, which 1.4.0 left as it was; and matching enumeration names on
+  their UTF-8 bytes, which needs a reader method the readers do not have.
 
 ### `Bodu.Text.Bencode`
 
