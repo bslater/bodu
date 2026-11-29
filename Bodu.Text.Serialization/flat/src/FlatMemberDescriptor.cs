@@ -4,8 +4,10 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
 
 namespace Bodu.Text.Serialization;
 
@@ -14,15 +16,32 @@ namespace Bodu.Text.Serialization;
 /// converts as, the attributes that shape it, and access to its value.
 /// </summary>
 /// <remarks>
-/// A descriptor is immutable once created, so <see cref="FlatMemberCache" /> shares it between calls and threads.
+/// A descriptor is immutable once created, apart from two caches that only ever hold what they would compute, the typed
+/// accessor and the writer's verdict on the name, so <see cref="FlatMemberCache" /> shares it between calls and
+/// threads.
 /// </remarks>
 internal sealed class FlatMemberDescriptor
 {
+    /// <summary>The <see cref="KeyState" /> of a name the writer writes as a key.</summary>
+    internal const int KeyAccepted = 1;
+
+    /// <summary>The <see cref="KeyState" /> of a name the writer refuses as a key.</summary>
+    internal const int KeyRefused = 2;
+
     /// <summary>The underlying property, when the member is a property.</summary>
     private readonly PropertyInfo? _property;
 
     /// <summary>The underlying field, when the member is a field.</summary>
     private readonly FieldInfo? _field;
+
+    /// <summary>The typed accessor, once <see cref="_accessorResolved" /> is set; <see langword="null" /> for a member read and written through reflection.</summary>
+    private FlatMemberAccessor? _accessor;
+
+    /// <summary>Whether <see cref="_accessor" /> has been resolved, written after it so that a reader that sees it set sees the accessor.</summary>
+    private volatile bool _accessorResolved;
+
+    /// <summary>The writer's verdict on <see cref="Name" /> as a key: zero until it is known, then <see cref="KeyAccepted" /> or <see cref="KeyRefused" />.</summary>
+    private volatile int _keyState;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FlatMemberDescriptor" /> class for a reflected property or field.
@@ -41,6 +60,8 @@ internal sealed class FlatMemberDescriptor
 
         MemberName = member.Name;
         Name = member.GetCustomAttribute<PropertyNameAttribute>()?.Name ?? namingPolicy?.ConvertName(member.Name) ?? member.Name;
+        NameUtf8 = Encoding.UTF8.GetBytes(Name);
+        IsAsciiName = Ascii.IsValid(Name);
         MemberType = _property?.PropertyType ?? _field!.FieldType;
         ScalarType = Nullable.GetUnderlyingType(MemberType) ?? MemberType;
         IsNullable = ScalarType != MemberType;
@@ -63,6 +84,34 @@ internal sealed class FlatMemberDescriptor
     /// Gets the resolved serialized name of the member.
     /// </summary>
     public string Name { get; }
+
+    /// <summary>
+    /// Gets the UTF-8 encoding of <see cref="Name" />, the bytes a writer writes for it.
+    /// </summary>
+    /// <value>The encoded name, a lone surrogate encoded as U+FFFD, as every writer encodes text.</value>
+    public byte[] NameUtf8 { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether <see cref="Name" /> is ASCII, so that a key's bytes equal
+    /// <see cref="NameUtf8" /> exactly when the key decodes to the name.
+    /// </summary>
+    public bool IsAsciiName { get; }
+
+    /// <summary>
+    /// Gets or sets the writer's verdict on <see cref="Name" /> as a key, which the format that compiles this copy of
+    /// the descriptor computes once and keeps: zero until it is known, then <see cref="KeyAccepted" /> or
+    /// <see cref="KeyRefused" />.
+    /// </summary>
+    /// <value>The verdict, or zero.</value>
+    /// <remarks>
+    /// Each line format compiles its own copy of this type, and applies its own key rule. Two threads that find the
+    /// verdict at once find the same one.
+    /// </remarks>
+    public int KeyState
+    {
+        get => _keyState;
+        set => _keyState = value;
+    }
 
     /// <summary>
     /// Gets the declared type of the member.
@@ -115,6 +164,32 @@ internal sealed class FlatMemberDescriptor
     /// Gets the serialized ordering hint.
     /// </summary>
     public int Order { get; }
+
+    /// <summary>
+    /// Gets the typed accessor of a scalar member, making it the first time it is asked for.
+    /// </summary>
+    /// <returns>
+    /// The accessor; <see langword="null" /> for a member that is not a scalar, and for one read and written through
+    /// <see cref="GetValue(object)" /> and <see cref="SetValue(object, object?)" /> because the runtime cannot generate
+    /// code or the accessor cannot be made.
+    /// </returns>
+    /// <remarks>
+    /// The accessor is made once per member, whatever the options, and shared: two threads that ask at once may each
+    /// look it up, and are given the same one.
+    /// </remarks>
+    [RequiresDynamicCode("A typed accessor is made of dynamic methods and generic types made at run time.")]
+    [RequiresUnreferencedCode("A typed accessor calls a member's accessors, which trimming cannot statically determine.")]
+    public FlatMemberAccessor? GetAccessor()
+    {
+        if (_accessorResolved)
+            return _accessor;
+
+        _accessor = ScalarKind == FlatScalarKind.None
+            ? null
+            : FlatMemberAccessor.GetOrCreate((MemberInfo?)_property ?? _field!, MemberType, ScalarKind, CanRead, CanWrite);
+        _accessorResolved = true;
+        return _accessor;
+    }
 
     /// <summary>
     /// Gets the reflected member's value from an object instance.
