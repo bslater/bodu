@@ -4,8 +4,10 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Runtime.CompilerServices;
 using System.Text;
 using Bodu.Text.Yaml.Document;
+using Bodu.Text.Yaml.Reader;
 
 namespace Bodu.Text.Yaml;
 
@@ -67,6 +69,79 @@ public sealed class YamlAllocationTests
     }
 
     /// <summary>
+    /// Verifies that parsing a sequence of block mappings that repeat the same keys allocates nothing per key beyond the
+    /// document's rows and its copy of the source, so four hundred more mappings of three keys cost only their rows:
+    /// each key is decoded once per parse and shared by every row it names.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void YamlDocument_WhenParsingRepeatedKeys_ShouldAllocateNothingPerKeyBeyondTheRows()
+    {
+        static void Parse(byte[] bytes)
+        {
+            using var document = YamlDocument.Parse(bytes);
+            _ = document.RootElement;
+        }
+
+        long few = MeasureBeyondRowsAndSource(BuildItemsKeysDocument(10), Parse);
+        long many = MeasureBeyondRowsAndSource(BuildItemsKeysDocument(410), Parse);
+
+        Assert.IsLessThan(1_024, many - few, $"Parsing 400 more mappings of repeated keys allocated {many - few} bytes beyond their rows; a repeated key should not allocate.");
+    }
+
+    /// <summary>
+    /// Verifies that reading a sequence of block mappings that repeat the same keys through a
+    /// <see cref="Utf8YamlReader" />, the serializer's path, allocates nothing per key beyond the rows the reader parses
+    /// and its copy of the source.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void Utf8YamlReader_WhenReadingRepeatedKeys_ShouldAllocateNothingPerKeyBeyondTheRows()
+    {
+        static void Read(byte[] bytes)
+        {
+            var reader = new Utf8YamlReader(bytes);
+            while (reader.Read())
+            {
+            }
+        }
+
+        long few = MeasureBeyondRowsAndSource(BuildItemsKeysDocument(10), Read);
+        long many = MeasureBeyondRowsAndSource(BuildItemsKeysDocument(410), Read);
+
+        Assert.IsLessThan(1_024, many - few, $"Reading 400 more mappings of repeated keys allocated {many - few} bytes beyond their rows; a repeated key should not allocate.");
+    }
+
+    /// <summary>
+    /// Verifies that parsing flow mappings that repeat their keys allocates less than parsing the same mappings with keys
+    /// of the same length that differ in every mapping, by at least the strings of all the repeated keys, so each flow
+    /// mapping key is decoded once per parse.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void YamlDocument_WhenParsingRepeatedFlowMappingKeys_ShouldDecodeEachKeyOnce()
+    {
+        const int Mappings = 300;
+        byte[] repeated = BuildFlowKeysDocument(Mappings, distinct: false);
+        byte[] distinct = BuildFlowKeysDocument(Mappings, distinct: true);
+
+        long repeatedBytes = Measure(() =>
+        {
+            using var document = YamlDocument.Parse(repeated);
+        });
+        long distinctBytes = Measure(() =>
+        {
+            using var document = YamlDocument.Parse(distinct);
+        });
+
+        // Every key is five characters, a string of 32 bytes, and the repeated document decodes its three keys once, so
+        // it saves all but three of the distinct document's key strings; nine tenths of them leave room for noise.
+        long repeatedKeyStrings = ((3L * Mappings) - 3) * 32;
+        Assert.AreEqual(distinct.Length, repeated.Length);
+        Assert.IsGreaterThan(repeatedKeyStrings * 9 / 10, distinctBytes - repeatedBytes, $"Repeating the flow mapping keys saved {distinctBytes - repeatedBytes} bytes; decoding each once saves {repeatedKeyStrings}.");
+    }
+
+    /// <summary>
     /// Verifies that deserializing a dictionary stays within the recorded allocation baseline relative to the input
     /// size.
     /// </summary>
@@ -124,6 +199,67 @@ public sealed class YamlAllocationTests
             sb.Append("key").Append(i.ToString("D3", System.Globalization.CultureInfo.InvariantCulture)).Append(": \"value\\t").Append(i).Append("\"\n");
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Builds a YAML sequence of <paramref name="count" /> block mappings that repeat the same three keys, with integer
+    /// and Boolean values, so that parsing it decodes no string but its keys.
+    /// </summary>
+    /// <param name="count">The number of mappings.</param>
+    /// <returns>The UTF-8 YAML bytes.</returns>
+    private static byte[] BuildItemsKeysDocument(int count)
+    {
+        var sb = new StringBuilder("items:\n");
+        for (int i = 0; i < count; i++)
+            sb.Append("  - Id: ").Append(i).Append("\n    Code: ").Append(i * 7).Append("\n    Flag: ").Append(i % 2 == 0 ? "true" : "false").Append('\n');
+
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    /// <summary>
+    /// Builds a YAML sequence of <paramref name="count" /> flow mappings of three integer-valued keys of five characters,
+    /// the same three in every mapping or different in every mapping, so that both documents have the same length and
+    /// the same rows.
+    /// </summary>
+    /// <param name="count">The number of mappings.</param>
+    /// <param name="distinct">
+    /// <see langword="true" /> to give every mapping keys of its own; <see langword="false" /> to repeat three keys.
+    /// </param>
+    /// <returns>The UTF-8 YAML bytes.</returns>
+    private static byte[] BuildFlowKeysDocument(int count, bool distinct)
+    {
+        var sb = new StringBuilder("rows:\n");
+        for (int i = 0; i < count; i++)
+        {
+            sb.Append("  - {");
+            for (int k = 0; k < 3; k++)
+            {
+                string key = distinct
+                    ? "k" + ((i * 3) + k).ToString("D4", System.Globalization.CultureInfo.InvariantCulture)
+                    : "k" + new string((char)('a' + k), 4);
+                sb.Append(k == 0 ? string.Empty : ", ").Append(key).Append(": ").Append(i % 10);
+            }
+
+            sb.Append("}\n");
+        }
+
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    /// <summary>
+    /// Measures the managed bytes a parse of <paramref name="bytes" /> allocates beyond the row store it keeps, whose size
+    /// a separate parse through <see cref="Utf8YamlReader" /> gives, and beyond its copy of the source.
+    /// </summary>
+    /// <param name="bytes">The UTF-8 YAML bytes.</param>
+    /// <param name="parse">The parse to measure.</param>
+    /// <returns>
+    /// The bytes the parse allocates, less the rows' size and the source's; it differs between documents by what they
+    /// allocate beyond those, since the arrays' own headers are the same for every document.
+    /// </returns>
+    private static long MeasureBeyondRowsAndSource(byte[] bytes, Action<byte[]> parse)
+    {
+        long rows = new Utf8YamlReader(bytes).Rows.Length;
+        return Measure(() => parse(bytes)) - (rows * Unsafe.SizeOf<YamlReaderRow>()) - bytes.Length;
     }
 
     /// <summary>

@@ -40,6 +40,9 @@ internal sealed partial class YamlParser
     /// <summary>The policy applied to the merge key (<c>&lt;&lt;</c>).</summary>
     private readonly YamlMergeKeyBehavior _mergeKeyBehavior;
 
+    /// <summary>The keys this parse has decoded, through which the text of a mapping key is read, so that a key the source repeats, in every mapping of a sequence for one, is held by one string; emptied when the parse ends.</summary>
+    private readonly KeyStringCache _keys = new();
+
     /// <summary>The specification version in effect, after any <c>%YAML</c> directive.</summary>
     private YamlSpecVersion _version;
 
@@ -126,6 +129,7 @@ internal sealed partial class YamlParser
         finally
         {
             _rows.Release();
+            _keys.Release();
         }
     }
 
@@ -144,6 +148,7 @@ internal sealed partial class YamlParser
         finally
         {
             _rows.Release();
+            _keys.Release();
         }
     }
 
@@ -736,6 +741,10 @@ internal sealed partial class YamlParser
     /// <exception cref="YamlFormatException">
     /// The key is a sequence, a mapping, or an alias; the error is reported where the key begins.
     /// </exception>
+    /// <remarks>
+    /// The text of a scalar that resolved to a value other than a string is read through the parse's key cache, as
+    /// <see cref="ScalarText" /> would decode it.
+    /// </remarks>
     private string KeyTextOf(int row, int keyOffset)
     {
         YamlReaderRow r = _rows[row];
@@ -743,7 +752,7 @@ internal sealed partial class YamlParser
         // A key is named by its text, never by the value the schema resolves the text to, so that 0x10 and 16, or y and
         // yes under YAML 1.1, stay distinct keys in every key form.
         if (r.Kind == YamlReaderNodeKind.Scalar)
-            return ScalarText(r);
+            return r.ValueKind == YamlValueKind.String ? MaterializeString(r) : KeyText(r.Offset, r.SourceLength);
 
         // A sequence, mapping, or alias used as a key cannot be represented in the JSON-compatible tree profile. The
         // cursor has moved past the key by now, so the error is placed where the key begins.

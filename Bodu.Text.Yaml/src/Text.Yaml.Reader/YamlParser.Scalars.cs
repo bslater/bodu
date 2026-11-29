@@ -218,9 +218,12 @@ internal sealed partial class YamlParser
     /// Reads a single-quoted scalar, decoding doubled quotes and folding line breaks.
     /// </summary>
     /// <param name="minIndent">The minimum indentation required of continuation lines.</param>
+    /// <param name="key">
+    /// <see langword="true" /> when the scalar is a mapping key, whose text is read through the parse's key cache.
+    /// </param>
     /// <returns>The decoded string.</returns>
     /// <exception cref="YamlFormatException">The scalar is not terminated.</exception>
-    private string ReadSingleQuoted(int minIndent)
+    private string ReadSingleQuoted(int minIndent, bool key = false)
     {
         Advance(); // opening quote
 
@@ -232,7 +235,7 @@ internal sealed partial class YamlParser
         if (stop >= 0 && rest[stop] == (byte)'\'' && (stop + 1 == rest.Length || rest[stop + 1] != (byte)'\''))
         {
             _pos = start + stop + 1;
-            return Utf8(start, stop);
+            return key ? KeyText(start, stop) : Utf8(start, stop);
         }
 
         int verbatim = stop < 0 ? rest.Length : stop;
@@ -281,16 +284,20 @@ internal sealed partial class YamlParser
             _pos++;
         }
 
-        return Encoding.UTF8.GetString(CollectionsMarshal.AsSpan(buf));
+        ReadOnlySpan<byte> decoded = CollectionsMarshal.AsSpan(buf);
+        return key ? _keys.GetString(decoded) : Encoding.UTF8.GetString(decoded);
     }
 
     /// <summary>
     /// Reads a double-quoted scalar, decoding backslash escapes and folding line breaks.
     /// </summary>
     /// <param name="minIndent">The minimum indentation required of continuation lines.</param>
+    /// <param name="key">
+    /// <see langword="true" /> when the scalar is a mapping key, whose text is read through the parse's key cache.
+    /// </param>
     /// <returns>The decoded string.</returns>
     /// <exception cref="YamlFormatException">The scalar is not terminated or contains an invalid escape.</exception>
-    private string ReadDoubleQuoted(int minIndent)
+    private string ReadDoubleQuoted(int minIndent, bool key = false)
     {
         Advance(); // opening quote
 
@@ -302,7 +309,7 @@ internal sealed partial class YamlParser
         if (stop >= 0 && rest[stop] == (byte)'"')
         {
             _pos = start + stop + 1;
-            return Utf8(start, stop);
+            return key ? KeyText(start, stop) : Utf8(start, stop);
         }
 
         int verbatim = stop < 0 ? rest.Length : stop;
@@ -371,7 +378,8 @@ internal sealed partial class YamlParser
             _pos++;
         }
 
-        return Encoding.UTF8.GetString(CollectionsMarshal.AsSpan(buf));
+        ReadOnlySpan<byte> decoded = CollectionsMarshal.AsSpan(buf);
+        return key ? _keys.GetString(decoded) : Encoding.UTF8.GetString(decoded);
     }
 
     /// <summary>

@@ -4,9 +4,13 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
-// A slot of the key cache that one parse of a TOML document keeps; see KeyStringCache.cs.
+// A slot of the key cache that one parse of a TOML or YAML document keeps; see KeyStringCache.cs.
+#if TOML || YAML
 #if TOML
 namespace Bodu.Text.Toml.Reader;
+#else
+namespace Bodu.Text.Yaml.Reader;
+#endif
 
 internal sealed partial class KeyStringCache
 {

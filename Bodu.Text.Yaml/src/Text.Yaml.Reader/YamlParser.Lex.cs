@@ -739,7 +739,8 @@ internal sealed partial class YamlParser
     /// <returns>The decoded key text.</returns>
     /// <remarks>
     /// A key decodes to text only, so a key's node properties are not kept with it; an anchored key is instead kept as
-    /// a scalar row outside the tree, which an alias can refer to.
+    /// a scalar row outside the tree, which an alias can refer to. The text is read through the parse's key cache, so a
+    /// key the source has named before is the string decoded the first time.
     /// </remarks>
     /// <exception cref="YamlFormatException">
     /// The key is an alias or a flow collection, a plain key begins with an indicator that cannot begin a plain scalar,
@@ -766,7 +767,7 @@ internal sealed partial class YamlParser
         if (c == (byte)'"' || c == (byte)'\'')
         {
             int startLine = _line;
-            string quoted = c == (byte)'"' ? ReadDoubleQuoted(-1) : ReadSingleQuoted(-1);
+            string quoted = c == (byte)'"' ? ReadDoubleQuoted(-1, key: true) : ReadSingleQuoted(-1, key: true);
 
             // An implicit key must occupy a single line.
             if (_line != startLine)
@@ -818,7 +819,7 @@ internal sealed partial class YamlParser
         if (anchor is not null)
             _ = NewPlainScalar(start, end, anchor, tag);
 
-        string text = Utf8(start, end - start);
+        string text = KeyText(start, end - start);
         mergeKey = tag is null && text == "<<";
         return text;
     }
@@ -1202,12 +1203,18 @@ internal sealed partial class YamlParser
     /// <param name="end">The byte offset just past the scalar's last content byte.</param>
     /// <param name="anchor">The anchor name, or <see langword="null" />.</param>
     /// <param name="tag">The tag, or <see langword="null" />.</param>
+    /// <param name="key">
+    /// <see langword="true" /> when the scalar is a mapping key, whose string is read through the parse's key cache.
+    /// </param>
     /// <returns>The row index of the scalar.</returns>
-    private int NewPlainScalar(int start, int end, string? anchor, string? tag)
+    private int NewPlainScalar(int start, int end, string? anchor, string? tag, bool key = false)
     {
         YamlValueKind kind = YamlScalarResolver.Resolve(_source.AsSpan(start, end - start), _version, out long bits);
         if (kind == YamlValueKind.String)
-            return NewString(Utf8(start, end - start), YamlScalarStyle.Plain, start, anchor, tag);
+        {
+            string text = key ? KeyText(start, end - start) : Utf8(start, end - start);
+            return NewString(text, YamlScalarStyle.Plain, start, anchor, tag);
+        }
 
         int row = NewScalar(kind, bits, YamlScalarStyle.Plain, start, anchor, tag);
         YamlReaderRow r = _rows[row];
@@ -1278,4 +1285,14 @@ internal sealed partial class YamlParser
     /// <returns>The decoded string.</returns>
     private string Utf8(int start, int length) =>
         length <= 0 ? string.Empty : Encoding.UTF8.GetString(_source, start, length);
+
+    /// <summary>
+    /// Decodes the UTF-8 text of a mapping key from the source through the parse's key cache, so that a key the source
+    /// names again is the string decoded the first time.
+    /// </summary>
+    /// <param name="start">The start byte offset.</param>
+    /// <param name="length">The byte length.</param>
+    /// <returns>The decoded key, equal to the string <see cref="Utf8" /> decodes from the same span.</returns>
+    private string KeyText(int start, int length) =>
+        length <= 0 ? string.Empty : _keys.GetString(_source.AsSpan(start, length));
 }

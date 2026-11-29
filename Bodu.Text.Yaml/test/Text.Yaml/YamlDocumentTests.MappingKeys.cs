@@ -4,14 +4,17 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Text;
 using Bodu.Text.Yaml.Document;
+using Bodu.Text.Yaml.Reader;
 
 namespace Bodu.Text.Yaml;
 
 /// <summary>
 /// Verifies the mapping key contracts: a scalar key is named by its text as written in every key form (implicit block
-/// keys, flow mapping keys, explicit keys and flow-sequence pairs), whatever value the schema resolves the text to, an
-/// implicit key holds at most 1024 characters, and a key that is not a scalar is rejected where it begins.
+/// keys, flow mapping keys, explicit keys and flow-sequence pairs), whatever value the schema resolves the text to and
+/// however often the document repeats it, an implicit key holds at most 1024 characters, and a key that is not a scalar
+/// is rejected where it begins.
 /// </summary>
 public partial class YamlDocumentTests
 {
@@ -23,6 +26,10 @@ public partial class YamlDocumentTests
 
     /// <summary>The keys of the YAML 1.1 key-naming documents, each named by its text, as JSON.</summary>
     private const string Yaml11KeysJson = """{"y":"a","on":"b","010":"c","0b11":"d","1_000":"e"}""";
+
+    /// <summary>The mappings of the repeated-key documents, whose keys are spelled differently in each mapping, as JSON.</summary>
+    private const string RepeatedKeysJson =
+        """[{"name":1,"quoted key":2,"single":3,"":4},{"name":5,"quoted key":6,"single":7,"":8},{"name":9,"quoted key":10,"single":11,"":12}]""";
 
     /// <summary>
     /// Verifies that a plain key whose text resolves to an integer, a float, a boolean or null is named by its text in
@@ -98,6 +105,128 @@ public partial class YamlDocumentTests
         using var document = YamlDocument.Parse(yaml, new YamlDocumentOptions { SpecVersion = version });
 
         Assert.AreEqual(expected, ToJson(document.RootElement));
+    }
+
+    /// <summary>
+    /// Verifies that mappings that spell the same keys differently, plain, quoted and escaped, in every key form, name
+    /// their values by the keys' text in every mapping.
+    /// </summary>
+    /// <param name="yaml">A sequence of mappings whose keys repeat in different spellings.</param>
+    /// <param name="expected">The document expected, as JSON.</param>
+    [TestMethod]
+    [DataRow(
+        "- name: 1\n  \"quoted key\": 2\n  'single': 3\n  \"\": 4\n"
+            + "- \"name\": 5\n  'quoted key': 6\n  single: 7\n  '': 8\n"
+            + "- 'name': 9\n  \"quoted\\x20key\": 10\n  \"\\u0073ingle\": 11\n  \"\": 12\n",
+        RepeatedKeysJson,
+        DisplayName = "block keys")]
+    [DataRow(
+        "- {name: 1, \"quoted key\": 2, 'single': 3, \"\": 4}\n"
+            + "- {\"name\": 5, 'quoted key': 6, single: 7, '': 8}\n"
+            + "- {'name': 9, \"quoted\\x20key\": 10, \"\\u0073ingle\": 11, \"\": 12}\n",
+        RepeatedKeysJson,
+        DisplayName = "flow keys")]
+    [DataRow(
+        "- ? name\n  : 1\n  ? \"quoted key\"\n  : 2\n  ? 'single'\n  : 3\n  ? \"\"\n  : 4\n"
+            + "- ? \"name\"\n  : 5\n  ? 'quoted key'\n  : 6\n  ? single\n  : 7\n  ? ''\n  : 8\n"
+            + "- {? 'name' : 9, ? \"quoted\\x20key\" : 10, ? \"\\u0073ingle\" : 11, ? \"\" : 12}\n",
+        RepeatedKeysJson,
+        DisplayName = "explicit keys")]
+    [DataRow(
+        "- [name: 1, \"quoted key\": 2]\n- ['name': 3, quoted key: 4]\n- [\"n\\x61me\": 5, 'quoted key': 6]\n",
+        """[[{"name":1},{"quoted key":2}],[{"name":3},{"quoted key":4}],[{"name":5},{"quoted key":6}]]""",
+        DisplayName = "flow-sequence pairs")]
+    [DataRow(
+        "- {1: a, 0x10: b, true: c, ~: d}\n- {1: e, 0x10: f, true: g, ~: h}\n- 1: i\n  0x10: j\n  true: k\n  ~: l\n",
+        """[{"1":"a","0x10":"b","true":"c","~":"d"},{"1":"e","0x10":"f","true":"g","~":"h"},{"1":"i","0x10":"j","true":"k","~":"l"}]""",
+        DisplayName = "keys that resolve to other values")]
+    [DataRow(
+        "- \u00E9t\u00E9: 1\n- \"\\u00e9t\\u00e9\": 2\n- '\u00E9t\u00E9': 3\n- {\u00E9t\u00E9: 4}\n- {\"\u00E9t\u00E9\": 5}\n",
+        """[{"\u00E9t\u00E9":1},{"\u00E9t\u00E9":2},{"\u00E9t\u00E9":3},{"\u00E9t\u00E9":4},{"\u00E9t\u00E9":5}]""",
+        DisplayName = "multi-byte keys")]
+    public void Parse_WhenMappingsRepeatKeysInEverySpelling_ShouldNameEachValueByTheKeyText(string yaml, string expected)
+    {
+        using var document = YamlDocument.Parse(yaml);
+
+        Assert.AreEqual(expected, ToJson(document.RootElement));
+    }
+
+    /// <summary>
+    /// Verifies that a block mapping that repeats a key an earlier mapping also uses, spelled another way, is rejected as
+    /// a duplicate key where the repeated key begins.
+    /// </summary>
+    /// <param name="spelling">The second spelling of the key <c>name</c>.</param>
+    [TestMethod]
+    [DataRow("name", DisplayName = "plain")]
+    [DataRow("\"name\"", DisplayName = "double-quoted")]
+    [DataRow("'name'", DisplayName = "single-quoted")]
+    [DataRow("\"n\\x61me\"", DisplayName = "escaped")]
+    public void Parse_WhenMappingRepeatsAKeyInAnotherSpelling_ShouldThrowYamlFormatException(string spelling)
+    {
+        string yaml = "- name: 1\n- name: 1\n  " + spelling + ": 2\n";
+
+        YamlFormatException ex = Assert.ThrowsExactly<YamlFormatException>(() =>
+        {
+            using var document = YamlDocument.Parse(yaml);
+        });
+
+        Assert.AreEqual(YamlResourceStrings.Format_Invalid_YamlDuplicateKey, ex.Message);
+        Assert.AreEqual(3, ex.LineNumber);
+        Assert.AreEqual(3, ex.ColumnNumber);
+        Assert.AreEqual(22, ex.Offset);
+    }
+
+    /// <summary>
+    /// Verifies that a flow mapping that repeats a key an earlier mapping also uses, spelled another way, is rejected as
+    /// a duplicate key where the repeated key begins.
+    /// </summary>
+    /// <param name="spelling">The second spelling of the key <c>name</c>.</param>
+    [TestMethod]
+    [DataRow("name", DisplayName = "plain")]
+    [DataRow("\"name\"", DisplayName = "double-quoted")]
+    [DataRow("'name'", DisplayName = "single-quoted")]
+    [DataRow("\"n\\x61me\"", DisplayName = "escaped")]
+    public void Parse_WhenFlowMappingRepeatsAKeyInAnotherSpelling_ShouldThrowYamlFormatException(string spelling)
+    {
+        string yaml = "- {name: 1}\n- {name: 1, " + spelling + ": 2}\n";
+
+        YamlFormatException ex = Assert.ThrowsExactly<YamlFormatException>(() =>
+        {
+            using var document = YamlDocument.Parse(yaml);
+        });
+
+        Assert.AreEqual(YamlResourceStrings.Format_Invalid_YamlDuplicateKey, ex.Message);
+        Assert.AreEqual(2, ex.LineNumber);
+        Assert.AreEqual(13, ex.ColumnNumber);
+        Assert.AreEqual(24, ex.Offset);
+    }
+
+    /// <summary>
+    /// Verifies that a document with more distinct keys than the parse's key cache holds, followed by mappings that
+    /// repeat some of them, names every value by its own key.
+    /// </summary>
+    [TestMethod]
+    public void Parse_WhenKeysOutnumberTheKeyCache_ShouldNameEveryValueByItsKey()
+    {
+        int count = (2 * KeyStringCache.MaxEntries) + 1;
+        var yaml = new StringBuilder("wide:\n");
+        for (int i = 0; i < count; i++)
+            yaml.Append("  k").Append(i).Append(": ").Append(i).Append('\n');
+
+        yaml.Append("rows:\n");
+        for (int i = 0; i < 3; i++)
+            yaml.Append("  - {k0: 0, k").Append(count - 1).Append(": 1}\n");
+
+        using var document = YamlDocument.Parse(yaml.ToString());
+        var names = new List<string>();
+        foreach (YamlProperty property in document.RootElement.GetProperty("wide").EnumerateMapping())
+            names.Add(property.Name);
+
+        Assert.HasCount(count, names);
+        for (int i = 0; i < count; i++)
+            Assert.AreEqual("k" + i, names[i]);
+
+        Assert.AreEqual("{\"k0\":0,\"k" + (count - 1) + "\":1}", ToJson(document.RootElement.GetProperty("rows")[2]));
     }
 
     /// <summary>

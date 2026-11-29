@@ -37,8 +37,12 @@ internal sealed partial class YamlParser
     /// <summary>
     /// Parses a flow node, dispatching to a flow sequence, flow mapping, alias, or flow scalar.
     /// </summary>
+    /// <param name="key">
+    /// <see langword="true" /> when the node is the key of a flow mapping entry, whose text, when the node is a
+    /// single-line scalar, is read through the parse's key cache.
+    /// </param>
     /// <returns>The row index of the parsed node.</returns>
-    private int ParseFlowNode()
+    private int ParseFlowNode(bool key = false)
     {
         SkipFlowWhitespace();
         string? anchor = TryReadAnchorAndTag(out string? tag, flow: true);
@@ -53,7 +57,7 @@ internal sealed partial class YamlParser
         else if (c == (byte)'*')
             row = ParseAlias();
         else
-            row = ParseFlowScalar();
+            row = ParseFlowScalar(key);
 
         ApplyProperties(row, anchor, tag);
         return row;
@@ -254,7 +258,7 @@ internal sealed partial class YamlParser
             }
 
             int keyOffset = _pos;
-            int keyNode = ParseFlowNode();
+            int keyNode = ParseFlowNode(key: true);
             string key = KeyTextOf(keyNode, keyOffset);
             SkipFlowWhitespace();
 
@@ -305,16 +309,20 @@ internal sealed partial class YamlParser
     /// <summary>
     /// Parses a flow scalar: a quoted scalar or a restricted single-line plain scalar.
     /// </summary>
+    /// <param name="key">
+    /// <see langword="true" /> when the scalar is the key of a flow mapping entry, whose text is read through the
+    /// parse's key cache unless it is a plain scalar folded over several lines.
+    /// </param>
     /// <returns>The row index of the scalar.</returns>
-    private int ParseFlowScalar()
+    private int ParseFlowScalar(bool key)
     {
         int offset = _pos;
         byte c = Peek();
         if (c == (byte)'"')
-            return NewString(ReadDoubleQuoted(-1), YamlScalarStyle.DoubleQuoted, offset, null, null);
+            return NewString(ReadDoubleQuoted(-1, key), YamlScalarStyle.DoubleQuoted, offset, null, null);
 
         if (c == (byte)'\'')
-            return NewString(ReadSingleQuoted(-1), YamlScalarStyle.SingleQuoted, offset, null, null);
+            return NewString(ReadSingleQuoted(-1, key), YamlScalarStyle.SingleQuoted, offset, null, null);
 
         // An empty node ends where it begins; any other plain scalar cannot begin with an indicator, nor with '-', '?'
         // or ':' followed by a separator or a flow indicator.
@@ -342,7 +350,7 @@ internal sealed partial class YamlParser
         if (folded is not null)
             return NewString(folded.ToString(), YamlScalarStyle.Plain, offset, null, null);
 
-        return NewPlainScalar(start, end, null, null);
+        return NewPlainScalar(start, end, null, null, key);
     }
 
     /// <summary>

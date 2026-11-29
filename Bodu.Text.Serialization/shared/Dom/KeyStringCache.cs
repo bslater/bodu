@@ -4,19 +4,24 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
-// The cache through which one parse of a TOML document decodes its keys, so that a key the document repeats is held by
-// one string rather than one per occurrence. It maps a key's UTF-8 bytes to the string Encoding.UTF8 decodes from them,
-// which is how TOML decodes a key without escapes.
-#if TOML
+// The cache through which one parse of a TOML or YAML document decodes its keys, so that a key the document repeats is
+// held by one string rather than one per occurrence. It maps a key's UTF-8 bytes to the string Encoding.UTF8 decodes
+// from them, which is how both formats decode a key without escapes, so it serves them as it is.
+#if TOML || YAML
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Text;
 
+#if TOML
 namespace Bodu.Text.Toml.Reader;
+#else
+namespace Bodu.Text.Yaml.Reader;
+#endif
 
 /// <summary>
 /// Decodes the UTF-8 text of the keys one parse reads, decoding each distinct key once, so that a key a document
-/// repeats, in every table of an array of tables for one, is held by one string rather than by one per occurrence.
+/// repeats, in every table of an array of tables or in every mapping of a sequence, is held by one string rather than
+/// by one per occurrence.
 /// </summary>
 /// <remarks>
 /// <para>
