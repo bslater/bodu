@@ -323,7 +323,8 @@ public abstract class TomlNode
 
             case TomlTokenType.StartTable:
             {
-                var obj = new TomlObject(options);
+                // The reader knows how many members the table has, so the table reserves their room before it reads them.
+                var obj = new TomlObject(options, reader.ChildCount);
                 while (reader.Read() && reader.TokenType != TomlTokenType.EndTable)
                 {
                     // The reader rejects a repeated key, so a key the table already holds differs from the earlier one
@@ -336,7 +337,7 @@ public abstract class TomlNode
                     }
 
                     reader.Read();
-                    obj.Add(key, ReadFrom(ref reader, options));
+                    obj.AddParsed(key, ReadFrom(ref reader, options));
                 }
 
                 return obj;

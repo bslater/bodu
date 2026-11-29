@@ -253,6 +253,15 @@ public ref partial struct TomlDocumentReader
     internal readonly int CurrentRowIndex => _currentRow;
 
     /// <summary>
+    /// Gets the number of members of the table, or of elements of the array, whose start token the reader is on.
+    /// </summary>
+    /// <value>
+    /// The child count of the current <see cref="TomlTokenType.StartTable" /> or
+    /// <see cref="TomlTokenType.StartArray" /> token's container; meaningless on any other token.
+    /// </value>
+    internal readonly int ChildCount => _rows[_currentRow].ChildCount;
+
+    /// <summary>
     /// Returns a garbage-collected copy of the source, creating it once and reusing it for every subtree document
     /// materialized from this read.
     /// </summary>
