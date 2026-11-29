@@ -16,6 +16,15 @@ internal sealed partial class ObjectConverter<T>
     private WritePlan? _writePlan;
 
     /// <summary>
+    /// Determines whether an instance written with the options outside a speculative write begins one: the type's plan
+    /// is built for them, writes in key order, and few of its speculative writes have been abandoned.
+    /// </summary>
+    /// <param name="options">The serializer options.</param>
+    /// <returns><see langword="true" /> when an instance would be written speculatively.</returns>
+    internal bool WritesSpeculatively(BencodeSerializerOptions options) =>
+        _writePlan is { } plan && ReferenceEquals(plan.Options, options) && plan.ShouldSpeculate;
+
+    /// <summary>
     /// Gets the write plan for the options, building it on the type's first write with them.
     /// </summary>
     /// <param name="options">The serializer options.</param>

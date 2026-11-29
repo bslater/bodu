@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------------------------------------------
 // <copyright file="BencodeAllocationTests.cs" company="Bodu Pty. Ltd.">
 // Copyright (c) Bodu Pty. Ltd. All rights reserved.
 // </copyright>
@@ -151,6 +151,60 @@ public sealed class BencodeAllocationTests
         long integersAllocated = Measure(() => { _ = BencodeSerializer.Deserialize<List<int>>(integers); });
 
         Assert.IsLessThan(1_024, namesAllocated - integersAllocated, $"Reading {EnumValueCount} enumeration names allocated {namesAllocated - integersAllocated} bytes more than reading as many integers; a name should bind without allocating.");
+    }
+
+    /// <summary>
+    /// Verifies that serializing objects to a buffer writer - a list of POCO rows, and a graph of nested objects, lists
+    /// and dictionaries written out of key order - allocates nothing per call once the writer state, write state and
+    /// pooled buffers are cached, so two hundred more calls allocate no more than ten.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void BencodeSerializer_WhenSerializingToBufferWriter_ShouldNotAllocatePerCall()
+    {
+        ItemsModel rows = BencodeSerializer.Deserialize<ItemsModel>(BuildItemsDocument(SampleEntryCount));
+        var graph = new GraphModel
+        {
+            Name = "graph",
+            Counters = new Dictionary<string, int>(StringComparer.Ordinal) { ["views"] = 120_394, ["orders"] = 4_211, ["returns"] = 97 },
+            Children = Enumerable.Range(0, 50).Select(i => new GraphModel { Name = "child", Size = new GraphSize(i, i + 1), Tags = ["b", "a"] }).ToList(),
+        };
+        var output = new ArrayBufferWriter<byte>(1 << 20);
+
+        long rowsFew = MeasureSerializeCalls(output, rows, 10);
+        long rowsMany = MeasureSerializeCalls(output, rows, 210);
+        long graphFew = MeasureSerializeCalls(output, graph, 10);
+        long graphMany = MeasureSerializeCalls(output, graph, 210);
+
+        Assert.IsLessThan(512, rowsMany - rowsFew, $"Two hundred more serializations of {SampleEntryCount} rows allocated {rowsMany - rowsFew} more bytes; a serialization should allocate nothing per call.");
+        Assert.IsLessThan(512, graphMany - graphFew, $"Two hundred more serializations of a graph allocated {graphMany - graphFew} more bytes; a serialization should allocate nothing per call.");
+    }
+
+    /// <summary>
+    /// Measures the bytes allocated by serializing a value a number of times into a destination reset before each call,
+    /// after warm-up calls.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="output">The destination.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="calls">The number of measured calls.</param>
+    /// <returns>The bytes allocated on the current thread by the measured calls.</returns>
+    private static long MeasureSerializeCalls<T>(ArrayBufferWriter<byte> output, T value, int calls)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            output.ResetWrittenCount();
+            BencodeSerializer.Serialize(output, value);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < calls; i++)
+        {
+            output.ResetWrittenCount();
+            BencodeSerializer.Serialize(output, value);
+        }
+
+        return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 
     /// <summary>
@@ -315,6 +369,49 @@ public sealed class BencodeAllocationTests
         /// <value>The item rows.</value>
         public List<ItemModel> Items { get; set; } = [];
     }
+
+    /// <summary>
+    /// A graph of nested objects, lists and dictionaries, with members declared out of key order.
+    /// </summary>
+    private sealed class GraphModel
+    {
+        /// <summary>
+        /// Gets or sets the name.
+        /// </summary>
+        /// <value>The name.</value>
+        public string? Name { get; set; }
+
+        /// <summary>
+        /// Gets or sets the counters, written with their keys sorted.
+        /// </summary>
+        /// <value>The counters.</value>
+        public Dictionary<string, int>? Counters { get; set; }
+
+        /// <summary>
+        /// Gets or sets the size.
+        /// </summary>
+        /// <value>The size.</value>
+        public GraphSize? Size { get; set; }
+
+        /// <summary>
+        /// Gets or sets the tags.
+        /// </summary>
+        /// <value>The tags.</value>
+        public List<string>? Tags { get; set; }
+
+        /// <summary>
+        /// Gets or sets the children.
+        /// </summary>
+        /// <value>The children.</value>
+        public List<GraphModel>? Children { get; set; }
+    }
+
+    /// <summary>
+    /// A positional record whose members are declared out of key order.
+    /// </summary>
+    /// <param name="Width">The width.</param>
+    /// <param name="Height">The height.</param>
+    private sealed record GraphSize(int Width, int Height);
 
     /// <summary>
     /// A single POCO row bound from a list-of-dictionaries entry.

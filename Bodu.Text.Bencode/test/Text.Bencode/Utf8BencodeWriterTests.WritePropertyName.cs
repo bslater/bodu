@@ -110,4 +110,49 @@ public partial class Utf8BencodeWriterTests
         }, "name");
     }
 
+    /// <summary>
+    /// Verifies that writing a key from its encoding, made once, writes the bytes writing its text does - an unpaired
+    /// surrogate encoded as U+FFFD, and a length prefix of one, two and three digits - in a dictionary sorted on close
+    /// and in a presorted dictionary alike.
+    /// </summary>
+    /// <param name="text">The key text.</param>
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("a")]
+    [DataRow("123456789")]
+    [DataRow("1234567890")]
+    [DataRow("a\uD800")]
+    [DataRow("\uDC00z")]
+    [DataRow("\U0001F600é")]
+    [DataRow("kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk")]
+    [DataRow("kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk")]
+    public void WritePropertyName_WhenEncodedKey_ShouldWriteSameBytesAsText(string text)
+    {
+        string expected = Write(w =>
+        {
+            w.WriteStartDictionary();
+            w.WritePropertyName(text);
+            w.WriteInteger(1);
+            w.WriteEndDictionary();
+        });
+
+        string sorted = Write(w =>
+        {
+            w.WriteStartDictionary();
+            w.WritePropertyName(new BencodeEncodedKey(text));
+            w.WriteInteger(1);
+            w.WriteEndDictionary();
+        });
+
+        string presorted = Write(w =>
+        {
+            w.WriteStartPresortedDictionary();
+            w.WritePropertyName(new BencodeEncodedKey(text));
+            w.WriteInteger(1);
+            w.WriteEndDictionary();
+        });
+
+        Assert.AreEqual(expected, sorted);
+        Assert.AreEqual(expected, presorted);
+    }
 }
