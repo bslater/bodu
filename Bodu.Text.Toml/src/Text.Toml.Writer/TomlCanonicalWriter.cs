@@ -98,7 +98,7 @@ internal static class TomlCanonicalWriter
     /// <param name="arrayOfTables">
     /// <see langword="true" /> to write an <c>[[array-of-tables]]</c> header; otherwise a <c>[table]</c> header.
     /// </param>
-    private static void WriteHeaderLine(ref TomlUtf8Emitter emitter, List<string> path, bool arrayOfTables)
+    internal static void WriteHeaderLine(ref TomlUtf8Emitter emitter, List<string> path, bool arrayOfTables)
     {
         if (emitter.HasContent)
             emitter.Append((byte)'\n');
@@ -123,7 +123,7 @@ internal static class TomlCanonicalWriter
     /// <see langword="true" /> when <paramref name="value" /> is an array of tables; otherwise,
     /// <see langword="false" />.
     /// </returns>
-    private static bool IsArrayOfTables(TomlWriterNode value)
+    internal static bool IsArrayOfTables(TomlWriterNode value)
     {
         if (value is not TomlArrayWriterNode array || array.Items.Count == 0)
             return false;
@@ -143,7 +143,7 @@ internal static class TomlCanonicalWriter
     /// <param name="emitter">The destination emitter.</param>
     /// <param name="value">The value to write.</param>
     /// <exception cref="NotSupportedException">Thrown when the value is of an unrecognized node kind.</exception>
-    private static void WriteInlineValue(ref TomlUtf8Emitter emitter, TomlWriterNode value)
+    internal static void WriteInlineValue(ref TomlUtf8Emitter emitter, TomlWriterNode value)
     {
         switch (value)
         {

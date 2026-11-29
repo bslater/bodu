@@ -59,46 +59,12 @@ namespace Bodu.Text.Toml.Writer;
 /// </example>
 public ref partial struct Utf8TomlWriter
 {
-    /// <summary>The destination buffer writer that receives the completed document.</summary>
-    private readonly IBufferWriter<byte> _output;
-
-    /// <summary>The stack of open containers, innermost last.</summary>
-    private readonly List<Frame> _frames;
-
-    /// <summary>The single-element holder that receives the completed root node when the outermost container is closed.</summary>
+    /// <summary>The writer's state, shared by every by-value copy of the writer: the destination, the depth limit, the open containers and the document written so far.</summary>
     /// <remarks>
-    /// The holder is a shared managed object so that the result of the final <see cref="Emit" /> survives a by-value
-    /// copy of the writer, just as the <see cref="_frames" /> stack does.
+    /// The writer holds nothing else, so a copy taken by value continues the same document, and the writer is passed to
+    /// each converter in a single register.
     /// </remarks>
-    private readonly TomlWriterNode?[] _root;
-
-    /// <summary>The maximum permitted container nesting depth.</summary>
-    /// <remarks>
-    /// The field is <see langword="readonly" /> and assigned once at construction. The writer is a
-    /// <see langword="ref struct" /> passed by value with its mutable state held in the shared managed
-    /// <see cref="_frames" />, <see cref="_root" />, and <see cref="_output" />; a <see langword="readonly" /> field
-    /// set at construction is therefore identical across every by-value copy, whereas a mutable value field would not
-    /// propagate through copies.
-    /// </remarks>
-    private readonly int _maxDepth;
-
-    /// <summary>The destination stream when the writer was constructed over a <see cref="Stream" />, with the buffered output awaiting <see cref="Flush" />; otherwise <see langword="null" />.</summary>
-    private readonly Stream? _stream;
-
-    /// <summary>The intermediate buffer that receives rendered bytes in stream mode until they are flushed.</summary>
-    private readonly ArrayBufferWriter<byte>? _streamBuffer;
-
-    /// <summary>The shared committed/pending byte counters (committed at index 0, pending at index 1), held in an array so the counts survive a by-value copy of the writer.</summary>
-    private readonly long[] _byteCounts;
-
-    /// <summary>The single-element holder for the serializer's write state, when the writer is driven by the serializer.</summary>
-    /// <remarks>
-    /// The holder is a shared managed object so the attached state survives a by-value copy of the writer, just as
-    /// <see cref="_frames" /> and <see cref="_root" /> do. It is <see langword="null" /> for direct, imperative, or DOM
-    /// writing, where the serializer's cooperative depth and cycle tracking is inactive and the writer's own depth
-    /// guard applies.
-    /// </remarks>
-    private readonly TomlWriteStack?[] _writeStack;
+    private readonly State _state;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Utf8TomlWriter" /> struct.
@@ -111,12 +77,7 @@ public ref partial struct Utf8TomlWriter
     {
         ThrowHelper.ThrowIfNull(output);
 
-        _output = output;
-        _frames = [];
-        _root = new TomlWriterNode?[1];
-        _maxDepth = TomlLimits.AbsoluteMaxDepth;
-        _byteCounts = new long[2];
-        _writeStack = new TomlWriteStack?[1];
+        _state = State.Rent(output, TomlLimits.AbsoluteMaxDepth, stream: null, streamBuffer: null);
     }
 
     /// <summary>
@@ -137,12 +98,7 @@ public ref partial struct Utf8TomlWriter
     {
         ThrowHelper.ThrowIfNull(output);
 
-        _output = output;
-        _frames = [];
-        _root = new TomlWriterNode?[1];
-        _maxDepth = options.MaxDepth <= 0 ? TomlLimits.AbsoluteMaxDepth : Math.Min(options.MaxDepth, TomlLimits.AbsoluteMaxDepth);
-        _byteCounts = new long[2];
-        _writeStack = new TomlWriteStack?[1];
+        _state = State.Rent(output, EffectiveDepth(options), stream: null, streamBuffer: null);
     }
 
     /// <summary>
@@ -151,14 +107,14 @@ public ref partial struct Utf8TomlWriter
     /// </summary>
     /// <value>The attached <see cref="TomlWriteStack" />, or <see langword="null" />.</value>
     internal readonly TomlWriteStack? WriteStack =>
-        _writeStack[0];
+        _state.WriteStack;
 
     /// <summary>
     /// Gets the current container nesting depth - the number of open tables and arrays.
     /// </summary>
     /// <value>The number of containers currently open.</value>
     internal readonly int Depth =>
-        _frames.Count;
+        _state.Depth;
 
     /// <summary>
     /// Gets the effective maximum container nesting depth this writer enforces, after clamping to
@@ -166,7 +122,7 @@ public ref partial struct Utf8TomlWriter
     /// </summary>
     /// <value>The effective maximum depth.</value>
     internal readonly int EffectiveMaxDepth =>
-        _maxDepth;
+        _state.MaxDepth;
 
     /// <summary>
     /// Attaches the serializer write state to this writer so the converters can record depth and cycle failures
@@ -174,7 +130,75 @@ public ref partial struct Utf8TomlWriter
     /// </summary>
     /// <param name="state">The write state to attach.</param>
     internal readonly void AttachWriteStack(TomlWriteStack state) =>
-        _writeStack[0] = state;
+        _state.WriteStack = state;
+
+    /// <summary>
+    /// Prepares a newly constructed writer for a serializer write: attaches the serializer write state and renders each
+    /// value as it is written instead of buffering the document as a tree.
+    /// </summary>
+    /// <param name="state">The write state to attach.</param>
+    /// <remarks>
+    /// The document written is the one the buffered writer would write, and it reaches the destination at the same
+    /// point, when the root table closes. The serializer ends the write with <see cref="EndSerialization" />.
+    /// </remarks>
+    internal readonly void BeginSerialization(TomlWriteStack state)
+    {
+        _state.WriteStack = state;
+        _state.BeginRendering();
+    }
+
+    /// <summary>
+    /// Ends a serializer write begun by <see cref="BeginSerialization" />, whether it succeeded or failed, releasing
+    /// the writer's state for reuse by the next writer constructed on this thread.
+    /// </summary>
+    /// <remarks>
+    /// The writer, and every copy of it, must not be used afterwards: the serializer constructs a writer for each write
+    /// and hands it to nothing that outlives the write.
+    /// </remarks>
+    internal readonly void EndSerialization() =>
+        State.Return(_state);
+
+    /// <summary>
+    /// Hands the table just opened the keys its object converter writes to it, each encoded once, so a writer rendering
+    /// the document writes each from its encoding.
+    /// </summary>
+    /// <param name="keys">The keys, in the order the converter writes them.</param>
+    /// <remarks>
+    /// Each key is then written through <see cref="WritePropertyName(string)" /> as before, with the same checks and
+    /// the same exceptions; a key that is one of these instances, at or after the last one written, simply needs
+    /// neither its check for an unpaired surrogate nor, while every key of the table is one of them, its check for a
+    /// duplicate. A writer that buffers its document ignores the keys.
+    /// </remarks>
+    internal readonly void UsePropertyKeys(TomlPropertyKeys keys)
+    {
+        State state = _state;
+        if (state.Rendering)
+            state.UseKeys(keys);
+    }
+
+    /// <summary>
+    /// Writes the start of an array whose every element the caller will write as a table, which a writer rendering the
+    /// document writes as a run of <c>[[header]]</c> sections as the elements arrive when the array is a table member.
+    /// </summary>
+    /// <exception cref="TomlSerializationException">
+    /// Thrown when opening the array would exceed the effective maximum nesting depth.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the document is already complete, when the array would become the document root (the root of a TOML
+    /// document must be a table), or when the enclosing container is a table with no pending property name.
+    /// </exception>
+    /// <remarks>
+    /// The array is otherwise the one <see cref="WriteStartArray()" /> starts, with the same checks; the caller must
+    /// not write any element that is not a table into it.
+    /// </remarks>
+    internal readonly void WriteStartArrayOfTables()
+    {
+        State state = _state;
+        if (state.Rendering)
+            state.StartArray(tablesOnly: true);
+        else
+            WriteStartArray();
+    }
 
     /// <summary>
     /// Writes the start of a table.
@@ -188,12 +212,19 @@ public ref partial struct Utf8TomlWriter
     /// </exception>
     public readonly void WriteStartTable()
     {
+        State state = _state;
+        if (state.Rendering)
+        {
+            state.StartTable();
+            return;
+        }
+
         ThrowIfComplete();
         ThrowIfValueNeedsPropertyName();
-        if (_frames.Count >= _maxDepth)
-            throw new TomlSerializationException(string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_WriterMaxDepthExceeded, _maxDepth));
+        if (state.Frames.Count >= state.MaxDepth)
+            throw new TomlSerializationException(string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_WriterMaxDepthExceeded, state.MaxDepth));
 
-        _frames.Add(new TableFrame());
+        state.Frames.Add(new TableFrame());
     }
 
     /// <summary>
@@ -209,14 +240,24 @@ public ref partial struct Utf8TomlWriter
     /// </remarks>
     public readonly void WriteEndTable()
     {
-        if (_frames.Count == 0)
+        State state = _state;
+        if (state.Rendering)
+        {
+            if (state.EndTable())
+                state.CommitDocument();
+
+            return;
+        }
+
+        List<Frame> frames = state.Frames;
+        if (frames.Count == 0)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterNoOpenContainer);
-        if (_frames[^1] is not TableFrame frame)
+        if (frames[^1] is not TableFrame frame)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterEndMismatch);
         if (frame.PendingKey is not null)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterPropertyNameWithoutValue);
 
-        _frames.RemoveAt(_frames.Count - 1);
+        frames.RemoveAt(frames.Count - 1);
         Emit(frame.Table);
     }
 
@@ -232,14 +273,21 @@ public ref partial struct Utf8TomlWriter
     /// </exception>
     public readonly void WriteStartArray()
     {
+        State state = _state;
+        if (state.Rendering)
+        {
+            state.StartArray(tablesOnly: false);
+            return;
+        }
+
         ThrowIfComplete();
-        if (_frames.Count == 0)
+        if (state.Frames.Count == 0)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterRootMustBeTable);
         ThrowIfValueNeedsPropertyName();
-        if (_frames.Count >= _maxDepth)
-            throw new TomlSerializationException(string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_WriterMaxDepthExceeded, _maxDepth));
+        if (state.Frames.Count >= state.MaxDepth)
+            throw new TomlSerializationException(string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_WriterMaxDepthExceeded, state.MaxDepth));
 
-        _frames.Add(new ArrayFrame());
+        state.Frames.Add(new ArrayFrame());
     }
 
     /// <summary>
@@ -250,12 +298,20 @@ public ref partial struct Utf8TomlWriter
     /// </exception>
     public readonly void WriteEndArray()
     {
-        if (_frames.Count == 0)
+        State state = _state;
+        if (state.Rendering)
+        {
+            state.EndArray();
+            return;
+        }
+
+        List<Frame> frames = state.Frames;
+        if (frames.Count == 0)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterNoOpenContainer);
-        if (_frames[^1] is not ArrayFrame frame)
+        if (frames[^1] is not ArrayFrame frame)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterEndMismatch);
 
-        _frames.RemoveAt(_frames.Count - 1);
+        frames.RemoveAt(frames.Count - 1);
         Emit(frame.Array);
     }
 
@@ -276,9 +332,18 @@ public ref partial struct Utf8TomlWriter
     public readonly void WritePropertyName(string name)
     {
         ThrowHelper.ThrowIfNull(name);
+
+        State state = _state;
+        if (state.Rendering)
+        {
+            state.PropertyName(name);
+            return;
+        }
+
         ThrowIfUnpairedSurrogate(name);
         ThrowIfComplete();
-        if (_frames.Count == 0 || _frames[^1] is not TableFrame frame)
+        List<Frame> frames = state.Frames;
+        if (frames.Count == 0 || frames[^1] is not TableFrame frame)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterPropertyNameOutsideTable);
         if (frame.PendingKey is not null)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterPropertyNamePending);
@@ -305,8 +370,21 @@ public ref partial struct Utf8TomlWriter
     public readonly void WriteString(string value)
     {
         ThrowHelper.ThrowIfNull(value);
-        ThrowIfUnpairedSurrogate(value);
 
+        State state = _state;
+        if (state.Rendering)
+        {
+            // The leading run of plain characters holds no surrogate, so only the rest of the value is checked for one,
+            // and the run is copied as it is when the value is written.
+            int plain = TomlTextEncoder.PlainLength(value);
+            if (plain < value.Length && TomlTextEncoder.HasUnpairedSurrogate(value.AsSpan(plain)))
+                throw new ArgumentException(TomlResourceStrings.Arg_Invalid_TomlUnpairedSurrogate, nameof(value));
+
+            state.WriteString(value, plain);
+            return;
+        }
+
+        ThrowIfUnpairedSurrogate(value);
         Emit(TomlScalarWriterNode.FromString(value));
     }
 
@@ -318,8 +396,14 @@ public ref partial struct Utf8TomlWriter
     /// Thrown when the document is already complete, when the value would become the document root (the root of a TOML
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
-    public readonly void WriteInteger(long value) =>
-        Emit(TomlScalarWriterNode.FromInt64(value));
+    public readonly void WriteInteger(long value)
+    {
+        State state = _state;
+        if (state.Rendering)
+            state.WriteInteger(value);
+        else
+            Emit(TomlScalarWriterNode.FromInt64(value));
+    }
 
     /// <summary>
     /// Writes an IEEE 754 binary64 floating-point value.
@@ -329,8 +413,14 @@ public ref partial struct Utf8TomlWriter
     /// Thrown when the document is already complete, when the value would become the document root (the root of a TOML
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
-    public readonly void WriteFloat(double value) =>
-        Emit(TomlScalarWriterNode.FromDouble(value));
+    public readonly void WriteFloat(double value)
+    {
+        State state = _state;
+        if (state.Rendering)
+            state.WriteFloat(value);
+        else
+            Emit(TomlScalarWriterNode.FromDouble(value));
+    }
 
     /// <summary>
     /// Writes a Boolean value.
@@ -340,8 +430,14 @@ public ref partial struct Utf8TomlWriter
     /// Thrown when the document is already complete, when the value would become the document root (the root of a TOML
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
-    public readonly void WriteBoolean(bool value) =>
-        Emit(TomlScalarWriterNode.FromBoolean(value));
+    public readonly void WriteBoolean(bool value)
+    {
+        State state = _state;
+        if (state.Rendering)
+            state.WriteBoolean(value);
+        else
+            Emit(TomlScalarWriterNode.FromBoolean(value));
+    }
 
     /// <summary>
     /// Writes an offset date-time value in RFC 3339 form.
@@ -351,8 +447,14 @@ public ref partial struct Utf8TomlWriter
     /// Thrown when the document is already complete, when the value would become the document root (the root of a TOML
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
-    public readonly void WriteOffsetDateTime(DateTimeOffset value) =>
-        Emit(TomlScalarWriterNode.FromDateTimeOffset(value));
+    public readonly void WriteOffsetDateTime(DateTimeOffset value)
+    {
+        State state = _state;
+        if (state.Rendering)
+            state.WriteOffsetDateTime(value);
+        else
+            Emit(TomlScalarWriterNode.FromDateTimeOffset(value));
+    }
 
     /// <summary>
     /// Writes a local date-time value in RFC 3339 form, without any offset.
@@ -362,8 +464,14 @@ public ref partial struct Utf8TomlWriter
     /// Thrown when the document is already complete, when the value would become the document root (the root of a TOML
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
-    public readonly void WriteLocalDateTime(DateTime value) =>
-        Emit(TomlScalarWriterNode.FromDateTime(value));
+    public readonly void WriteLocalDateTime(DateTime value)
+    {
+        State state = _state;
+        if (state.Rendering)
+            state.WriteLocalDateTime(value);
+        else
+            Emit(TomlScalarWriterNode.FromDateTime(value));
+    }
 
     /// <summary>
     /// Writes a local date value in RFC 3339 form.
@@ -373,8 +481,14 @@ public ref partial struct Utf8TomlWriter
     /// Thrown when the document is already complete, when the value would become the document root (the root of a TOML
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
-    public readonly void WriteLocalDate(DateOnly value) =>
-        Emit(TomlScalarWriterNode.FromDateOnly(value));
+    public readonly void WriteLocalDate(DateOnly value)
+    {
+        State state = _state;
+        if (state.Rendering)
+            state.WriteLocalDate(value);
+        else
+            Emit(TomlScalarWriterNode.FromDateOnly(value));
+    }
 
     /// <summary>
     /// Writes a local time value in RFC 3339 form.
@@ -384,8 +498,39 @@ public ref partial struct Utf8TomlWriter
     /// Thrown when the document is already complete, when the value would become the document root (the root of a TOML
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
-    public readonly void WriteLocalTime(TimeOnly value) =>
-        Emit(TomlScalarWriterNode.FromTimeOnly(value));
+    public readonly void WriteLocalTime(TimeOnly value)
+    {
+        State state = _state;
+        if (state.Rendering)
+            state.WriteLocalTime(value);
+        else
+            Emit(TomlScalarWriterNode.FromTimeOnly(value));
+    }
+
+    /// <summary>
+    /// Computes the effective maximum nesting depth for the supplied options.
+    /// </summary>
+    /// <param name="options">The writer options.</param>
+    /// <returns>
+    /// The configured depth clamped to <see cref="TomlLimits.AbsoluteMaxDepth" />, or that ceiling when the configured
+    /// depth is zero or less.
+    /// </returns>
+    private static int EffectiveDepth(TomlWriterOptions options) =>
+        options.MaxDepth <= 0 ? TomlLimits.AbsoluteMaxDepth : Math.Min(options.MaxDepth, TomlLimits.AbsoluteMaxDepth);
+
+    /// <summary>
+    /// Throws when <paramref name="value" /> contains an unpaired surrogate, which cannot be encoded as UTF-8.
+    /// </summary>
+    /// <param name="value">The string to validate.</param>
+    /// <param name="paramName">The name of the parameter being validated.</param>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="value" /> contains an unpaired surrogate.
+    /// </exception>
+    private static void ThrowIfUnpairedSurrogate(string value, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(value))] string? paramName = null)
+    {
+        if (TomlTextEncoder.HasUnpairedSurrogate(value))
+            throw new ArgumentException(TomlResourceStrings.Arg_Invalid_TomlUnpairedSurrogate, paramName);
+    }
 
     /// <summary>
     /// Throws when the document root has already been completed.
@@ -393,7 +538,7 @@ public ref partial struct Utf8TomlWriter
     /// <exception cref="InvalidOperationException">Thrown when the document is complete.</exception>
     private readonly void ThrowIfComplete()
     {
-        if (_root[0] is not null)
+        if (_state.Root is not null)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterDocumentComplete);
     }
 
@@ -406,35 +551,9 @@ public ref partial struct Utf8TomlWriter
     /// </exception>
     private readonly void ThrowIfValueNeedsPropertyName()
     {
-        if (_frames.Count > 0 && _frames[^1] is TableFrame { PendingKey: null })
+        List<Frame> frames = _state.Frames;
+        if (frames.Count > 0 && frames[^1] is TableFrame { PendingKey: null })
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterValueWithoutKey);
-    }
-
-    /// <summary>
-    /// Throws when <paramref name="value" /> contains an unpaired surrogate, which cannot be encoded as UTF-8.
-    /// </summary>
-    /// <param name="value">The string to validate.</param>
-    /// <param name="paramName">The name of the parameter being validated.</param>
-    /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="value" /> contains an unpaired surrogate.
-    /// </exception>
-    private static void ThrowIfUnpairedSurrogate(string value, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(value))] string? paramName = null)
-    {
-        for (int i = 0; i < value.Length; i++)
-        {
-            char c = value[i];
-            if (char.IsHighSurrogate(c))
-            {
-                if (i + 1 >= value.Length || !char.IsLowSurrogate(value[i + 1]))
-                    throw new ArgumentException(TomlResourceStrings.Arg_Invalid_TomlUnpairedSurrogate, paramName);
-
-                i++;
-                continue;
-            }
-
-            if (char.IsLowSurrogate(c))
-                throw new ArgumentException(TomlResourceStrings.Arg_Invalid_TomlUnpairedSurrogate, paramName);
-        }
     }
 
     /// <summary>
@@ -448,18 +567,19 @@ public ref partial struct Utf8TomlWriter
     /// </exception>
     private readonly void Emit(TomlWriterNode node)
     {
-        if (_frames.Count == 0)
+        List<Frame> frames = _state.Frames;
+        if (frames.Count == 0)
         {
             ThrowIfComplete();
             if (node is not TomlTableWriterNode table)
                 throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterRootMustBeTable);
 
-            _root[0] = node;
+            _state.Root = node;
             Serialize(table);
             return;
         }
 
-        _frames[^1].AddValue(node);
+        frames[^1].AddValue(node);
     }
 
     /// <summary>
@@ -469,74 +589,15 @@ public ref partial struct Utf8TomlWriter
     /// <param name="root">The completed root table.</param>
     private readonly void Serialize(TomlTableWriterNode root)
     {
-        var emitter = new TomlUtf8Emitter(_output);
+        State state = _state;
+        var emitter = new TomlUtf8Emitter(state.Output);
         TomlCanonicalWriter.WriteTableBody(ref emitter, root, []);
         emitter.Complete();
 
         // In buffer-writer mode the bytes were delivered to the caller's writer; in stream mode they await Flush.
-        if (_stream is null)
-            _byteCounts[0] += emitter.BytesWritten;
+        if (state.Stream is null)
+            state.Committed += emitter.BytesWritten;
         else
-            _byteCounts[1] += emitter.BytesWritten;
-    }
-
-    /// <summary>
-    /// The base for an open container frame.
-    /// </summary>
-    private abstract class Frame
-    {
-        /// <summary>
-        /// Adds a completed value to the frame.
-        /// </summary>
-        /// <param name="node">The value node.</param>
-        internal abstract void AddValue(TomlWriterNode node);
-    }
-
-    /// <summary>
-    /// An open table frame building its key/value pairs and tracking the pending key.
-    /// </summary>
-    private sealed class TableFrame
-        : Frame
-    {
-        /// <summary>
-        /// Gets the table being built.
-        /// </summary>
-        /// <value>The table.</value>
-        internal TomlTableWriterNode Table { get; } = new();
-
-        /// <summary>
-        /// Gets or sets the key awaiting its value.
-        /// </summary>
-        /// <value>The pending key, or <see langword="null" /> when none is pending.</value>
-        internal string? PendingKey { get; set; }
-
-        /// <inheritdoc />
-        /// <exception cref="InvalidOperationException">
-        /// Thrown when no property name is pending for the value.
-        /// </exception>
-        internal override void AddValue(TomlWriterNode node)
-        {
-            if (PendingKey is not { } key)
-                throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterValueWithoutKey);
-
-            Table.Add(key, node);
-            PendingKey = null;
-        }
-    }
-
-    /// <summary>
-    /// An open array frame building its elements.
-    /// </summary>
-    private sealed class ArrayFrame
-        : Frame
-    {
-        /// <summary>
-        /// Gets the array being built.
-        /// </summary>
-        /// <value>The array.</value>
-        internal TomlArrayWriterNode Array { get; } = new();
-
-        /// <inheritdoc />
-        internal override void AddValue(TomlWriterNode node) => Array.Add(node);
+            state.Pending += emitter.BytesWritten;
     }
 }

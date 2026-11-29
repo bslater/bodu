@@ -41,6 +41,33 @@ internal static class SerializerEngine
 
         options.MakeReadOnly();
 
+#if TOML
+        // The write state and the writer's own state are taken from per-thread caches, so a write allocates neither
+        // once the thread has written a document, and both are handed back however the write ends: the write stack
+        // cleared of the path, the references in progress and the failure, and the writer's state of the document and
+        // the destination. The writer is the one the serializer constructed for this write, which nothing else holds.
+        FormatWriteStack state = FormatWriteStack.Rent();
+        try
+        {
+            // The converters record a failure (an over-deep graph, or a reference cycle) cooperatively and unwind
+            // through returns; the single recorded failure is thrown once here, at the shallow root boundary, rather
+            // than from the deepest recursive frame.
+            writer.BeginSerialization(state);
+
+            FormatConverter converter = options.GetConverter(typeof(T));
+            if (converter is TomlConverter<T> typed)
+                typed.WriteValue(writer, value, options);
+            else
+                converter.WriteAsObject(writer, value, options);
+
+            state.ThrowIfFailed();
+        }
+        finally
+        {
+            writer.EndSerialization();
+            FormatWriteStack.Return(state);
+        }
+#else
         // Attach the serializer write state so the converters record a failure (an over-deep graph, or whatever else
         // the format's write stack detects) cooperatively and unwind through returns; the single recorded failure is
         // thrown once here, at the shallow root boundary, rather than from the deepest recursive frame.
@@ -51,6 +78,7 @@ internal static class SerializerEngine
         converter.WriteAsObject(writer, value, options);
 
         state.ThrowIfFailed();
+#endif
     }
 
     /// <summary>

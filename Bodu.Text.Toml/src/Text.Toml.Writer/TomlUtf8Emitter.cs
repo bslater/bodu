@@ -45,6 +45,21 @@ internal ref struct TomlUtf8Emitter
     }
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="TomlUtf8Emitter" /> struct over a destination that may already hold
+    /// part of the document.
+    /// </summary>
+    /// <param name="output">The destination buffer writer.</param>
+    /// <param name="hasContent">
+    /// Whether the document already has content before what this emitter writes, which decides whether its first
+    /// section header is preceded by a blank line.
+    /// </param>
+    internal TomlUtf8Emitter(IBufferWriter<byte> output, bool hasContent)
+    {
+        _output = output;
+        _hasContent = hasContent;
+    }
+
+    /// <summary>
     /// Gets a value indicating whether any byte has been emitted, used to decide blank-line separation before a section
     /// header.
     /// </summary>
