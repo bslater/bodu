@@ -26,6 +26,54 @@ public partial class Utf8IniWriterTests
     private const int SweepMaxLength = 4;
 
     /// <summary>
+    /// An action on a writer that a test creates.
+    /// </summary>
+    /// <param name="writer">The writer.</param>
+    private delegate void WriterAction(ref Utf8IniWriter writer);
+
+    /// <summary>
+    /// Applies an action to a new writer, over a buffer writer or a stream, and returns the bytes it wrote.
+    /// </summary>
+    /// <param name="action">The action.</param>
+    /// <param name="toStream"><see langword="true" /> to write to a stream; otherwise, to a buffer writer.</param>
+    /// <returns>The bytes written.</returns>
+    private static byte[] WriteWith(WriterAction action, bool toStream = false)
+    {
+        if (toStream)
+        {
+            using var stream = new MemoryStream();
+            var streamWriter = new Utf8IniWriter(stream);
+            action(ref streamWriter);
+            streamWriter.Flush();
+            return stream.ToArray();
+        }
+
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new Utf8IniWriter(buffer);
+        action(ref writer);
+        writer.Flush();
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>
+    /// Determines whether an action on a writer completes, rather than throwing an <see cref="ArgumentException" />.
+    /// </summary>
+    /// <param name="action">The action.</param>
+    /// <returns><see langword="true" /> if the action completes; otherwise, <see langword="false" />.</returns>
+    private static bool Completes(WriterAction action)
+    {
+        try
+        {
+            _ = WriteWith(action);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Enumerates every name of one to <see cref="SweepMaxLength" /> characters drawn from <see cref="SweepAlphabet" />.
     /// </summary>
     /// <returns>The names, shortest first.</returns>
