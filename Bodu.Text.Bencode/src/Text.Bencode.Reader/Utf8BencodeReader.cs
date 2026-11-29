@@ -62,6 +62,12 @@ public ref struct Utf8BencodeReader
     /// <summary>The seen-key count at which a dictionary switches from a linear duplicate scan to a hashed index.</summary>
     private const int UnsortedKeyIndexThreshold = 64;
 
+    /// <summary>The most length digits whose value always fits an <see cref="int" />, so is accumulated as they are scanned.</summary>
+    private const int ShortLengthDigits = 9;
+
+    /// <summary>The most integer digits whose value always fits both 64-bit ranges, so is accumulated as they are scanned.</summary>
+    private const int ShortIntegerDigits = 18;
+
     /// <summary>The source bytes being read.</summary>
     private readonly ReadOnlySpan<byte> _data;
 
@@ -660,60 +666,122 @@ public ref struct Utf8BencodeReader
     /// <summary>
     /// Reads and validates a byte-string token beginning at the cursor, recording its content span.
     /// </summary>
+    /// <remarks>
+    /// A length of at most <see cref="ShortLengthDigits" /> digits is accumulated as its digits are scanned, since it
+    /// cannot exceed <see cref="int.MaxValue" />; a longer one is parsed afterward, which rejects a value that does.
+    /// The checks run in the same order either way, and the cursor stands where each one leaves it.
+    /// </remarks>
     private void ReadByteString()
     {
+        ReadOnlySpan<byte> data = _data;
         int start = _position;
-        while (_position < _data.Length && _data[_position] is >= (byte)'0' and <= (byte)'9')
-            _position++;
+        int position = start;
+        int length = 0;
+        while (position < data.Length)
+        {
+            uint digit = (uint)(data[position] - '0');
+            if (digit > 9)
+                break;
 
-        int lengthDigits = _position - start;
-        if (lengthDigits == 0 || (_data[start] == (byte)'0' && lengthDigits > 1))
+            length = unchecked((length * 10) + (int)digit);
+            position++;
+        }
+
+        _position = position;
+        int lengthDigits = position - start;
+        if (lengthDigits == 0 || (data[start] == (byte)'0' && lengthDigits > 1))
             throw Error(BencodeResourceStrings.Format_Invalid_BencodeStringLengthLeadingZeros, start);
 
-        if (_position >= _data.Length || _data[_position] != (byte)':')
+        if (position >= data.Length || data[position] != (byte)':')
             throw Error(BencodeResourceStrings.Format_Invalid_BencodeStringMissingSeparator, start);
 
-        if (!Utf8Parser.TryParse(_data[start.._position], out int length, out _))
+        if (lengthDigits > ShortLengthDigits && !Utf8Parser.TryParse(data[start..position], out length, out _))
             throw Error(BencodeResourceStrings.Format_Invalid_BencodeStringLengthTooLarge, start);
 
-        _position++;
-        if (length > _data.Length - _position)
+        position++;
+        _position = position;
+        if (length > data.Length - position)
             throw Error(BencodeResourceStrings.Format_Invalid_BencodeStringLengthExceedsInput, start);
 
-        _valueStart = _position;
+        _valueStart = position;
         _valueLength = length;
-        _position += length;
+        _position = position + length;
     }
 
     /// <summary>
     /// Reads and validates an integer token beginning at the cursor.
     /// </summary>
+    /// <remarks>
+    /// The magnitude of an integer of at most <see cref="ShortIntegerDigits" /> digits is accumulated as its digits are
+    /// scanned, since it fits both 64-bit ranges whatever its sign; a longer one is parsed afterward, which rejects a
+    /// value outside the range its sign allows. The checks run in the same order either way, and the cursor stands
+    /// where each one leaves it.
+    /// </remarks>
     private void ReadInteger()
     {
+        ReadOnlySpan<byte> data = _data;
         int start = _position;
-        _position++;
+        int position = start + 1;
 
-        int signStart = _position;
-        if (_position < _data.Length && _data[_position] == (byte)'-')
-            _position++;
+        int signStart = position;
+        if (position < data.Length && data[position] == (byte)'-')
+            position++;
 
-        int digitsStart = _position;
-        while (_position < _data.Length && _data[_position] is >= (byte)'0' and <= (byte)'9')
-            _position++;
+        int digitsStart = position;
+        ulong magnitude = 0;
+        while (position < data.Length)
+        {
+            uint digit = (uint)(data[position] - '0');
+            if (digit > 9)
+                break;
 
-        if (_position >= _data.Length || _data[_position] != (byte)'e')
+            magnitude = unchecked((magnitude * 10) + digit);
+            position++;
+        }
+
+        _position = position;
+        if (position >= data.Length || data[position] != (byte)'e')
             throw Error(BencodeResourceStrings.Format_Invalid_BencodeUnterminatedInteger, start);
 
-        int digitCount = _position - digitsStart;
+        int digitCount = position - digitsStart;
         bool negative = digitsStart != signStart;
         if (digitCount == 0)
             throw Error(BencodeResourceStrings.Format_Invalid_BencodeInvalidInteger, start);
-        if (_data[digitsStart] == (byte)'0' && digitCount > 1)
+        if (data[digitsStart] == (byte)'0' && digitCount > 1)
             throw Error(BencodeResourceStrings.Format_Invalid_BencodeLeadingZerosInteger, start);
-        if (_data[digitsStart] == (byte)'0' && negative)
+        if (data[digitsStart] == (byte)'0' && negative)
             throw Error(BencodeResourceStrings.Format_Invalid_BencodeNegativeZeroInteger, start);
 
-        ReadOnlySpan<byte> number = _data[signStart.._position];
+        if (digitCount <= ShortIntegerDigits)
+        {
+            _uintValue = negative ? 0 : magnitude;
+            _intExceedsInt64 = false;
+            _intValue = negative ? -(long)magnitude : (long)magnitude;
+        }
+        else
+        {
+            ParseLongInteger(data[signStart..position], negative, start);
+        }
+
+        _valueStart = signStart;
+        _valueLength = position - signStart;
+        _position = position + 1;
+        _tokenType = BencodeTokenType.Integer;
+    }
+
+    /// <summary>
+    /// Parses the text of an integer token too long for its value to be accumulated as its digits are scanned,
+    /// recording its value.
+    /// </summary>
+    /// <param name="number">The integer's text, its sign included.</param>
+    /// <param name="negative">Whether the integer is negative.</param>
+    /// <param name="start">The byte offset of the token's <c>i</c>, where an out-of-range value is reported.</param>
+    /// <exception cref="BencodeFormatException">
+    /// Thrown when the value lies outside the signed 64-bit range for a negative integer, or the unsigned 64-bit range
+    /// for any other.
+    /// </exception>
+    private void ParseLongInteger(ReadOnlySpan<byte> number, bool negative, int start)
+    {
         if (negative)
         {
             // A negative literal must fit the signed 64-bit range; there is no wider negative representation.
@@ -735,11 +803,6 @@ public ref struct Utf8BencodeReader
             _intExceedsInt64 = value > long.MaxValue;
             _intValue = _intExceedsInt64 ? 0 : (long)value;
         }
-
-        _valueStart = signStart;
-        _valueLength = _position - signStart;
-        _position++;
-        _tokenType = BencodeTokenType.Integer;
     }
 
     /// <summary>
