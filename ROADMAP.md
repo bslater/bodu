@@ -590,6 +590,13 @@ changing a result.
   YAML flow scalars a run at a time, as block scalars now are; the Bencode
   reader, which 1.4.0 left as it was; and matching enumeration names on
   their UTF-8 bytes, which needs a reader method the readers do not have.
+- **Small TOML writes under .NET 10's dynamic PGO.** Serializing one flat
+  15-member object to TOML is the one benchmark the 1.4.0 work left
+  slower: on .NET 10 its median over ten processes rose from 3.7 to
+  5.5 µs, while with `DOTNET_TieredPGO=0` the two builds take 3.6 and
+  3.7 µs and the process-to-process spread disappears. Find what the
+  profile-guided JIT does differently in the typed member writer there;
+  every larger TOML write, and the same one on .NET 8, is faster.
 
 ### `Bodu.Text.Bencode`
 
