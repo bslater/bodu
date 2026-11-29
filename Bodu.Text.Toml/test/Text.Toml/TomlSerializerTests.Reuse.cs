@@ -91,7 +91,7 @@ public partial class TomlSerializerTests
     {
         const string Toml = "Before = 1\nNested = \"Id = 41\\nName = 'inner'\\n\"\nAfter = \"outer\"\n";
 
-        NestingModel model = TomlSerializer.Deserialize<NestingModel>(Toml);
+        NestedReadModel model = TomlSerializer.Deserialize<NestedReadModel>(Toml);
 
         Assert.AreEqual(1L, model.Before);
         Assert.AreEqual(41L, model.Nested!.Id);
@@ -222,7 +222,7 @@ public partial class TomlSerializerTests
     /// <summary>
     /// A model whose middle member is read by a converter that deserializes a document of its own.
     /// </summary>
-    private sealed class NestingModel
+    private sealed class NestedReadModel
     {
         /// <summary>
         /// Gets or sets the value read before the nested document.
@@ -234,7 +234,7 @@ public partial class TomlSerializerTests
         /// Gets or sets the item deserialized from the string the document holds.
         /// </summary>
         /// <value>The item.</value>
-        [Bodu.Text.Serialization.Converter(typeof(NestedDocumentConverter))]
+        [Bodu.Text.Serialization.Converter(typeof(NestedReadConverter))]
         public ReuseItem? Nested { get; set; }
 
         /// <summary>
@@ -255,7 +255,7 @@ public partial class TomlSerializerTests
     /// A converter that reads a string holding a TOML document and deserializes it into a <see cref="ReuseItem" />,
     /// starting a parse within the read that holds the thread's buffers.
     /// </summary>
-    private sealed class NestedDocumentConverter
+    private sealed class NestedReadConverter
         : TomlConverter<ReuseItem>
     {
         /// <inheritdoc />
