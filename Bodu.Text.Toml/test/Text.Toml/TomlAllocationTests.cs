@@ -28,13 +28,13 @@ namespace Bodu.Text.Toml;
 /// </para>
 /// <para>
 /// The multiplier bounds are deliberately loose: they exist to catch order-of-magnitude regressions and to document the
-/// current baseline. The structural parser reuses a per-depth scratch list for key paths, hands its row list to the
-/// document without a final array copy, and packs every scalar into the row - value types unboxed, and a string as the
-/// source span of its content, decoded on demand from the source the document retains in a pooled buffer. So
-/// <c>TomlDocument.Parse</c> sits near eight times the input, the serializer's bind path near twenty-six, and the mutable
-/// node DOM near twenty-two; parsing a string-valued document without reading the values stays in the single digits
-/// because the strings are never decoded. The bind and node paths still build their own representations from the shared
-/// store.
+/// current baseline. The structural parser keeps its workspace per thread, rents its row store and its store of escaped
+/// keys from the shared pools, and packs every scalar into a row that holds no reference - value types unboxed, and a
+/// string as the source span of its content - so the rows go back to the pool as they are. <c>TomlDocument.Parse</c>
+/// takes those buffers and a pooled copy of the source and decodes neither a string nor a key until one is asked for, so
+/// a parse allocates the document alone. The serializer and the mutable node DOM read through a reader that walks the
+/// parser's buffers in place and returns them when the read ends, so what they allocate is what they build: the bound
+/// objects with their strings, and the nodes, whose scalars hold their values unboxed.
 /// </para>
 /// </remarks>
 [TestClass]
