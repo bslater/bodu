@@ -258,13 +258,10 @@ public ref struct Utf8BencodeWriter
         _frames.RemoveAt(_frames.Count - 1);
         ReadOnlyMemory<byte> buffered = frame.Buffer.WrittenMemory;
 
-        // Entries written in key order, as a parsed tree or a type with ordered members writes them, need no sort,
-        // which also spares the comparison closure the sort allocates.
+        // Entries written in key order, as a parsed tree or a type with ordered members writes them, need no sort.
+        // The frame keeps the comparison it sorts with, so a sort allocates nothing either.
         if (!AreInKeyOrder(frame.Entries, buffered.Span))
-        {
-            frame.Entries.Sort((left, right) =>
-                buffered.Span.Slice(left.KeyStart, left.KeyLength).SequenceCompareTo(buffered.Span.Slice(right.KeyStart, right.KeyLength)));
-        }
+            frame.Entries.Sort(frame.KeyOrder);
 
         // Validate before emitting: no byte may reach the sink until the dictionary is known to be canonical, so a
         // duplicate-key failure cannot leak a partial document into the caller's destination. Equal keys are
@@ -990,6 +987,9 @@ public ref struct Utf8BencodeWriter
     private sealed class DictionaryFrame
         : Frame
     {
+        /// <summary>The comparison <see cref="KeyOrder" /> returns, or <see langword="null" /> until the frame first sorts.</summary>
+        private Comparison<DictionaryEntry>? _keyOrder;
+
         /// <summary>
         /// Initializes a new instance of the <see cref="DictionaryFrame" /> class.
         /// </summary>
@@ -1044,6 +1044,13 @@ public ref struct Utf8BencodeWriter
         internal int PendingValueStart { get; set; }
 
         /// <summary>
+        /// Gets the comparison that orders the entries by the bytes of their keys in <see cref="Buffer" />, created by
+        /// the frame's first sort and kept for every dictionary that reuses the frame, so a sort allocates nothing.
+        /// </summary>
+        /// <value>The comparison of two entries by their keys.</value>
+        internal Comparison<DictionaryEntry> KeyOrder => _keyOrder ??= CompareKeys;
+
+        /// <summary>
         /// Empties the frame for reuse by another dictionary, keeping its buffer's pooled storage.
         /// </summary>
         internal void Clear()
@@ -1051,6 +1058,21 @@ public ref struct Utf8BencodeWriter
             Buffer.Reset();
             Entries.Clear();
             PendingKeyStart = -1;
+        }
+
+        /// <summary>
+        /// Compares two entries by the bytes of their keys in <see cref="Buffer" />.
+        /// </summary>
+        /// <param name="left">The first entry.</param>
+        /// <param name="right">The second entry.</param>
+        /// <returns>
+        /// A negative number when the first key sorts before the second, zero when they are equal, and a positive
+        /// number when it sorts after.
+        /// </returns>
+        private int CompareKeys(DictionaryEntry left, DictionaryEntry right)
+        {
+            ReadOnlySpan<byte> buffered = Buffer.WrittenSpan;
+            return buffered.Slice(left.KeyStart, left.KeyLength).SequenceCompareTo(buffered.Slice(right.KeyStart, right.KeyLength));
         }
     }
 
