@@ -58,6 +58,9 @@ public ref struct Utf8IniReader
     /// <summary>Whether the block holds no more than the start of a byte-order mark, which more data must complete or refute.</summary>
     private readonly bool _byteOrderMarkPending;
 
+    /// <summary>Whether the reader reports the text of its tokens as ranges of the source alone, decoding none of it, and passes over comments.</summary>
+    private readonly bool _raw;
+
     /// <summary>The read position of the next byte to consume.</summary>
     private int _position;
 
@@ -88,6 +91,15 @@ public ref struct Utf8IniReader
     /// <summary>The zero-based byte offset at which the pending string token begins.</summary>
     private int _pendingStart;
 
+    /// <summary>The offset of the first byte of the current token's text, in raw mode.</summary>
+    private int _rawStart;
+
+    /// <summary>The number of bytes of the current token's text, in raw mode.</summary>
+    private int _rawLength;
+
+    /// <summary>The number of bytes of the pending string token's text, in raw mode, which begins at <see cref="_pendingStart" />.</summary>
+    private int _pendingRawLength;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="Utf8IniReader" /> struct over the supplied bytes.
     /// </summary>
@@ -106,6 +118,27 @@ public ref struct Utf8IniReader
     public Utf8IniReader(ReadOnlySpan<byte> data, IniReaderOptions options)
         : this(data, isFinalBlock: true, new IniReaderState(options))
     {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Utf8IniReader" /> struct over one whole input that reports the text
+    /// of its section headers, keys and values as ranges of <paramref name="data" />, through <see cref="RawSpan" />,
+    /// rather than as strings, and passes over comments.
+    /// </summary>
+    /// <param name="data">The INI source bytes, the whole input.</param>
+    /// <param name="options">The reader options.</param>
+    /// <param name="raw">
+    /// <see langword="true" /> to report text as ranges; <see langword="false" /> for a reader like any other.
+    /// </param>
+    /// <remarks>
+    /// A raw reader reads exactly the lines, and throws exactly the exceptions, of a reader with the same options; it
+    /// only leaves its tokens' text undecoded, so that <see cref="GetString" /> is not available, and reports no
+    /// comment tokens.
+    /// </remarks>
+    internal Utf8IniReader(ReadOnlySpan<byte> data, IniReaderOptions options, bool raw)
+        : this(data, options)
+    {
+        _raw = raw;
     }
 
     /// <summary>
@@ -233,6 +266,19 @@ public ref struct Utf8IniReader
     internal readonly long TokenOffset => _offsetBase + _tokenStart;
 
     /// <summary>
+    /// Gets the bytes of the current section header's name, key or value, as a raw reader reports them: the trimmed
+    /// text that <see cref="GetString" /> decodes for any other reader.
+    /// </summary>
+    /// <value>The text's bytes in the source; meaningful for a raw reader, which reads one whole input.</value>
+    internal readonly ReadOnlySpan<byte> RawSpan => _data.Slice(_rawStart, _rawLength);
+
+    /// <summary>
+    /// Gets the offset, in the source, of the first byte of <see cref="RawSpan" />.
+    /// </summary>
+    /// <value>The offset; meaningful for a raw reader, which reads one whole input.</value>
+    internal readonly int RawStart => _rawStart;
+
+    /// <summary>
     /// Gets the kind of the current token.
     /// </summary>
     /// <value>The current token kind.</value>
@@ -264,6 +310,8 @@ public ref struct Utf8IniReader
         {
             _pendingString = false;
             _current = _pendingValue;
+            _rawStart = _pendingStart;
+            _rawLength = _pendingRawLength;
             _tokenType = IniTokenType.String;
             _tokenLine = _pendingLine;
             _tokenStart = _pendingStart;
@@ -327,7 +375,8 @@ public ref struct Utf8IniReader
     /// Reads a comment line, emitting a <see cref="IniTokenType.Comment" /> token when comments are preserved.
     /// </summary>
     /// <returns>
-    /// <see langword="true" /> when a comment token was emitted; <see langword="false" /> when it was skipped.
+    /// <see langword="true" /> when a comment token was emitted; <see langword="false" /> when it was skipped, as it
+    /// always is by a raw reader.
     /// </returns>
     private bool ReadComment()
     {
@@ -336,7 +385,7 @@ public ref struct Utf8IniReader
 
         _position = end;
 
-        if (_options.PreserveComments)
+        if (_options.PreserveComments && !_raw)
         {
             _current = Encoding.UTF8.GetString(_data[textStart..end]);
             _tokenType = IniTokenType.Comment;
@@ -390,7 +439,9 @@ public ref struct Utf8IniReader
         _position = lineEnd; // skip the whitespace or comment after the header
         SkipLineEnding();
 
-        _current = Encoding.UTF8.GetString(_data.Slice(nameStart, nameLength));
+        _rawStart = nameStart;
+        _rawLength = nameLength;
+        _current = _raw ? null : Encoding.UTF8.GetString(_data.Slice(nameStart, nameLength));
         _tokenType = IniTokenType.SectionHeader;
         _tokenLine = headerLine;
         _tokenStart = headerStart;
@@ -472,13 +523,16 @@ public ref struct Utf8IniReader
         (int trimmedValueStart, int valueLength) = Trim(valueStart, _position);
         SkipLineEnding();
 
-        _current = Encoding.UTF8.GetString(_data.Slice(trimmedKeyStart, keyLength));
+        _rawStart = trimmedKeyStart;
+        _rawLength = keyLength;
+        _current = _raw ? null : Encoding.UTF8.GetString(_data.Slice(trimmedKeyStart, keyLength));
         _tokenType = IniTokenType.PropertyName;
         _tokenLine = entryLine;
         _tokenStart = trimmedKeyStart;
 
         _pendingString = true;
-        _pendingValue = Encoding.UTF8.GetString(_data.Slice(trimmedValueStart, valueLength));
+        _pendingValue = _raw ? null : Encoding.UTF8.GetString(_data.Slice(trimmedValueStart, valueLength));
+        _pendingRawLength = valueLength;
         _pendingLine = entryLine;
         _pendingStart = trimmedValueStart;
     }

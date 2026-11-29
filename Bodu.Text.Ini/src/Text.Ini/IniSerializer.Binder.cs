@@ -4,9 +4,11 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text;
 
 using Bodu.Text.Ini.Reader;
 using Bodu.Text.Ini.Writer;
@@ -16,6 +18,9 @@ namespace Bodu.Text.Ini;
 
 public static partial class IniSerializer
 {
+    /// <summary>The most members whose slots a read keeps on the stack; a type with more rents them.</summary>
+    private const int StackMemberCount = 32;
+
     /// <summary>The message describing why the serializer requires unreferenced code.</summary>
     internal const string RequiresUnreferencedCodeMessage =
         "Reflection-based INI serialization may require members that trimming cannot statically determine.";
@@ -156,6 +161,7 @@ public static partial class IniSerializer
     {
         FlatMemberDescriptor[] members = GetMembers(value.GetType(), options);
 
+        Span<byte> utf8 = stackalloc byte[FlatMemberAccessor.Utf8BufferLength];
         foreach (FlatMemberDescriptor member in members)
         {
             if (!member.CanRead)
@@ -163,11 +169,7 @@ public static partial class IniSerializer
 
             if (member.IsScalar)
             {
-                object? memberValue = member.GetValue(value);
-                if (FlatBinding.ShouldSkipOnWrite(memberValue, member.MemberType, member.IgnoreCondition, options.DefaultIgnoreCondition))
-                    continue;
-
-                WriteEntry(ref writer, string.Empty, member.Name, ValueToString(memberValue, member.ScalarKind));
+                WriteScalarEntry(ref writer, string.Empty, value, member, options, utf8);
             }
             else if (IsGlobalName(member.Name, options))
             {
@@ -227,19 +229,89 @@ public static partial class IniSerializer
 
         (body as IOnSerializing)?.OnSerializing();
 
+        Span<byte> utf8 = stackalloc byte[FlatMemberAccessor.Utf8BufferLength];
         foreach (FlatMemberDescriptor member in GetMembers(body.GetType(), options))
         {
-            if (!member.CanRead)
-                continue;
-
-            object? memberValue = member.GetValue(body);
-            if (FlatBinding.ShouldSkipOnWrite(memberValue, member.MemberType, member.IgnoreCondition, options.DefaultIgnoreCondition))
-                continue;
-
-            WriteEntry(ref writer, entrySection, member.Name, ValueToString(memberValue, member.ScalarKind));
+            if (member.CanRead)
+                WriteScalarEntry(ref writer, entrySection, body, member, options, utf8);
         }
 
         (body as IOnSerialized)?.OnSerialized();
+    }
+
+    /// <summary>
+    /// Writes one scalar member as a <c>key=value</c> entry, through its typed accessor when it has one: the value is
+    /// read and formatted without boxing, and a key and value that need no checking are written in one line.
+    /// </summary>
+    /// <param name="writer">The writer.</param>
+    /// <param name="sectionName">The section the entry is written in, or an empty string for a global entry.</param>
+    /// <param name="owner">The object that holds the member.</param>
+    /// <param name="member">The readable scalar member.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <param name="utf8">
+    /// A buffer of <see cref="FlatMemberAccessor.Utf8BufferLength" /> bytes for the value's text.
+    /// </param>
+    /// <exception cref="IniSerializationException">
+    /// Thrown when <see cref="Utf8IniWriter" /> refuses the key or the value because it would not read back unchanged;
+    /// the writer's <see cref="ArgumentException" /> is the inner exception.
+    /// </exception>
+    /// <remarks>
+    /// The value is read, and the ignore condition applied, before anything is written, and a key or value the writer
+    /// refuses is refused by the writer itself, so the member is written, or fails, at the same point and with the same
+    /// exception as through reflection.
+    /// </remarks>
+    [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(RequiresDynamicCodeMessage)]
+    private static void WriteScalarEntry(ref Utf8IniWriter writer, string sectionName, object owner, FlatMemberDescriptor member, IniSerializerOptions options, scoped Span<byte> utf8)
+    {
+        if (member.GetAccessor() is not { } accessor)
+        {
+            object? memberValue = member.GetValue(owner);
+            if (!FlatBinding.ShouldSkipOnWrite(memberValue, member.MemberType, member.IgnoreCondition, options.DefaultIgnoreCondition))
+                WriteEntry(ref writer, sectionName, member.Name, ValueToString(memberValue, member.ScalarKind));
+
+            return;
+        }
+
+        IgnoreCondition condition = member.IgnoreCondition ?? options.DefaultIgnoreCondition;
+        FlatFormatResult result = accessor.Format(owner, condition, InvariantScalarCodec.Policy.Configuration, utf8, out int length, out string? text);
+        if (result == FlatFormatResult.Skipped)
+            return;
+
+        if (!IsWritableKey(member))
+        {
+            WriteEntry(ref writer, sectionName, member.Name, text ?? Encoding.UTF8.GetString(utf8[..length]));
+            return;
+        }
+
+        if (result == FlatFormatResult.Utf8)
+        {
+            writer.WritePlainEntry(member.NameUtf8, utf8[..length]);
+            return;
+        }
+
+        writer.WriteKeyUtf8(member.NameUtf8);
+        WriteEntryValue(ref writer, sectionName, member.Name, text!);
+    }
+
+    /// <summary>
+    /// Determines whether the writer writes a member's name as a key, keeping the verdict on the member.
+    /// </summary>
+    /// <param name="member">The member.</param>
+    /// <returns>
+    /// <see langword="true" /> when <see cref="Utf8IniWriter.WritePropertyName(string)" /> writes the name;
+    /// <see langword="false" /> when it refuses it.
+    /// </returns>
+    private static bool IsWritableKey(FlatMemberDescriptor member)
+    {
+        int state = member.KeyState;
+        if (state == 0)
+        {
+            state = Utf8IniWriter.IsKey(member.Name) ? FlatMemberDescriptor.KeyAccepted : FlatMemberDescriptor.KeyRefused;
+            member.KeyState = state;
+        }
+
+        return state == FlatMemberDescriptor.KeyAccepted;
     }
 
     /// <summary>
@@ -336,6 +408,23 @@ public static partial class IniSerializer
             throw new IniSerializationException(string.Format(CultureInfo.CurrentCulture, IniResourceStrings.Op_Invalid_IniUnwritableKey, sectionName, key), ex);
         }
 
+        WriteEntryValue(ref writer, sectionName, key, value);
+    }
+
+    /// <summary>
+    /// Writes the value of a <c>key=value</c> entry whose key has been written, reporting a value the writer refuses as
+    /// an <see cref="IniSerializationException" /> that names the section and the key.
+    /// </summary>
+    /// <param name="writer">The writer.</param>
+    /// <param name="sectionName">The section the entry is written in, or an empty string for a global entry.</param>
+    /// <param name="key">The key, for the message.</param>
+    /// <param name="value">The value.</param>
+    /// <exception cref="IniSerializationException">
+    /// Thrown when <see cref="Utf8IniWriter" /> refuses the value because it would not read back unchanged; the
+    /// writer's <see cref="ArgumentException" /> is the inner exception.
+    /// </exception>
+    private static void WriteEntryValue(ref Utf8IniWriter writer, string sectionName, string key, string value)
+    {
         try
         {
             writer.WriteString(value);
@@ -367,28 +456,6 @@ public static partial class IniSerializer
             throw new IniSerializationException(string.Format(CultureInfo.CurrentCulture, IniResourceStrings.Op_Invalid_IniUnwritableSectionName, sectionName), ex);
         }
     }
-
-    /// <summary>
-    /// Reads a normalized INI document into a value of the target type, dispatching between dictionary and POCO roots.
-    /// </summary>
-    /// <param name="document">The normalized document.</param>
-    /// <param name="targetType">The target type.</param>
-    /// <param name="options">The serializer options.</param>
-    /// <returns>The materialized value.</returns>
-    /// <exception cref="IniSerializationException">
-    /// Thrown when the document cannot be mapped to the target type.
-    /// </exception>
-    /// <remarks>
-    /// <see cref="ThrowIfRootNotSupported" /> has checked the target type before the document was parsed. A target type
-    /// that is a <see cref="Nullable{T}" /> of a structure is read into the structure, which the caller unboxes into
-    /// the nullable type.
-    /// </remarks>
-    [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
-    [RequiresDynamicCode(RequiresDynamicCodeMessage)]
-    private static object ReadValue(IniNormalizedDocument document, Type targetType, IniSerializerOptions options) =>
-        FlatBinding.TryGetStringKeyedDictionary(targetType, out Type? valueType)
-            ? ReadRootDictionary(document, targetType, valueType, options)
-            : ReadRootPoco(document, Nullable.GetUnderlyingType(targetType) ?? targetType, options);
 
     /// <summary>
     /// Reads the document into a string-keyed dictionary root: a nested-dictionary value type maps sections (and, with
@@ -436,55 +503,127 @@ public static partial class IniSerializer
     }
 
     /// <summary>
-    /// Reads the document into a POCO root: scalar members bind to global keys, the reserved global member binds to the
+    /// Reads a document into a POCO root: scalar members bind to global keys, the reserved global member binds to the
     /// global entries, and object-shaped members bind to sections.
     /// </summary>
-    /// <param name="document">The normalized document.</param>
+    /// <param name="utf8Ini">The INI source bytes.</param>
+    /// <param name="targetType">The POCO type, a structure in place of a <see cref="Nullable{T}" /> of one.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <returns>The populated instance.</returns>
+    /// <exception cref="IniFormatException">
+    /// Thrown when the bytes are not valid INI, or when a duplicate section, duplicate key, or global-key/section-name
+    /// collision violates the configured policies.
+    /// </exception>
+    /// <exception cref="IniSerializationException">
+    /// Thrown when the type or a section type cannot be created, a value cannot be converted, or a required member has
+    /// no matching key or section.
+    /// </exception>
+    /// <remarks>
+    /// The document is normalized whole, as ranges of the source, before the instance is created, so a malformed
+    /// document is reported before any constructor, callback or setter runs. Each member then binds to the first global
+    /// entry, or first section, whose name matches it in the normalized order, as when the normalized document was
+    /// searched by name, and only the values bound to string members, and the entries of dictionary sections, become
+    /// strings.
+    /// </remarks>
+    [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(RequiresDynamicCodeMessage)]
+    private static object ReadRootPoco(ReadOnlySpan<byte> utf8Ini, Type targetType, IniSerializerOptions options)
+    {
+        var table = new IniEntryTable(utf8Ini);
+        try
+        {
+            table.Fill(options.ToDocumentOptions());
+            return BindRootPoco(ref table, targetType, options);
+        }
+        finally
+        {
+            table.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Creates a POCO root and binds its members to the normalized document, in member order.
+    /// </summary>
+    /// <param name="table">The normalized document.</param>
     /// <param name="targetType">The POCO type.</param>
     /// <param name="options">The serializer options.</param>
     /// <returns>The populated instance.</returns>
     /// <exception cref="IniSerializationException">
-    /// Thrown when the type or a section type cannot be created, or a required member has no matching key or section.
+    /// Thrown when the type or a section type cannot be created, a value cannot be converted, or a required member has
+    /// no matching key or section.
     /// </exception>
     [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
     [RequiresDynamicCode(RequiresDynamicCodeMessage)]
-    private static object ReadRootPoco(IniNormalizedDocument document, Type targetType, IniSerializerOptions options)
+    private static object BindRootPoco(scoped ref IniEntryTable table, Type targetType, IniSerializerOptions options)
     {
         object instance = CreateInstance(targetType);
         (instance as IOnDeserializing)?.OnDeserializing();
 
-        StringComparison comparison = options.PropertyNameCaseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        FlatMemberDescriptor[] members = GetMembers(targetType, options);
+        FlatNameLookup lookup = options.MemberCache.GetLookup(targetType, members, options.PropertyNameCaseInsensitive);
 
-        foreach (FlatMemberDescriptor member in GetMembers(targetType, options))
+        int[]? rentedSlots = null;
+        int[]? rentedMatches = null;
+        Span<int> slots = members.Length <= StackMemberCount ? stackalloc int[StackMemberCount] : (rentedSlots = ArrayPool<int>.Shared.Rent(members.Length));
+        Span<int> matches = members.Length <= StackMemberCount ? stackalloc int[StackMemberCount] : (rentedMatches = ArrayPool<int>.Shared.Rent(members.Length));
+        slots = slots[..members.Length];
+
+        try
         {
-            if (!member.CanWrite)
-                continue;
+            // Each scalar member binds to the first global entry that names it, and each section member to the first
+            // section, so a slot, once found, is kept.
+            slots.Fill(-1);
+            MatchEntries(ref table, IniEntryTable.GlobalSection, members, lookup, slots, matches, scalars: true);
 
-            if (member.IsScalar)
+            for (int section = 1; section <= table.NamedSectionCount; section++)
             {
-                int found = IndexOfEntry(document.GlobalEntries, member.Name, comparison);
-                if (found >= 0)
-                    member.SetValue(instance, ConvertFromString(document.GlobalEntries[found].Value, member));
+                int count = lookup.Match(table.GetSectionName(section), -1, matches);
+                for (int i = 0; i < count; i++)
+                {
+                    int member = matches[i];
+                    if (!members[member].IsScalar && !IsGlobalName(members[member].Name, options) && slots[member] < 0)
+                        slots[member] = section;
+                }
+            }
+
+            for (int i = 0; i < members.Length; i++)
+            {
+                FlatMemberDescriptor member = members[i];
+                if (!member.CanWrite)
+                    continue;
+
+                if (member.IsScalar)
+                {
+                    if (slots[i] >= 0)
+                        SetMember(instance, member, table.GetValue(slots[i]));
+                    else if (member.Required)
+                        throw new IniSerializationException(string.Format(CultureInfo.CurrentCulture, IniResourceStrings.Op_Invalid_IniMissingRequiredKey, member.Name));
+
+                    continue;
+                }
+
+                // A section of a nullable structure is read into the structure, which is boxed into the member.
+                Type sectionType = Nullable.GetUnderlyingType(member.MemberType) ?? member.MemberType;
+
+                if (IsGlobalName(member.Name, options))
+                {
+                    member.SetValue(instance, ReadSectionBody(ref table, IniEntryTable.GlobalSection, sectionType, options));
+                    continue;
+                }
+
+                if (slots[i] >= 0)
+                    member.SetValue(instance, ReadSectionBody(ref table, slots[i], sectionType, options));
                 else if (member.Required)
                     throw new IniSerializationException(string.Format(CultureInfo.CurrentCulture, IniResourceStrings.Op_Invalid_IniMissingRequiredKey, member.Name));
-
-                continue;
             }
+        }
+        finally
+        {
+            if (rentedSlots is not null)
+                ArrayPool<int>.Shared.Return(rentedSlots);
 
-            // A section of a nullable structure is read into the structure, which is boxed into the member.
-            Type sectionType = Nullable.GetUnderlyingType(member.MemberType) ?? member.MemberType;
-
-            if (IsGlobalName(member.Name, options))
-            {
-                member.SetValue(instance, ReadSectionBody(document.GlobalEntries, sectionType, options));
-                continue;
-            }
-
-            IniNormalizedSection? section = FindSection(document, member.Name, comparison);
-            if (section is not null)
-                member.SetValue(instance, ReadSectionBody(section.Entries, sectionType, options));
-            else if (member.Required)
-                throw new IniSerializationException(string.Format(CultureInfo.CurrentCulture, IniResourceStrings.Op_Invalid_IniMissingRequiredKey, member.Name));
+            if (rentedMatches is not null)
+                ArrayPool<int>.Shared.Return(rentedMatches);
         }
 
         (instance as IOnDeserialized)?.OnDeserialized();
@@ -495,12 +634,13 @@ public static partial class IniSerializer
     /// <summary>
     /// Reads one section's entries into a section-shaped value - a string-keyed dictionary or a POCO of scalar members.
     /// </summary>
-    /// <param name="entries">The section's key/value entries.</param>
+    /// <param name="table">The normalized document.</param>
+    /// <param name="section">The section, or <see cref="IniEntryTable.GlobalSection" /> for the global entries.</param>
     /// <param name="targetType">The section-shaped target type.</param>
     /// <param name="options">The serializer options.</param>
     /// <returns>The populated value.</returns>
     /// <exception cref="IniSerializationException">
-    /// Thrown when the type cannot be created, or a required member has no matching key.
+    /// Thrown when the type cannot be created, a value cannot be converted, or a required member has no matching key.
     /// </exception>
     /// <remarks>
     /// <see cref="ThrowIfRootNotSupported" /> has checked <paramref name="targetType" /> with the root type, before the
@@ -510,13 +650,16 @@ public static partial class IniSerializer
     /// </remarks>
     [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
     [RequiresDynamicCode(RequiresDynamicCodeMessage)]
-    private static object ReadSectionBody(List<KeyValuePair<string, string>> entries, Type targetType, IniSerializerOptions options)
+    private static object ReadSectionBody(scoped ref IniEntryTable table, int section, Type targetType, IniSerializerOptions options)
     {
         if (FlatBinding.TryGetStringKeyedDictionary(targetType, out Type? valueType))
         {
             object dictionary = CreateInstance(FlatBinding.ConcreteDictionaryType(targetType, valueType));
-            foreach ((string key, string raw) in entries)
-                FlatBinding.SetEntry(dictionary, valueType, key, ConvertFromString(raw, valueType, key));
+            for (int entry = table.FirstEntry(section); entry >= 0; entry = table.NextEntry(entry))
+            {
+                string key = Encoding.UTF8.GetString(table.GetKey(entry));
+                FlatBinding.SetEntry(dictionary, valueType, key, ConvertFromString(Encoding.UTF8.GetString(table.GetValue(entry)), valueType, key));
+            }
 
             return dictionary;
         }
@@ -524,23 +667,94 @@ public static partial class IniSerializer
         object instance = CreateInstance(targetType);
         (instance as IOnDeserializing)?.OnDeserializing();
 
-        StringComparison comparison = options.PropertyNameCaseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        FlatMemberDescriptor[] members = GetMembers(targetType, options);
+        FlatNameLookup lookup = options.MemberCache.GetLookup(targetType, members, options.PropertyNameCaseInsensitive);
 
-        foreach (FlatMemberDescriptor member in GetMembers(targetType, options))
+        int[]? rentedSlots = null;
+        int[]? rentedMatches = null;
+        Span<int> slots = members.Length <= StackMemberCount ? stackalloc int[StackMemberCount] : (rentedSlots = ArrayPool<int>.Shared.Rent(members.Length));
+        Span<int> matches = members.Length <= StackMemberCount ? stackalloc int[StackMemberCount] : (rentedMatches = ArrayPool<int>.Shared.Rent(members.Length));
+        slots = slots[..members.Length];
+
+        try
         {
-            if (!member.CanWrite)
-                continue;
+            slots.Fill(-1);
+            MatchEntries(ref table, section, members, lookup, slots, matches, scalars: false);
 
-            int found = IndexOfEntry(entries, member.Name, comparison);
-            if (found >= 0)
-                member.SetValue(instance, ConvertFromString(entries[found].Value, member));
-            else if (member.Required)
-                throw new IniSerializationException(string.Format(CultureInfo.CurrentCulture, IniResourceStrings.Op_Invalid_IniMissingRequiredKey, member.Name));
+            for (int i = 0; i < members.Length; i++)
+            {
+                FlatMemberDescriptor member = members[i];
+                if (!member.CanWrite)
+                    continue;
+
+                if (slots[i] >= 0)
+                    SetMember(instance, member, table.GetValue(slots[i]));
+                else if (member.Required)
+                    throw new IniSerializationException(string.Format(CultureInfo.CurrentCulture, IniResourceStrings.Op_Invalid_IniMissingRequiredKey, member.Name));
+            }
+        }
+        finally
+        {
+            if (rentedSlots is not null)
+                ArrayPool<int>.Shared.Return(rentedSlots);
+
+            if (rentedMatches is not null)
+                ArrayPool<int>.Shared.Return(rentedMatches);
         }
 
         (instance as IOnDeserialized)?.OnDeserialized();
 
         return instance;
+    }
+
+    /// <summary>
+    /// Finds, for each member a section's entries name, the first such entry in the normalized order.
+    /// </summary>
+    /// <param name="table">The normalized document.</param>
+    /// <param name="section">The section whose entries are matched.</param>
+    /// <param name="members">The members.</param>
+    /// <param name="lookup">The lookup that finds the members a key names.</param>
+    /// <param name="slots">The entry of each member, <c>-1</c> until one is found.</param>
+    /// <param name="matches">A buffer for the members a key names, at least one per member.</param>
+    /// <param name="scalars">
+    /// <see langword="true" /> to bind only the scalar members, as a root's global entries bind;
+    /// <see langword="false" /> to bind every member, as a section object's members, all scalars, bind.
+    /// </param>
+    private static void MatchEntries(scoped ref IniEntryTable table, int section, FlatMemberDescriptor[] members, FlatNameLookup lookup, scoped Span<int> slots, scoped Span<int> matches, bool scalars)
+    {
+        int hint = 0;
+        for (int entry = table.FirstEntry(section); entry >= 0; entry = table.NextEntry(entry))
+        {
+            // Documents usually list keys in member order, so the member after the last one named is tried first.
+            int count = lookup.Match(table.GetKey(entry), hint, matches);
+            for (int i = 0; i < count; i++)
+            {
+                int member = matches[i];
+                if ((!scalars || members[member].IsScalar) && slots[member] < 0)
+                    slots[member] = entry;
+            }
+
+            if (count > 0)
+                hint = matches[0] + 1;
+        }
+    }
+
+    /// <summary>
+    /// Sets a scalar member from the UTF-8 text of its value, through its typed accessor when the accessor reads the
+    /// text, and otherwise as the string-based conversion sets it.
+    /// </summary>
+    /// <param name="instance">The instance that holds the member.</param>
+    /// <param name="member">The writable member.</param>
+    /// <param name="utf8">The value's UTF-8 text.</param>
+    /// <exception cref="IniSerializationException">Thrown when the value cannot be converted.</exception>
+    [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(RequiresDynamicCodeMessage)]
+    private static void SetMember(object instance, FlatMemberDescriptor member, ReadOnlySpan<byte> utf8)
+    {
+        if (member.GetAccessor() is { } accessor && accessor.TrySetUtf8(instance, utf8, InvariantScalarCodec.Policy.Configuration))
+            return;
+
+        member.SetValue(instance, ConvertFromString(Encoding.UTF8.GetString(utf8), member));
     }
 
     /// <summary>
@@ -557,42 +771,6 @@ public static partial class IniSerializer
         FlatBinding.CreateInstance(
             type,
             static type => new IniSerializationException(string.Format(CultureInfo.CurrentCulture, IniResourceStrings.Op_Invalid_IniTypeNotCreatable, type)));
-
-    /// <summary>
-    /// Finds the section with the specified name.
-    /// </summary>
-    /// <param name="document">The normalized document.</param>
-    /// <param name="name">The section name.</param>
-    /// <param name="comparison">The name comparison.</param>
-    /// <returns>The section, or <see langword="null" /> when absent.</returns>
-    private static IniNormalizedSection? FindSection(IniNormalizedDocument document, string name, StringComparison comparison)
-    {
-        foreach (IniNormalizedSection section in document.Sections)
-        {
-            if (string.Equals(section.Name, name, comparison))
-                return section;
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// Finds the index of the entry with the specified key.
-    /// </summary>
-    /// <param name="entries">The entries to search.</param>
-    /// <param name="key">The key name.</param>
-    /// <param name="comparison">The key comparison.</param>
-    /// <returns>The zero-based entry index, or <c>-1</c> when absent.</returns>
-    private static int IndexOfEntry(List<KeyValuePair<string, string>> entries, string key, StringComparison comparison)
-    {
-        for (int i = 0; i < entries.Count; i++)
-        {
-            if (string.Equals(entries[i].Key, key, comparison))
-                return i;
-        }
-
-        return -1;
-    }
 
     /// <summary>
     /// Builds a section dictionary from decoded entries.
