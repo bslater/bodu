@@ -18,10 +18,24 @@ internal sealed class DoubleConverter
     : YamlConverter<double>
 {
     /// <inheritdoc />
-    public override double Read(ref Utf8YamlReader reader, Type typeToConvert, YamlSerializerOptions options) =>
-        reader.TokenType == YamlTokenType.Null
-            ? default
-            : double.Parse(ScalarCoercion.ReaderScalarText(ref reader), NumberStyles.Float, CultureInfo.InvariantCulture);
+    /// <remarks>
+    /// A finite float scalar reads as its value, which is what parsing its invariant text gives, since that text is the
+    /// shortest that round-trips; any other scalar, a non-finite float among them, is parsed from its text.
+    /// </remarks>
+    public override double Read(ref Utf8YamlReader reader, Type typeToConvert, YamlSerializerOptions options)
+    {
+        if (reader.TokenType == YamlTokenType.Null)
+            return default;
+
+        if (reader.TokenType == YamlTokenType.Float)
+        {
+            double value = reader.GetDouble();
+            if (double.IsFinite(value))
+                return value;
+        }
+
+        return double.Parse(ScalarCoercion.ReaderScalarText(ref reader), NumberStyles.Float, CultureInfo.InvariantCulture);
+    }
 
     /// <inheritdoc />
     public override void Write(Utf8YamlWriter writer, double value, YamlSerializerOptions options) =>

@@ -26,10 +26,23 @@ internal sealed class SingleConverter
     /// <exception cref="YamlSerializationException">
     /// The scalar is a finite value outside the range of <see cref="float" />.
     /// </exception>
+    /// <remarks>
+    /// A finite float scalar that narrows to a finite value reads as that value, which is what narrowing the parse of
+    /// its invariant text gives, since that text is the shortest that round-trips; any other scalar is parsed from its
+    /// text, so one outside the range of <see cref="float" /> is reported with its text as it always was.
+    /// </remarks>
     public override float Read(ref Utf8YamlReader reader, Type typeToConvert, YamlSerializerOptions options)
     {
         if (reader.TokenType == YamlTokenType.Null)
             return default;
+
+        if (reader.TokenType == YamlTokenType.Float)
+        {
+            double read = reader.GetDouble();
+            float direct = (float)read;
+            if (double.IsFinite(read) && float.IsFinite(direct))
+                return direct;
+        }
 
         string text = ScalarCoercion.ReaderScalarText(ref reader);
         double value = double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
