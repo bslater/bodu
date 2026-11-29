@@ -6,6 +6,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text;
 using Bodu.Text.Yaml.Reader;
 using Bodu.Text.Yaml.Serialization.Metadata;
 
@@ -135,16 +136,28 @@ internal static class ChildBinder
     /// <param name="property">The member.</param>
     /// <param name="options">The serializer options.</param>
     /// <param name="buffer">The buffer that receives the member's value.</param>
-    /// <param name="segment">The path segment for this child (the member's name as the document spells it).</param>
+    /// <param name="segment">
+    /// The path segment for this child (the member's name as the document spells it), or <see langword="null" /> when
+    /// the key was matched on its bytes and not decoded.
+    /// </param>
+    /// <param name="utf8Segment">
+    /// The UTF-8 text of the key, from which a failure decodes the segment when it is not given.
+    /// </param>
     /// <exception cref="YamlSerializationException">The child cannot be bound to the member's type.</exception>
     /// <remarks>
+    /// <para>
     /// The value is read through the member's converter typed as the member's type when the converter has that form, so
     /// a value-type value is held without boxing; only the converter can throw, so the failures handled are the
     /// converter's, exactly as when the value is read as an object.
+    /// </para>
+    /// <para>
+    /// A key's bytes stay valid until the deserialization ends, since the document is parsed before it is read, so a
+    /// failure decodes them to the same name the reader would have returned for the key.
+    /// </para>
     /// </remarks>
     [RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
     [RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
-    internal static void ReadMember(ref Utf8YamlReader reader, PropertyMetadata property, YamlSerializerOptions options, MemberBuffer buffer, string segment)
+    internal static void ReadMember(ref Utf8YamlReader reader, PropertyMetadata property, YamlSerializerOptions options, MemberBuffer buffer, string? segment, scoped ReadOnlySpan<byte> utf8Segment)
     {
         try
         {
@@ -153,12 +166,12 @@ internal static class ChildBinder
         catch (YamlSerializationException ex)
         {
             reader.StampPosition(ex);
-            ex.Path = YamlSerializationException.CombinePath(segment, ex.Path);
+            ex.Path = YamlSerializationException.CombinePath(segment ?? Encoding.UTF8.GetString(utf8Segment), ex.Path);
             throw;
         }
         catch (Exception ex) when (ex is (FormatException and not YamlFormatException) or OverflowException or InvalidCastException or ArgumentException)
         {
-            throw Wrap(ref reader, property.PropertyType, ex, segment);
+            throw Wrap(ref reader, property.PropertyType, ex, segment ?? Encoding.UTF8.GetString(utf8Segment));
         }
     }
 

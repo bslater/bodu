@@ -6,6 +6,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text;
 using Bodu.Text.Serialization;
 using Bodu.Text.Yaml.Reader;
 using Bodu.Text.Yaml.Serialization.Metadata;
@@ -80,31 +81,40 @@ internal sealed partial class ObjectConverter<T>
         int cursor = 0;
         while (reader.Read() && reader.TokenType != YamlTokenType.EndMapping)
         {
-            string name = reader.GetString();
+            // A key that matches the member expected next is matched on its UTF-8 bytes and not decoded; any other key
+            // is decoded and looked up by name, so the name is known in every branch below but the first, which
+            // decodes it from the bytes only for a failure's path.
+            string? name = null;
+            if (!reader.TryGetPropertyNameUtf8(out ReadOnlySpan<byte> utf8Name) || !metadata.TryGetProperty(utf8Name, ref cursor, out PropertyMetadata? property))
+            {
+                name = reader.GetString();
+                _ = metadata.TryGetProperty(name, ref cursor, out property);
+            }
+
             reader.Read();
 
-            if (metadata.TryGetProperty(name, ref cursor, out PropertyMetadata? property))
+            if (property is not null)
             {
                 // A member populated under ObjectCreationHandling.Populate is read without being constructed,
                 // because the instance it holds can be reached only once this object exists.
                 // A failure's path names the key as the document spells it, which a case-insensitive match can differ
                 // from the member's own name.
                 if (reader.TokenType == YamlTokenType.StartMapping && ObjectBinder.PopulatesObject(metadata, property, options))
-                    buffer.SetReference(property.SlotIndex, ChildBinder.ReadPopulation(ref reader, (IPopulatingConverter)property.Converter, property.PropertyType, options, name));
+                    buffer.SetReference(property.SlotIndex, ChildBinder.ReadPopulation(ref reader, (IPopulatingConverter)property.Converter, property.PropertyType, options, name ?? Encoding.UTF8.GetString(utf8Name)));
                 else
-                    ChildBinder.ReadMember(ref reader, property, options, buffer, name);
+                    ChildBinder.ReadMember(ref reader, property, options, buffer, name, utf8Name);
 
                 buffer.SetPresent(property.SlotIndex);
             }
             else if (metadata.ExtensionData is not null)
             {
                 extensionEntries ??= new Dictionary<string, object?>(StringComparer.Ordinal);
-                extensionEntries[name] = ChildBinder.Read(ref reader, options.GetConverter(typeof(object)), typeof(object), options, name);
+                extensionEntries[name!] = ChildBinder.Read(ref reader, options.GetConverter(typeof(object)), typeof(object), options, name!);
             }
             else if ((metadata.UnmappedMemberHandling ?? options.UnmappedMemberHandling) == UnmappedMemberHandling.Disallow)
             {
                 throw new YamlSerializationException(string.Format(
-                    CultureInfo.CurrentCulture, YamlResourceStrings.Op_Invalid_YamlUnmappedMember, name, typeof(T)));
+                    CultureInfo.CurrentCulture, YamlResourceStrings.Op_Invalid_YamlUnmappedMember, name!, typeof(T)));
             }
             else
             {
