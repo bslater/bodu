@@ -27,8 +27,8 @@ namespace Bodu.Text.Yaml.Reader;
 /// <para>
 /// A cache belongs to a single parse and is used only on the thread that runs it. It holds nothing until it keeps its
 /// first key, and <see cref="Release" /> empties it when the parse ends, returning its two tables, cleared, to the
-/// shared array pools, so nothing it holds outlives the parse and a parse allocates for it no more than the strings it
-/// decodes.
+/// shared array pools, so nothing it holds outlives the parse, and a parse that finds its tables in the pools allocates
+/// nothing for it beyond the cache object and the strings it decodes.
 /// </para>
 /// <para>
 /// <see cref="GetString" /> returns exactly the text <see cref="Encoding.UTF8" /> decodes from the bytes; only the
