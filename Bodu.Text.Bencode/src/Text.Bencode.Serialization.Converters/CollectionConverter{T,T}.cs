@@ -48,11 +48,11 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
                 reader.TokenStartIndex);
         }
 
-        List<TElement> items = [];
+        List<TElement> items = RentItems();
         while (reader.Read() && reader.TokenType != BencodeTokenType.EndList)
             items.Add(_elementConverter.Read(ref reader, options));
 
-        return Materialize(items);
+        return Complete(items);
     }
 
     /// <inheritdoc />

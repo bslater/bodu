@@ -44,6 +44,35 @@ internal sealed partial class CollectionConverter<TCollection, TElement>
     }
 
     /// <summary>
+    /// Gets an empty list to read the elements into: a new one when it is the collection returned, and otherwise the
+    /// one the thread keeps for elements of <typeparamref name="TElement" />.
+    /// </summary>
+    /// <returns>
+    /// The empty list, which the caller passes to <see cref="Complete" /> once every element is read.
+    /// </returns>
+    /// <remarks>
+    /// A <see cref="List{T}" /> the converter returns is created as reading always created it, so its capacity is
+    /// unchanged; any other collection is materialized from the list, which is then given back for the next read.
+    /// </remarks>
+    private List<TElement> RentItems() =>
+        _strategy == CollectionStrategy.ListAssignable ? [] : ElementListCache<TElement>.Rent();
+
+    /// <summary>
+    /// Materializes the declared collection type from the read elements, and gives back the list they were read into
+    /// when the collection is not that list.
+    /// </summary>
+    /// <param name="items">The read elements, in the list <see cref="RentItems" /> gave.</param>
+    /// <returns>The materialized collection.</returns>
+    private TCollection Complete(List<TElement> items)
+    {
+        TCollection collection = Materialize(items);
+        if (_strategy != CollectionStrategy.ListAssignable)
+            ElementListCache<TElement>.Return(items);
+
+        return collection;
+    }
+
+    /// <summary>
     /// Materializes the declared collection type from the read elements.
     /// </summary>
     /// <param name="items">The read elements.</param>

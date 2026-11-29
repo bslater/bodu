@@ -45,7 +45,7 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
         if (reader.TokenType != YamlTokenType.StartSequence)
             throw new YamlSerializationException(YamlResourceStrings.Op_Invalid_YamlExpectedSequence);
 
-        List<TElement> items = [];
+        List<TElement> items = RentItems();
         int index = 0;
         while (reader.Read() && reader.TokenType != YamlTokenType.EndSequence)
         {
@@ -53,7 +53,7 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
             index++;
         }
 
-        return Materialize(items);
+        return Complete(items);
     }
 
     /// <inheritdoc />

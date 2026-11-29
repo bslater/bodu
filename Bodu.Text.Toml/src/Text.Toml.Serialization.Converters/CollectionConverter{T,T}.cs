@@ -44,7 +44,7 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
                 string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_ExpectedArray, reader.TokenType));
         }
 
-        List<TElement> items = [];
+        List<TElement> items = RentItems();
         int index = 0;
         while (reader.Read() && reader.TokenType != TomlTokenType.EndArray)
         {
@@ -62,7 +62,7 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
             index++;
         }
 
-        return Materialize(items);
+        return Complete(items);
     }
 
     /// <inheritdoc />
