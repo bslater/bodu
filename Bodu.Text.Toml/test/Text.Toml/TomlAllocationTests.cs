@@ -302,8 +302,8 @@ public sealed class TomlAllocationTests
         byte[] names = Encoding.UTF8.GetBytes(BuildArrayDocument(EnumValueCount, static i => $"\"{LevelNames[i % 3]}\""));
         byte[] integers = Encoding.UTF8.GetBytes(BuildArrayDocument(EnumValueCount, static i => (i % 3).ToString(CultureInfo.InvariantCulture)));
 
-        long namesAllocated = Measure(() => { _ = TomlSerializer.Deserialize<LevelsModel>(names); });
-        long integersAllocated = Measure(() => { _ = TomlSerializer.Deserialize<IntegersModel>(integers); });
+        long namesAllocated = MeasureMinimum(() => { _ = TomlSerializer.Deserialize<LevelsModel>(names); });
+        long integersAllocated = MeasureMinimum(() => { _ = TomlSerializer.Deserialize<IntegersModel>(integers); });
 
         Assert.IsLessThan(1_024, namesAllocated - integersAllocated, $"Reading {EnumValueCount} enumeration names allocated {namesAllocated - integersAllocated} bytes more than reading as many integers; a name should bind without allocating.");
     }
@@ -530,6 +530,33 @@ public sealed class TomlAllocationTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         action();
         return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
+    /// <summary>
+    /// Measures the fewest managed bytes any of several runs of <paramref name="action" /> allocates, after a warm-up
+    /// run that absorbs one-time JIT and static-initialization costs.
+    /// </summary>
+    /// <param name="action">The operation to measure.</param>
+    /// <returns>The bytes allocated on the current thread by the run that allocated the least.</returns>
+    /// <remarks>
+    /// A run that finds the shared array pool trimmed, as a full collection under memory pressure trims it, rents its
+    /// buffers afresh and so allocates them once more. The fewest bytes any run allocated leaves such a run out, which
+    /// an allocation made for every value, made by every run, cannot be.
+    /// </remarks>
+    private static long MeasureMinimum(Action action)
+    {
+        const int Runs = 5;
+        action();
+
+        long fewest = long.MaxValue;
+        for (int i = 0; i < Runs; i++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            action();
+            fewest = Math.Min(fewest, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        return fewest;
     }
 
     /// <summary>
