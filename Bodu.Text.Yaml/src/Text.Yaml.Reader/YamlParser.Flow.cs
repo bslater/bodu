@@ -5,7 +5,6 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
-using System.Text;
 
 namespace Bodu.Text.Yaml.Reader;
 
@@ -41,12 +40,8 @@ internal sealed partial class YamlParser
     /// <summary>
     /// Parses a flow node, dispatching to a flow sequence, flow mapping, alias, or flow scalar.
     /// </summary>
-    /// <param name="key">
-    /// <see langword="true" /> when the node is the key of a flow mapping entry, whose text, when the node is a
-    /// single-line scalar, is read through the parse's key cache.
-    /// </param>
     /// <returns>The row index of the parsed node.</returns>
-    private int ParseFlowNode(bool key = false)
+    private int ParseFlowNode()
     {
         SkipFlowWhitespace();
         string? anchor = TryReadAnchorAndTag(out string? tag, flow: true);
@@ -61,7 +56,7 @@ internal sealed partial class YamlParser
         else if (c == (byte)'*')
             row = ParseAlias();
         else
-            row = ParseFlowScalar(key);
+            row = ParseFlowScalar();
 
         ApplyProperties(row, anchor, tag);
         return row;
@@ -191,18 +186,18 @@ internal sealed partial class YamlParser
         EnterCollection();
         try
         {
-            int pair = NewContainer(YamlReaderNodeKind.Mapping, _rows[key].Offset, null, null);
-            string keyText = KeyTextOf(key, keyOffset);
+            int pair = NewContainer(YamlReaderNodeKind.Mapping, _store[key].Offset, null, null);
+            YamlText keyText = KeyTextOf(key, keyOffset);
             int value = !hasValue || Peek() is (byte)',' or (byte)']'
                 ? NewScalar(YamlValueKind.Null, 0, YamlScalarStyle.Plain, _pos, null, null)
                 : ParseFlowNode();
 
-            YamlReaderRow v = _rows[value];
-            v.Key = keyText;
-            if (IsMergeKeyNode(key) && _mergeKeyBehavior == YamlMergeKeyBehavior.Expand)
+            bool mergeKey = IsMergeKeyNode(key) && _mergeKeyBehavior == YamlMergeKeyBehavior.Expand;
+            ref YamlReaderRow v = ref _store[value];
+            v.SetKey(keyText);
+            if (mergeKey)
                 v.Flags |= YamlReaderRowFlags.MergeKey;
 
-            _rows[value] = v;
             AppendChild(pair, value);
             return pair;
         }
@@ -246,8 +241,6 @@ internal sealed partial class YamlParser
             return mapping;
         }
 
-        Dictionary<string, int> keyIndex = RentKeyIndex();
-
         while (true)
         {
             // A leading or consecutive comma denotes a missing (empty) entry, which is not permitted.
@@ -262,8 +255,8 @@ internal sealed partial class YamlParser
             }
 
             int keyOffset = _pos;
-            int keyNode = ParseFlowNode(key: true);
-            string key = KeyTextOf(keyNode, keyOffset);
+            int keyNode = ParseFlowNode();
+            YamlText key = KeyTextOf(keyNode, keyOffset);
             SkipFlowWhitespace();
 
             int value;
@@ -280,7 +273,7 @@ internal sealed partial class YamlParser
                 value = NewScalar(YamlValueKind.Null, 0, YamlScalarStyle.Plain, _pos, null, null);
             }
 
-            AddMappingChild(mapping, value, key, keyOffset, IsMergeKeyNode(keyNode), keyIndex);
+            AddMappingChild(mapping, value, key, keyOffset, IsMergeKeyNode(keyNode));
 
             SkipFlowWhitespace();
             byte c = Peek();
@@ -306,27 +299,22 @@ internal sealed partial class YamlParser
             throw Error(YamlResourceStrings.Format_Invalid_YamlInvalidFlow);
         }
 
-        ReturnKeyIndex(keyIndex);
         return mapping;
     }
 
     /// <summary>
     /// Parses a flow scalar: a quoted scalar or a restricted single-line plain scalar.
     /// </summary>
-    /// <param name="key">
-    /// <see langword="true" /> when the scalar is the key of a flow mapping entry, whose text is read through the
-    /// parse's key cache unless it is a plain scalar folded over several lines.
-    /// </param>
     /// <returns>The row index of the scalar.</returns>
-    private int ParseFlowScalar(bool key)
+    private int ParseFlowScalar()
     {
         int offset = _pos;
         byte c = Peek();
         if (c == (byte)'"')
-            return NewString(ReadDoubleQuoted(-1, key), YamlScalarStyle.DoubleQuoted, offset, null, null);
+            return NewText(ReadDoubleQuoted(-1), YamlScalarStyle.DoubleQuoted, offset, null, null);
 
         if (c == (byte)'\'')
-            return NewString(ReadSingleQuoted(-1, key), YamlScalarStyle.SingleQuoted, offset, null, null);
+            return NewText(ReadSingleQuoted(-1), YamlScalarStyle.SingleQuoted, offset, null, null);
 
         // An empty node ends where it begins; any other plain scalar cannot begin with an indicator, nor with '-', '?'
         // or ':' followed by a separator or a flow indicator.
@@ -339,22 +327,30 @@ internal sealed partial class YamlParser
         int end = ScanFlowPlainLine();
 
         // A plain scalar may continue on following lines, which fold as in block context: a line break into a space,
-        // and each blank line into a line feed. A folded scalar is always a string.
-        StringBuilder? folded = null;
+        // and each blank line into a line feed. A folded scalar is always a string, decoded into the decoded text.
+        int textStart = -1;
         while (IsLineBreak(Peek()) && TryContinueFlowPlainScalar(out int blankLines))
         {
-            folded ??= new StringBuilder(Utf8(start, end - start));
-            folded.Append(blankLines == 0 ? " " : new string('\n', blankLines));
+            if (textStart < 0)
+            {
+                textStart = _store.TextLength;
+                _store.AppendSourceText(start, end - start);
+            }
+
+            if (blankLines == 0)
+                _store.AppendText((byte)' ');
+            else
+                _store.AppendText((byte)'\n', blankLines);
 
             int lineStart = _pos;
             int lineEnd = ScanFlowPlainLine();
-            folded.Append(Utf8(lineStart, lineEnd - lineStart));
+            _store.AppendSourceText(lineStart, lineEnd - lineStart);
         }
 
-        if (folded is not null)
-            return NewString(folded.ToString(), YamlScalarStyle.Plain, offset, null, null);
+        if (textStart >= 0)
+            return NewText(new YamlText(textStart, _store.TextLength - textStart, decoded: true), YamlScalarStyle.Plain, offset, null, null);
 
-        return NewPlainScalar(start, end, null, null, key);
+        return NewPlainScalar(start, end, null, null);
     }
 
     /// <summary>
@@ -496,7 +492,7 @@ internal sealed partial class YamlParser
         if (IsFlowColonStop(PeekAt(1)))
             return true;
 
-        YamlReaderRow row = _rows[key];
+        ref YamlReaderRow row = ref _store[key];
         return row.Kind is YamlReaderNodeKind.Sequence or YamlReaderNodeKind.Mapping
             || (row.Kind == YamlReaderNodeKind.Scalar
                 && row.ScalarStyle is YamlScalarStyle.DoubleQuoted or YamlScalarStyle.SingleQuoted);

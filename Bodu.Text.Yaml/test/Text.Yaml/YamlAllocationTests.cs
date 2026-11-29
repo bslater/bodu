@@ -120,26 +120,52 @@ public sealed class YamlAllocationTests
     }
 
     /// <summary>
-    /// Verifies that parsing flow mappings that repeat their keys allocates less than parsing the same mappings with keys
-    /// of the same length that differ in every mapping, by at least the strings of all the repeated keys, so each flow
-    /// mapping key is decoded once per parse.
+    /// Verifies that parsing flow mappings whose keys differ in every mapping decodes none of the keys, so the parse
+    /// allocates less than a tenth of the strings its keys would take: a key is decoded only when it is read.
     /// </summary>
     [TestMethod]
     [TestCategory("Regression")]
-    public void YamlDocument_WhenParsingRepeatedFlowMappingKeys_ShouldDecodeEachKeyOnce()
+    public void YamlDocument_WhenParsingDistinctFlowMappingKeys_ShouldDecodeNoKey()
+    {
+        const int Mappings = 300;
+        byte[] distinct = BuildFlowKeysDocument(Mappings, distinct: true);
+
+        long distinctBytes = Measure(() =>
+        {
+            using var document = YamlDocument.Parse(distinct);
+        });
+
+        // Every key is five characters, a string of 32 bytes.
+        long keyStrings = 3L * Mappings * 32;
+        Assert.IsLessThan(keyStrings / 10, distinctBytes, $"Parsing {3 * Mappings} distinct keys allocated {distinctBytes} bytes; their strings would take {keyStrings}.");
+    }
+
+    /// <summary>
+    /// Verifies that reading every property name of a sequence of flow mappings that repeat their keys through
+    /// <see cref="Utf8YamlReader.GetString" /> allocates less than reading the same mappings with keys of the same
+    /// length that differ in every mapping, by at least the strings of all the repeated keys, so the reader decodes each
+    /// key once.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void Utf8YamlReader_WhenReadingRepeatedPropertyNames_ShouldDecodeEachKeyOnce()
     {
         const int Mappings = 300;
         byte[] repeated = BuildFlowKeysDocument(Mappings, distinct: false);
         byte[] distinct = BuildFlowKeysDocument(Mappings, distinct: true);
 
-        long repeatedBytes = Measure(() =>
+        static void ReadNames(byte[] bytes)
         {
-            using var document = YamlDocument.Parse(repeated);
-        });
-        long distinctBytes = Measure(() =>
-        {
-            using var document = YamlDocument.Parse(distinct);
-        });
+            var reader = new Utf8YamlReader(bytes);
+            while (reader.Read())
+            {
+                if (reader.TokenType == YamlTokenType.PropertyName)
+                    _ = reader.GetString();
+            }
+        }
+
+        long repeatedBytes = Measure(() => ReadNames(repeated));
+        long distinctBytes = Measure(() => ReadNames(distinct));
 
         // Every key is five characters, a string of 32 bytes, and the repeated document decodes its three keys once, so
         // it saves all but three of the distinct document's key strings; nine tenths of them leave room for noise.
@@ -162,6 +188,29 @@ public sealed class YamlAllocationTests
         long allocated = Measure(() => { _ = YamlSerializer.Deserialize<Dictionary<string, long>>(text); });
 
         AssertWithinBaseline(allocated, bytes.Length, multiple: 56);
+    }
+
+    /// <summary>
+    /// Verifies that deserializing values from a document padded with hundreds of comment and blank lines allocates no
+    /// more than deserializing them from the document alone, so the parse's copy of the source, its rows and its decoded
+    /// text come from buffers the deserializations reuse.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void YamlSerializer_WhenDeserializingAPaddedDocument_ShouldAllocateNothingForThePadding()
+    {
+        const string Values = "a: 1\nb: 2\nc: \"three\\tx\"\nd: [4, 5]\n";
+        var padded = new StringBuilder();
+        for (int i = 0; i < 400; i++)
+            padded.Append("# a comment line, which the parse passes over\n\n");
+
+        byte[] small = Encoding.UTF8.GetBytes(Values);
+        byte[] large = Encoding.UTF8.GetBytes(padded.Append(Values).ToString());
+
+        long smallBytes = Measure(() => { _ = YamlSerializer.Deserialize<Dictionary<string, object>>(small); });
+        long largeBytes = Measure(() => { _ = YamlSerializer.Deserialize<Dictionary<string, object>>(large); });
+
+        Assert.IsLessThan(512, largeBytes - smallBytes, $"A {large.Length}-byte padded document allocated {largeBytes} bytes, and the {small.Length}-byte document alone {smallBytes}; the padding should allocate nothing.");
     }
 
     /// <summary>

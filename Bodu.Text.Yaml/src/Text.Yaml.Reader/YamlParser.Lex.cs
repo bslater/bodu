@@ -22,15 +22,6 @@ internal sealed partial class YamlParser
     /// <summary>The bytes at which a block line's plain scalar or simple key may stop: the end-of-input sentinel, a line break, a colon, and a number sign.</summary>
     private static readonly SearchValues<byte> s_plainLineStops = SearchValues.Create("\0\n\r:#"u8);
 
-    /// <summary>The decoded-string side table referenced by string scalar rows.</summary>
-    private List<string> _strings = [];
-
-    /// <summary>
-    /// Gets the decoded-string side table referenced by string scalar rows.
-    /// </summary>
-    /// <value>The list of materialized string values, indexed by a string scalar's packed payload.</value>
-    internal List<string> Strings => _strings;
-
     /// <summary>
     /// Gets a value indicating whether the cursor has reached the end of the source.
     /// </summary>
@@ -736,17 +727,18 @@ internal sealed partial class YamlParser
     /// <param name="mergeKey">
     /// When the method returns, whether the key is the plain, untagged scalar <c>&lt;&lt;</c>.
     /// </param>
-    /// <returns>The decoded key text.</returns>
+    /// <returns>
+    /// The key's text: a span of the source, or of the decoded text for a quoted key that needed decoding.
+    /// </returns>
     /// <remarks>
     /// A key decodes to text only, so a key's node properties are not kept with it; an anchored key is instead kept as
-    /// a scalar row outside the tree, which an alias can refer to. The text is read through the parse's key cache, so a
-    /// key the source has named before is the string decoded the first time.
+    /// a scalar row outside the tree, which an alias can refer to.
     /// </remarks>
     /// <exception cref="YamlFormatException">
     /// The key is an alias or a flow collection, a plain key begins with an indicator that cannot begin a plain scalar,
     /// or the key is longer than an implicit key may be.
     /// </exception>
-    private string ReadSimpleKey(out bool mergeKey)
+    private YamlText ReadSimpleKey(out bool mergeKey)
     {
         mergeKey = false;
         int keyStart = _pos;
@@ -767,7 +759,7 @@ internal sealed partial class YamlParser
         if (c == (byte)'"' || c == (byte)'\'')
         {
             int startLine = _line;
-            string quoted = c == (byte)'"' ? ReadDoubleQuoted(-1, key: true) : ReadSingleQuoted(-1, key: true);
+            YamlText quoted = c == (byte)'"' ? ReadDoubleQuoted(-1) : ReadSingleQuoted(-1);
 
             // An implicit key must occupy a single line.
             if (_line != startLine)
@@ -775,7 +767,7 @@ internal sealed partial class YamlParser
 
             ThrowIfImplicitKeyTooLong(keyStart);
             if (anchor is not null)
-                _ = NewString(quoted, c == (byte)'"' ? YamlScalarStyle.DoubleQuoted : YamlScalarStyle.SingleQuoted, offset, anchor, tag);
+                _ = NewText(quoted, c == (byte)'"' ? YamlScalarStyle.DoubleQuoted : YamlScalarStyle.SingleQuoted, offset, anchor, tag);
 
             return quoted;
         }
@@ -819,8 +811,8 @@ internal sealed partial class YamlParser
         if (anchor is not null)
             _ = NewPlainScalar(start, end, anchor, tag);
 
-        string text = KeyText(start, end - start);
-        mergeKey = tag is null && text == "<<";
+        var text = new YamlText(start, end - start, decoded: false);
+        mergeKey = tag is null && _source.AsSpan(start, end - start).SequenceEqual("<<"u8);
         return text;
     }
 
@@ -1062,25 +1054,11 @@ internal sealed partial class YamlParser
     {
         int offset = _pos;
         string name = ReadName(1);
-        var row = new YamlReaderRow
-        {
-            Kind = YamlReaderNodeKind.Alias,
-            ValueKind = YamlValueKind.None,
-            ScalarStyle = YamlScalarStyle.Plain,
-            Key = null,
-            Anchor = null,
-            Tag = name,
-            Offset = offset,
-            FirstChild = -1,
-            LastChild = -1,
-            NextSibling = -1,
-            AliasTarget = -1,
-            ChildCount = 0,
-            Depth = 0,
-            Flags = YamlReaderRowFlags.None,
-        };
-        _rows.Add(row);
-        return _rows.Count - 1;
+        int tag = _store.AddName(name);
+        ref YamlReaderRow row = ref _store.AddRow(YamlReaderNodeKind.Alias, offset, out int index);
+        row.ScalarStyle = YamlScalarStyle.Plain;
+        row.Tag = tag;
+        return index;
     }
 
     /// <summary>
@@ -1142,22 +1120,14 @@ internal sealed partial class YamlParser
     /// <param name="child">The child row index.</param>
     private void AppendChild(int parent, int child)
     {
-        YamlReaderRow p = _rows[parent];
+        ref YamlReaderRow p = ref _store[parent];
         if (p.FirstChild < 0)
-        {
             p.FirstChild = child;
-            p.LastChild = child;
-        }
         else
-        {
-            YamlReaderRow last = _rows[p.LastChild];
-            last.NextSibling = child;
-            _rows[p.LastChild] = last;
-            p.LastChild = child;
-        }
+            _store[p.LastChild].NextSibling = child;
 
+        p.LastChild = child;
         p.ChildCount++;
-        _rows[parent] = p;
     }
 
     /// <summary>
@@ -1172,71 +1142,52 @@ internal sealed partial class YamlParser
     /// <returns>The row index of the scalar.</returns>
     private int NewScalar(YamlValueKind kind, long bits, YamlScalarStyle style, int offset, string? anchor, string? tag)
     {
-        var row = new YamlReaderRow
-        {
-            Kind = YamlReaderNodeKind.Scalar,
-            ValueKind = kind,
-            ScalarStyle = style,
-            ScalarBits = bits,
-            Key = null,
-            Anchor = anchor,
-            Tag = tag,
-            Offset = offset,
-            FirstChild = -1,
-            LastChild = -1,
-            NextSibling = -1,
-            AliasTarget = -1,
-            ChildCount = 0,
-            Depth = 0,
-            Flags = anchor is null ? YamlReaderRowFlags.None : YamlReaderRowFlags.Anchored,
-        };
-        _rows.Add(row);
-        return _rows.Count - 1;
+        int anchorName = anchor is null ? 0 : _store.AddName(anchor);
+        int tagName = tag is null ? 0 : _store.AddName(tag);
+        ref YamlReaderRow row = ref _store.AddRow(YamlReaderNodeKind.Scalar, offset, out int index);
+        row.ValueKind = kind;
+        row.ScalarStyle = style;
+        row.ScalarBits = bits;
+        row.Anchor = anchorName;
+        row.Tag = tagName;
+        return index;
     }
 
     /// <summary>
     /// Creates a single-line plain scalar row from its source text, resolving the text's implicit type under the active
     /// schema. A scalar that resolves to a value other than a string keeps the length of its text, so that a tag or a
-    /// mapping key can read it as written.
+    /// mapping key can read it as written; a string keeps its text as a span of the source.
     /// </summary>
     /// <param name="start">The byte offset of the scalar's first content byte, where the scalar begins.</param>
     /// <param name="end">The byte offset just past the scalar's last content byte.</param>
     /// <param name="anchor">The anchor name, or <see langword="null" />.</param>
     /// <param name="tag">The tag, or <see langword="null" />.</param>
-    /// <param name="key">
-    /// <see langword="true" /> when the scalar is a mapping key, whose string is read through the parse's key cache.
-    /// </param>
     /// <returns>The row index of the scalar.</returns>
-    private int NewPlainScalar(int start, int end, string? anchor, string? tag, bool key = false)
+    private int NewPlainScalar(int start, int end, string? anchor, string? tag)
     {
         YamlValueKind kind = YamlScalarResolver.Resolve(_source.AsSpan(start, end - start), _version, out long bits);
         if (kind == YamlValueKind.String)
-        {
-            string text = key ? KeyText(start, end - start) : Utf8(start, end - start);
-            return NewString(text, YamlScalarStyle.Plain, start, anchor, tag);
-        }
+            return NewText(new YamlText(start, end - start, decoded: false), YamlScalarStyle.Plain, start, anchor, tag);
 
         int row = NewScalar(kind, bits, YamlScalarStyle.Plain, start, anchor, tag);
-        YamlReaderRow r = _rows[row];
-        r.SourceLength = end - start;
-        _rows[row] = r;
+        _store[row].SourceLength = end - start;
         return row;
     }
 
     /// <summary>
-    /// Creates a string scalar row, storing the decoded value in the side table.
+    /// Creates a string scalar row whose text is a span of the source or of the decoded text.
     /// </summary>
-    /// <param name="value">The decoded string value.</param>
+    /// <param name="text">The scalar's text.</param>
     /// <param name="style">The scalar presentation style.</param>
     /// <param name="offset">The byte offset where the scalar begins.</param>
     /// <param name="anchor">The anchor name, or <see langword="null" />.</param>
     /// <param name="tag">The tag, or <see langword="null" />.</param>
     /// <returns>The row index of the scalar.</returns>
-    private int NewString(string value, YamlScalarStyle style, int offset, string? anchor, string? tag)
+    private int NewText(YamlText text, YamlScalarStyle style, int offset, string? anchor, string? tag)
     {
-        int index = _strings.Count;
-        _strings.Add(value);
-        return NewScalar(YamlValueKind.String, index, style, offset, anchor, tag);
+        int row = NewScalar(YamlValueKind.String, 0, style, offset, anchor, tag);
+        _store[row].SetText(text);
+        return row;
     }
 
     /// <summary>
@@ -1249,33 +1200,14 @@ internal sealed partial class YamlParser
     /// <returns>The row index of the container.</returns>
     private int NewContainer(YamlReaderNodeKind kind, int offset, string? anchor, string? tag)
     {
-        var row = new YamlReaderRow
-        {
-            Kind = kind,
-            ValueKind = YamlValueKind.None,
-            ScalarStyle = YamlScalarStyle.Any,
-            Key = null,
-            Anchor = anchor,
-            Tag = tag,
-            Offset = offset,
-            FirstChild = -1,
-            LastChild = -1,
-            NextSibling = -1,
-            AliasTarget = -1,
-            ChildCount = 0,
-            Depth = 0,
-            Flags = anchor is null ? YamlReaderRowFlags.None : YamlReaderRowFlags.Anchored,
-        };
-        _rows.Add(row);
-        return _rows.Count - 1;
+        int anchorName = anchor is null ? 0 : _store.AddName(anchor);
+        int tagName = tag is null ? 0 : _store.AddName(tag);
+        ref YamlReaderRow row = ref _store.AddRow(kind, offset, out int index);
+        row.ScalarStyle = YamlScalarStyle.Any;
+        row.Anchor = anchorName;
+        row.Tag = tagName;
+        return index;
     }
-
-    /// <summary>
-    /// Materializes the decoded string value of a string scalar row.
-    /// </summary>
-    /// <param name="row">The scalar row.</param>
-    /// <returns>The decoded string.</returns>
-    private string MaterializeString(YamlReaderRow row) => _strings[(int)row.ScalarBits];
 
     /// <summary>
     /// Decodes a UTF-8 span from the source into a string.
@@ -1285,14 +1217,4 @@ internal sealed partial class YamlParser
     /// <returns>The decoded string.</returns>
     private string Utf8(int start, int length) =>
         length <= 0 ? string.Empty : Encoding.UTF8.GetString(_source, start, length);
-
-    /// <summary>
-    /// Decodes the UTF-8 text of a mapping key from the source through the parse's key cache, so that a key the source
-    /// names again is the string decoded the first time.
-    /// </summary>
-    /// <param name="start">The start byte offset.</param>
-    /// <param name="length">The byte length.</param>
-    /// <returns>The decoded key, equal to the string <see cref="Utf8" /> decodes from the same span.</returns>
-    private string KeyText(int start, int length) =>
-        length <= 0 ? string.Empty : _keys.GetString(_source.AsSpan(start, length));
 }

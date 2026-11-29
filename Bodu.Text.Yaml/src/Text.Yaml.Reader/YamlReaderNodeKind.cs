@@ -9,7 +9,7 @@ namespace Bodu.Text.Yaml.Reader;
 /// <summary>
 /// Classifies a parsed node row in the flat document store as a scalar, a sequence, a mapping, or an unresolved alias.
 /// </summary>
-internal enum YamlReaderNodeKind
+internal enum YamlReaderNodeKind : byte
 {
     /// <summary>
     /// A scalar node. The resolved value kind is recorded separately on the row.

@@ -66,14 +66,19 @@ public sealed partial class YamlDocument
     /// <param name="options">The parsing options.</param>
     /// <returns>The parsed documents, in stream order.</returns>
     /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
+    /// <remarks>
+    /// The documents share the source buffer and the text decoded from it, which are not pooled, so each document can
+    /// be disposed, or left undisposed, independently of the others.
+    /// </remarks>
     private static List<YamlDocument> ParseAllDocumentsOwned(byte[] buffer, YamlDocumentOptions options)
     {
-        var parser = new YamlParser(buffer, buffer.Length, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
-        List<(YamlReaderRow[] Rows, string[] Strings)> documents = parser.ParseStream();
+        var store = new YamlReaderStore(pooled: false);
+        store.SetSource(buffer, buffer.Length);
+        List<YamlReaderStore> documents = YamlParser.ParseStream(store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
 
         var result = new List<YamlDocument>(documents.Count);
-        foreach ((YamlReaderRow[]? rows, string[]? strings) in documents)
-            result.Add(new YamlDocument(rows, strings));
+        foreach (YamlReaderStore document in documents)
+            result.Add(new YamlDocument(document, ownsStore: true));
 
         return result;
     }

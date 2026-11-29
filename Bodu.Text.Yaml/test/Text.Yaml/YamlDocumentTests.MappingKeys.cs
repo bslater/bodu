@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using System.Text;
 using Bodu.Text.Yaml.Document;
 using Bodu.Text.Yaml.Reader;
@@ -200,6 +201,132 @@ public partial class YamlDocumentTests
         Assert.AreEqual(13, ex.ColumnNumber);
         Assert.AreEqual(24, ex.Offset);
     }
+
+    /// <summary>
+    /// Verifies that a mapping that repeats one of its keys, in another spelling, is rejected where the repeated key
+    /// begins, whether it holds fewer entries than the parser compares a new key with one by one, as many, or more, so
+    /// that its keys are indexed, and whichever of its keys it repeats.
+    /// </summary>
+    /// <param name="keys">The number of distinct keys before the repeat.</param>
+    /// <param name="repeated">The key the mapping repeats.</param>
+    /// <param name="flow">Whether the mapping is a flow mapping rather than a block mapping.</param>
+    [TestMethod]
+    [DataRow(1, 0, false)]
+    [DataRow(12, 0, false)]
+    [DataRow(12, 11, false)]
+    [DataRow(13, 0, false)]
+    [DataRow(13, 12, false)]
+    [DataRow(14, 13, false)]
+    [DataRow(100, 0, false)]
+    [DataRow(100, 57, false)]
+    [DataRow(100, 99, false)]
+    [DataRow(12, 11, true)]
+    [DataRow(13, 12, true)]
+    [DataRow(100, 57, true)]
+    public void Parse_WhenAMappingOnEitherSideOfTheScanLimitRepeatsAKey_ShouldThrowYamlFormatException(int keys, int repeated, bool flow)
+    {
+        var yaml = new StringBuilder(flow ? "{" : string.Empty);
+        for (int i = 0; i < keys; i++)
+            yaml.Append(KeyEntry("k" + i, i.ToString(CultureInfo.InvariantCulture), flow));
+
+        // The repeat spells its key with an escape, so that it is compared with the keys read as written by its decoded
+        // text.
+        int offset = yaml.Length;
+        yaml.Append(KeyEntry("\"\\x6B" + repeated + "\"", "dup", flow)).Append(flow ? "}\n" : string.Empty);
+
+        YamlFormatException ex = Assert.ThrowsExactly<YamlFormatException>(() =>
+        {
+            using var document = YamlDocument.Parse(yaml.ToString());
+        });
+
+        Assert.AreEqual(YamlResourceStrings.Format_Invalid_YamlDuplicateKey, ex.Message);
+        Assert.AreEqual(offset, ex.Offset);
+    }
+
+    /// <summary>
+    /// Verifies that under the use-first and use-last policies a mapping on either side of the scan limit that repeats a
+    /// key keeps the first value, or the last, which moves the key to the end, as a mapping of any size does.
+    /// </summary>
+    /// <param name="keys">The number of distinct keys before the repeat.</param>
+    /// <param name="repeated">The key the mapping repeats.</param>
+    /// <param name="behavior">The duplicate-key policy.</param>
+    [TestMethod]
+    [DataRow(12, 3, YamlDuplicateKeyBehavior.UseFirst)]
+    [DataRow(13, 3, YamlDuplicateKeyBehavior.UseFirst)]
+    [DataRow(40, 39, YamlDuplicateKeyBehavior.UseFirst)]
+    [DataRow(12, 3, YamlDuplicateKeyBehavior.UseLast)]
+    [DataRow(13, 12, YamlDuplicateKeyBehavior.UseLast)]
+    [DataRow(40, 0, YamlDuplicateKeyBehavior.UseLast)]
+    public void Parse_WhenAMappingOnEitherSideOfTheScanLimitRepeatsAKeyUnderAPolicy_ShouldKeepThePolicysValue(int keys, int repeated, YamlDuplicateKeyBehavior behavior)
+    {
+        var yaml = new StringBuilder();
+        var expected = new List<string>();
+        for (int i = 0; i < keys; i++)
+        {
+            yaml.Append(KeyEntry("k" + i, "v" + i, flow: false));
+            expected.Add("k" + i + "=v" + i);
+        }
+
+        // A second repeat after the first shows that the index keeps naming the entry the policy kept.
+        yaml.Append(KeyEntry("k" + repeated, "first-dup", flow: false)).Append(KeyEntry("\"k" + repeated + "\"", "second-dup", flow: false));
+        if (behavior == YamlDuplicateKeyBehavior.UseLast)
+        {
+            expected.Remove("k" + repeated + "=v" + repeated);
+            expected.Add("k" + repeated + "=second-dup");
+        }
+
+        using var document = YamlDocument.Parse(yaml.ToString(), new YamlDocumentOptions { DuplicateKeyBehavior = behavior });
+        var actual = document.RootElement.EnumerateMapping().Select(p => p.Name + "=" + p.Value.GetString()).ToList();
+
+        CollectionAssert.AreEqual(expected, actual);
+    }
+
+    /// <summary>
+    /// Verifies that a mapping too large to scan, which merges another such mapping, keeps its own entries and takes the
+    /// merged mapping's other keys after them, as a mapping of any size does.
+    /// </summary>
+    [TestMethod]
+    public void Parse_WhenALargeMappingMergesALargeMapping_ShouldKeepItsOwnKeys()
+    {
+        var yaml = new StringBuilder("base: &b\n");
+        for (int i = 0; i < 20; i++)
+            yaml.Append("  k").Append(i).Append(": b").Append(i).Append('\n');
+
+        yaml.Append("merged:\n  <<: *b\n");
+        var expected = new List<string>();
+        for (int i = 0; i < 20; i += 3)
+        {
+            yaml.Append("  k").Append(i).Append(": own").Append(i).Append('\n');
+            expected.Add("k" + i + "=own" + i);
+        }
+
+        for (int i = 0; i < 10; i++)
+        {
+            yaml.Append("  x").Append(i).Append(": own").Append('\n');
+            expected.Add("x" + i + "=own");
+        }
+
+        for (int i = 0; i < 20; i++)
+        {
+            if (i % 3 != 0)
+                expected.Add("k" + i + "=b" + i);
+        }
+
+        using var document = YamlDocument.Parse(yaml.ToString());
+        var actual = document.RootElement.GetProperty("merged").EnumerateMapping().Select(p => p.Name + "=" + p.Value.GetString()).ToList();
+
+        CollectionAssert.AreEqual(expected, actual);
+    }
+
+    /// <summary>
+    /// Formats one entry of a block or flow mapping.
+    /// </summary>
+    /// <param name="key">The key as the document writes it.</param>
+    /// <param name="value">The value as the document writes it.</param>
+    /// <param name="flow">Whether the entry belongs to a flow mapping.</param>
+    /// <returns>The entry's text, with its separator.</returns>
+    private static string KeyEntry(string key, string value, bool flow) =>
+        flow ? key + ": " + value + ", " : key + ": " + value + "\n";
 
     /// <summary>
     /// Verifies that a document with more distinct keys than the parse's key cache holds, followed by mappings that

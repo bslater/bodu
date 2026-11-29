@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Text;
+using System.Text.Unicode;
 
 namespace Bodu.Text.Yaml.Reader;
 
@@ -33,14 +34,11 @@ namespace Bodu.Text.Yaml.Reader;
 /// </remarks>
 public ref struct Utf8YamlReader
 {
-    /// <summary>The flat node store produced by the parser, with the root at index zero.</summary>
+    /// <summary>The parse store: the rows, the source their offsets and texts refer to, and the decoded text.</summary>
+    private readonly YamlReaderStore _store;
+
+    /// <summary>The flat node store produced by the parser, with the root at index zero; the store's row buffer.</summary>
     private readonly YamlReaderRow[] _rows;
-
-    /// <summary>The decoded-string side table referenced by string scalar rows.</summary>
-    private readonly string[] _strings;
-
-    /// <summary>The UTF-8 source the rows were parsed from, whose offsets give a binding failure its position.</summary>
-    private readonly byte[] _source;
 
     /// <summary>The container traversal stack; one frame per open mapping or sequence.</summary>
     private Frame[] _stack;
@@ -56,9 +54,6 @@ public ref struct Utf8YamlReader
 
     /// <summary>The row index of the node the cursor is positioned on, or <c>-1</c> when none.</summary>
     private int _currentRow;
-
-    /// <summary>The key of the current token when it is a mapping key, otherwise <see langword="null" />.</summary>
-    private string? _key;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Utf8YamlReader" /> struct over UTF-8 source.
@@ -76,19 +71,47 @@ public ref struct Utf8YamlReader
     /// <param name="utf8Yaml">The UTF-8 encoded YAML source.</param>
     /// <param name="options">The reader options.</param>
     /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
+    /// <remarks>
+    /// The reader parses a copy of the source into a store it owns, which the garbage collector reclaims with it, so
+    /// the reader needs no disposal.
+    /// </remarks>
     public Utf8YamlReader(ReadOnlySpan<byte> utf8Yaml, YamlReaderOptions options)
     {
-        byte[] buffer = utf8Yaml.ToArray();
-        var parser = new YamlParser(buffer, buffer.Length, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
-        _rows = parser.Parse();
-        _strings = parser.Strings.ToArray();
-        _source = buffer;
-        _stack = new Frame[8];
+        var store = new YamlReaderStore(pooled: false);
+        byte[] buffer = GC.AllocateUninitializedArray<byte>(utf8Yaml.Length);
+        utf8Yaml.CopyTo(buffer);
+        store.SetSource(buffer, buffer.Length);
+        YamlParser.ParseDocument(store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
+        store.TrimToSize();
+        _store = store;
+        _rows = store.Rows;
+        _stack = store.TakeFrames();
         _depth = 0;
         _started = false;
         _tokenType = YamlTokenType.None;
         _currentRow = -1;
-        _key = null;
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Utf8YamlReader" /> struct over the source a store already holds,
+    /// parsing it into that store.
+    /// </summary>
+    /// <param name="store">
+    /// The store holding the source, into which the rows are parsed; the caller owns it and releases it once the
+    /// reader, and every copy of it, is no longer used.
+    /// </param>
+    /// <param name="options">The reader options.</param>
+    /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
+    internal Utf8YamlReader(YamlReaderStore store, YamlReaderOptions options)
+    {
+        YamlParser.ParseDocument(store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
+        _store = store;
+        _rows = store.Rows;
+        _stack = store.TakeFrames();
+        _depth = 0;
+        _started = false;
+        _tokenType = YamlTokenType.None;
+        _currentRow = -1;
     }
 
     /// <summary>
@@ -104,16 +127,25 @@ public ref struct Utf8YamlReader
     public readonly int CurrentDepth => _depth;
 
     /// <summary>
-    /// Gets the parsed row store backing this reader, shared with any subtree document view created over it.
+    /// Gets the parse store backing this reader, shared with any subtree document view created over it.
     /// </summary>
-    /// <value>The flat node store, with the document root at index zero.</value>
+    /// <value>The store holding the rows, with the document root at index zero, and the text they refer to.</value>
+    internal readonly YamlReaderStore Store => _store;
+
+    /// <summary>
+    /// Gets the row buffer backing this reader, of which the first <see cref="YamlReaderStore.RowCount" /> rows are the
+    /// document's.
+    /// </summary>
+    /// <value>
+    /// The flat node store, with the document root at index zero; the buffer may be longer than the rows.
+    /// </value>
     internal readonly YamlReaderRow[] Rows => _rows;
 
     /// <summary>
-    /// Gets the decoded-string side table referenced by string scalar rows.
+    /// Gets the frame buffer the reader traverses containers with, which a reused store keeps for its next reader.
     /// </summary>
-    /// <value>The string side table.</value>
-    internal readonly string[] Strings => _strings;
+    /// <value>The frame buffer.</value>
+    internal readonly Frame[] FrameBuffer => _stack;
 
     /// <summary>
     /// Gets the row index of the node the cursor is positioned on.
@@ -131,7 +163,7 @@ public ref struct Utf8YamlReader
     /// </value>
     internal readonly bool IsPlainUntaggedScalar =>
         _currentRow >= 0
-        && _rows[_currentRow] is { Kind: YamlReaderNodeKind.Scalar, ScalarStyle: YamlScalarStyle.Plain, Tag: null };
+        && _rows[_currentRow] is { Kind: YamlReaderNodeKind.Scalar, ScalarStyle: YamlScalarStyle.Plain, Tag: 0 };
 
     /// <summary>
     /// Records the source position of the current token on a binding failure that carries none.
@@ -144,11 +176,11 @@ public ref struct Utf8YamlReader
     /// </remarks>
     internal readonly void StampPosition(YamlSerializationException exception)
     {
-        if (exception.Offset is not null || _source is null || _currentRow < 0)
+        if (exception.Offset is not null || _store is null || _currentRow < 0)
             return;
 
         int offset = _rows[_currentRow].Offset;
-        (int line, int column) = YamlParser.GetLineAndColumn(_source, _source.Length, offset);
+        (int line, int column) = YamlParser.GetLineAndColumn(_store.Source, _store.SourceLength, offset);
         exception.Offset = offset;
         exception.LineNumber = line;
         exception.ColumnNumber = column;
@@ -192,7 +224,6 @@ public ref struct Utf8YamlReader
                 frame.AwaitingValue = true;
                 _tokenType = YamlTokenType.PropertyName;
                 _currentRow = next;
-                _key = _rows[next].Key;
                 return true;
             }
             else
@@ -246,13 +277,17 @@ public ref struct Utf8YamlReader
     /// <exception cref="InvalidOperationException">
     /// The current token is not a property name or string scalar.
     /// </exception>
+    /// <remarks>
+    /// A scalar's text is decoded when it is asked for, so each call returns a new string. A property name is decoded
+    /// through the reader's key cache, so a key the document repeats is read as one string.
+    /// </remarks>
     public readonly string GetString()
     {
         if (_tokenType == YamlTokenType.PropertyName)
-            return _key ?? string.Empty;
+            return _store.GetKeyString(_rows[_currentRow].GetKey());
 
         if (_tokenType == YamlTokenType.String)
-            return _strings[(int)_rows[_currentRow].ScalarBits];
+            return _store.GetString(_rows[_currentRow].GetText());
 
         throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_YamlReaderValueType);
     }
@@ -278,7 +313,7 @@ public ref struct Utf8YamlReader
     public readonly double GetDouble()
     {
         // Before the first token there is no current row: the read fails as the row list it replaced failed.
-        if ((uint)_currentRow >= (uint)_rows.Length)
+        if ((uint)_currentRow >= (uint)_store.RowCount)
             YamlParser.ThrowRowIndexOutOfRange(_currentRow);
 
         ref readonly YamlReaderRow r = ref _rows[_currentRow];
@@ -310,14 +345,93 @@ public ref struct Utf8YamlReader
     /// <returns><see langword="true" /> when the current property name matches.</returns>
     public readonly bool ValueTextEquals(ReadOnlySpan<byte> utf8Text)
     {
-        if (_tokenType != YamlTokenType.PropertyName || _key is null)
+        if (_tokenType != YamlTokenType.PropertyName || !_rows[_currentRow].HasKey)
+            return false;
+
+        // The key's bytes are valid UTF-8, so text that is valid UTF-8 decodes to the key exactly when its bytes are the
+        // key's. Only text that is not valid UTF-8, whose invalid sequences decode to replacement characters, is compared
+        // as decoded characters.
+        YamlText key = _rows[_currentRow].GetKey();
+        if (_store.GetSpan(key).SequenceEqual(utf8Text))
+            return true;
+
+        if (Utf8.IsValid(utf8Text))
             return false;
 
         // The decoded UTF-16 length never exceeds the UTF-8 byte length, so a property name of typical size is compared
         // without allocating; only an unusually long key falls back to the heap.
         Span<char> chars = utf8Text.Length <= 256 ? stackalloc char[256] : new char[utf8Text.Length];
         int written = Encoding.UTF8.GetChars(utf8Text, chars);
-        return _key.AsSpan().SequenceEqual(chars[..written]);
+        return _store.GetKeyString(key).AsSpan().SequenceEqual(chars[..written]);
+    }
+
+    /// <summary>
+    /// Gets the UTF-8 text of the current property name without decoding it to a string, so that the serializer can
+    /// match a member's name against it.
+    /// </summary>
+    /// <param name="utf8">
+    /// When the method returns <see langword="true" />, the property name's UTF-8 bytes, which <see cref="GetString" />
+    /// decodes to the name: the source as written, or, for a key whose escapes or folds had to be decoded, its decoded
+    /// text. The bytes are valid until the reader's store is released.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when the current token is a property name; otherwise <see langword="false" />, and
+    /// <paramref name="utf8" /> is empty.
+    /// </returns>
+    /// <remarks>
+    /// The bytes are valid UTF-8, so two names are equal as strings exactly when their bytes are equal. A caller that
+    /// matches members ordinally compares the bytes with each member's UTF-8 name; a case-insensitive match, a
+    /// dictionary key or a failure's path still needs <see cref="GetString" />.
+    /// </remarks>
+    internal readonly bool TryGetPropertyNameUtf8(out ReadOnlySpan<byte> utf8)
+    {
+        if (_tokenType != YamlTokenType.PropertyName)
+        {
+            utf8 = default;
+            return false;
+        }
+
+        utf8 = _store.GetSpan(_rows[_currentRow].GetKey());
+        return true;
+    }
+
+    /// <summary>
+    /// Determines whether the current property name is exactly the supplied UTF-8 text, without decoding it to a
+    /// string.
+    /// </summary>
+    /// <param name="utf8">The UTF-8 text of a member's name.</param>
+    /// <returns>
+    /// <see langword="true" /> when the current token is a property name whose UTF-8 bytes equal
+    /// <paramref name="utf8" />; otherwise <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// Unlike <see cref="ValueTextEquals" />, the comparison is of bytes alone: text that is not valid UTF-8 never
+    /// matches, since no property name is invalid UTF-8.
+    /// </remarks>
+    internal readonly bool PropertyNameEquals(ReadOnlySpan<byte> utf8) =>
+        TryGetPropertyNameUtf8(out ReadOnlySpan<byte> name) && name.SequenceEqual(utf8);
+
+    /// <summary>
+    /// Gets the UTF-8 text of the current string scalar without decoding it to a string.
+    /// </summary>
+    /// <param name="utf8">
+    /// When the method returns <see langword="true" />, the scalar's UTF-8 bytes, which <see cref="GetString" />
+    /// decodes to its value; valid until the reader's store is released.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when the current token is a string scalar; otherwise <see langword="false" />, and
+    /// <paramref name="utf8" /> is empty.
+    /// </returns>
+    internal readonly bool TryGetStringUtf8(out ReadOnlySpan<byte> utf8)
+    {
+        if (_tokenType != YamlTokenType.String)
+        {
+            utf8 = default;
+            return false;
+        }
+
+        utf8 = _store.GetSpan(_rows[_currentRow].GetText());
+        return true;
     }
 
     /// <summary>
@@ -398,7 +512,7 @@ public ref struct Utf8YamlReader
     /// <summary>
     /// A traversal frame describing progress through a container node.
     /// </summary>
-    private struct Frame
+    internal struct Frame
     {
         /// <summary>The container row index.</summary>
         public int Container;

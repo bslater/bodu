@@ -5,8 +5,6 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
-using System.Runtime.InteropServices;
-using System.Text;
 
 namespace Bodu.Text.Yaml.Reader;
 
@@ -14,13 +12,25 @@ namespace Bodu.Text.Yaml.Reader;
 /// Scalar parsing for the YAML parser: plain scalars (with multi-line folding and implicit type resolution), single-
 /// and double-quoted scalars (with escapes and folding), and literal and folded block scalars with chomping.
 /// </summary>
+/// <remarks>
+/// A scalar whose text is its source as written is recorded as a span of the source. Every other scalar is decoded into
+/// the store's decoded-text buffer as UTF-8: the source between the escapes, folds and indentation is valid UTF-8 and
+/// is split only at ASCII bytes, and every escape decodes to a Unicode scalar value, so the decoded bytes are exactly
+/// the UTF-8 of the text the scalar denotes.
+/// </remarks>
 internal sealed partial class YamlParser
 {
     /// <summary>The bytes that end the verbatim run at the start of a double-quoted scalar: its closing quote, an escape, and a line break.</summary>
     private static readonly SearchValues<byte> s_doubleQuotedStops = SearchValues.Create("\"\\\n\r"u8);
 
+    /// <summary>The bytes that end a run of a single-quoted scalar's content: its quote and a line break.</summary>
+    private static readonly SearchValues<byte> s_singleQuotedStops = SearchValues.Create("'\n\r"u8);
+
     /// <summary>Indicates whether the most recent plain-scalar line scan stopped at a trailing comment, ending the scalar.</summary>
     private bool _plainCommentTerminated;
+
+    /// <summary>The lines of the block scalar being read, reused by each block scalar the parser reads.</summary>
+    private List<BlockLine>? _blockLines;
 
     /// <summary>
     /// Parses a scalar node in block context, dispatching to quoted or plain parsing, and resolves the implicit type of
@@ -35,14 +45,14 @@ internal sealed partial class YamlParser
 
         if (c == (byte)'"')
         {
-            int row = NewString(ReadDoubleQuoted(minIndent), YamlScalarStyle.DoubleQuoted, offset, null, null);
+            int row = NewText(ReadDoubleQuoted(minIndent), YamlScalarStyle.DoubleQuoted, offset, null, null);
             SkipLineTrailing();
             return row;
         }
 
         if (c == (byte)'\'')
         {
-            int row = NewString(ReadSingleQuoted(minIndent), YamlScalarStyle.SingleQuoted, offset, null, null);
+            int row = NewText(ReadSingleQuoted(minIndent), YamlScalarStyle.SingleQuoted, offset, null, null);
             SkipLineTrailing();
             return row;
         }
@@ -77,13 +87,17 @@ internal sealed partial class YamlParser
     /// <param name="minIndent">The minimum continuation indentation.</param>
     /// <param name="offset">The byte offset where the scalar begins.</param>
     /// <returns>The row index of the scalar.</returns>
+    /// <remarks>
+    /// A scalar on one line keeps its text as a span of the source; one folded over several lines is decoded, a line
+    /// break between two lines folding into a space and each blank line into a line feed.
+    /// </remarks>
     private int ReadPlainBlock(int minIndent, int offset)
     {
         int firstStart = _pos;
         int firstEnd = ScanPlainLineEnd();
 
-        bool folded = false;
-        StringBuilder? sb = null;
+        // The start of the folded text in the decoded-text buffer, or -1 while the scalar is on one line.
+        int textStart = -1;
 
         // A trailing comment terminates a plain scalar; it cannot continue onto following lines.
         while (!_plainCommentTerminated)
@@ -148,23 +162,30 @@ internal sealed partial class YamlParser
                 break;
             }
 
-            sb ??= new StringBuilder().Append(Utf8(firstStart, firstEnd - firstStart));
-            folded = true;
-            sb.Append(blanks == 0 ? " " : new string('\n', blanks));
+            if (textStart < 0)
+            {
+                textStart = _store.TextLength;
+                _store.AppendSourceText(firstStart, firstEnd - firstStart);
+            }
+
+            if (blanks == 0)
+                _store.AppendText((byte)' ');
+            else
+                _store.AppendText((byte)'\n', blanks);
 
             int contStart = _pos;
             int contEnd = ScanPlainLineEnd();
-            sb.Append(Utf8(contStart, contEnd - contStart));
+            _store.AppendSourceText(contStart, contEnd - contStart);
 
             if (_plainCommentTerminated)
                 break;
         }
 
     done:
-        if (!folded)
+        if (textStart < 0)
             return NewPlainScalar(firstStart, firstEnd, null, null);
 
-        return NewString(sb!.ToString(), YamlScalarStyle.Plain, offset, null, null);
+        return NewText(new YamlText(textStart, _store.TextLength - textStart, decoded: true), YamlScalarStyle.Plain, offset, null, null);
     }
 
     /// <summary>
@@ -218,29 +239,26 @@ internal sealed partial class YamlParser
     /// Reads a single-quoted scalar, decoding doubled quotes and folding line breaks.
     /// </summary>
     /// <param name="minIndent">The minimum indentation required of continuation lines.</param>
-    /// <param name="key">
-    /// <see langword="true" /> when the scalar is a mapping key, whose text is read through the parse's key cache.
-    /// </param>
-    /// <returns>The decoded string.</returns>
+    /// <returns>The scalar's text: a span of the source when it closes on its line without a doubled quote.</returns>
     /// <exception cref="YamlFormatException">The scalar is not terminated.</exception>
-    private string ReadSingleQuoted(int minIndent, bool key = false)
+    private YamlText ReadSingleQuoted(int minIndent)
     {
         Advance(); // opening quote
 
         // A scalar that closes on its line without a doubled quote - the usual case - is exactly its source bytes, so
-        // it is found in one search; any other scalar continues byte by byte from where that search stopped.
+        // it is found in one search; any other scalar is decoded from where that search stopped.
         int start = _pos;
         ReadOnlySpan<byte> rest = _source.AsSpan(start, _length - start);
-        int stop = rest.IndexOfAny((byte)'\'', (byte)'\n', (byte)'\r');
+        int stop = rest.IndexOfAny(s_singleQuotedStops);
         if (stop >= 0 && rest[stop] == (byte)'\'' && (stop + 1 == rest.Length || rest[stop + 1] != (byte)'\''))
         {
             _pos = start + stop + 1;
-            return key ? KeyText(start, stop) : Utf8(start, stop);
+            return new YamlText(start, stop, decoded: false);
         }
 
         int verbatim = stop < 0 ? rest.Length : stop;
-        var buf = new List<byte>(verbatim + 16);
-        buf.AddRange(rest[..verbatim]);
+        int textStart = _store.TextLength;
+        _store.AppendSourceText(start, verbatim);
         _pos = start + verbatim;
         int pendingBreaks = 0;
 
@@ -254,21 +272,21 @@ internal sealed partial class YamlParser
             {
                 if (PeekAt(1) == (byte)'\'')
                 {
-                    FlushFold(buf, ref pendingBreaks);
-                    buf.Add((byte)'\'');
+                    FlushFold(ref pendingBreaks);
+                    _store.AppendText((byte)'\'');
                     Advance();
                     Advance();
                     continue;
                 }
 
-                FlushFold(buf, ref pendingBreaks);
+                FlushFold(ref pendingBreaks);
                 Advance();
                 break;
             }
 
             if (b is (byte)'\n' or (byte)'\r')
             {
-                TrimTrailingInlineSpace(buf, 0);
+                TrimTrailingInlineSpace(textStart);
                 Advance();
                 if (IsBoundaryAt(_pos))
                     throw ErrorAt(_pos, YamlResourceStrings.Format_Invalid_YamlUnexpectedContent);
@@ -279,48 +297,44 @@ internal sealed partial class YamlParser
                 continue;
             }
 
-            FlushFold(buf, ref pendingBreaks);
-            buf.Add(b);
-            _pos++;
+            // Every byte up to the next quote or line break is content, so the run is copied at once.
+            FlushFold(ref pendingBreaks);
+            _pos = CopyContentRun(_pos, s_singleQuotedStops);
         }
 
-        ReadOnlySpan<byte> decoded = CollectionsMarshal.AsSpan(buf);
-        return key ? _keys.GetString(decoded) : Encoding.UTF8.GetString(decoded);
+        return new YamlText(textStart, _store.TextLength - textStart, decoded: true);
     }
 
     /// <summary>
     /// Reads a double-quoted scalar, decoding backslash escapes and folding line breaks.
     /// </summary>
     /// <param name="minIndent">The minimum indentation required of continuation lines.</param>
-    /// <param name="key">
-    /// <see langword="true" /> when the scalar is a mapping key, whose text is read through the parse's key cache.
-    /// </param>
-    /// <returns>The decoded string.</returns>
+    /// <returns>The scalar's text: a span of the source when it closes on its line without an escape.</returns>
     /// <exception cref="YamlFormatException">The scalar is not terminated or contains an invalid escape.</exception>
-    private string ReadDoubleQuoted(int minIndent, bool key = false)
+    private YamlText ReadDoubleQuoted(int minIndent)
     {
         Advance(); // opening quote
 
         // A scalar that closes on its line without an escape - the usual case - is exactly its source bytes, so it is
-        // found in one search; any other scalar continues byte by byte from where that search stopped.
+        // found in one search; any other scalar is decoded from where that search stopped.
         int start = _pos;
         ReadOnlySpan<byte> rest = _source.AsSpan(start, _length - start);
         int stop = rest.IndexOfAny(s_doubleQuotedStops);
         if (stop >= 0 && rest[stop] == (byte)'"')
         {
             _pos = start + stop + 1;
-            return key ? KeyText(start, stop) : Utf8(start, stop);
+            return new YamlText(start, stop, decoded: false);
         }
 
         int verbatim = stop < 0 ? rest.Length : stop;
-        var buf = new List<byte>(verbatim + 16);
-        buf.AddRange(rest[..verbatim]);
+        int textStart = _store.TextLength;
+        _store.AppendSourceText(start, verbatim);
         _pos = start + verbatim;
         int pendingBreaks = 0;
 
-        // Bytes contributed by an escape are content and must survive trailing-whitespace folding; the protected length
-        // marks how far into the buffer such bytes reach.
-        int protectedLength = 0;
+        // Bytes contributed by an escape are content and must survive trailing-whitespace folding; the protected end
+        // marks how far into the decoded text such bytes reach.
+        int protectedEnd = textStart;
 
         while (true)
         {
@@ -330,7 +344,7 @@ internal sealed partial class YamlParser
             byte b = Peek();
             if (b == (byte)'"')
             {
-                FlushFold(buf, ref pendingBreaks);
+                FlushFold(ref pendingBreaks);
                 Advance();
                 break;
             }
@@ -353,16 +367,16 @@ internal sealed partial class YamlParser
                     continue;
                 }
 
-                FlushFold(buf, ref pendingBreaks);
+                FlushFold(ref pendingBreaks);
                 Advance();
-                ReadEscape(buf);
-                protectedLength = buf.Count;
+                ReadEscape();
+                protectedEnd = _store.TextLength;
                 continue;
             }
 
             if (b is (byte)'\n' or (byte)'\r')
             {
-                TrimTrailingInlineSpace(buf, protectedLength);
+                TrimTrailingInlineSpace(protectedEnd);
                 Advance();
                 if (IsBoundaryAt(_pos))
                     throw ErrorAt(_pos, YamlResourceStrings.Format_Invalid_YamlUnexpectedContent);
@@ -373,46 +387,59 @@ internal sealed partial class YamlParser
                 continue;
             }
 
-            FlushFold(buf, ref pendingBreaks);
-            buf.Add(b);
-            _pos++;
+            // Every byte up to the next quote, escape or line break is content, so the run is copied at once.
+            FlushFold(ref pendingBreaks);
+            _pos = CopyContentRun(_pos, s_doubleQuotedStops);
         }
 
-        ReadOnlySpan<byte> decoded = CollectionsMarshal.AsSpan(buf);
-        return key ? _keys.GetString(decoded) : Encoding.UTF8.GetString(decoded);
+        return new YamlText(textStart, _store.TextLength - textStart, decoded: true);
     }
 
     /// <summary>
-    /// Decodes a single backslash escape sequence following the backslash and appends it to the buffer.
+    /// Copies the quoted-scalar content from a byte offset up to the next stop byte, or to the end of the source, into
+    /// the decoded text.
     /// </summary>
-    /// <param name="buf">The output byte buffer.</param>
+    /// <param name="offset">The byte offset of the first content byte, which is not a stop byte.</param>
+    /// <param name="stops">The bytes that end the run.</param>
+    /// <returns>The byte offset of the stop byte that ends the run, or the source length.</returns>
+    private int CopyContentRun(int offset, SearchValues<byte> stops)
+    {
+        int run = _source.AsSpan(offset, _length - offset).IndexOfAny(stops);
+        int end = run < 0 ? _length : offset + run;
+        _store.AppendSourceText(offset, end - offset);
+        return end;
+    }
+
+    /// <summary>
+    /// Decodes a single backslash escape sequence following the backslash and appends it to the decoded text.
+    /// </summary>
     /// <exception cref="YamlFormatException">The escape sequence is not valid.</exception>
-    private void ReadEscape(List<byte> buf)
+    private void ReadEscape()
     {
         byte e = Peek();
         Advance();
         switch (e)
         {
-            case (byte)'0': buf.Add(0); break;
-            case (byte)'a': buf.Add(0x07); break;
-            case (byte)'b': buf.Add(0x08); break;
-            case (byte)'t' or (byte)'\t': buf.Add((byte)'\t'); break;
-            case (byte)'n': buf.Add((byte)'\n'); break;
-            case (byte)'v': buf.Add(0x0B); break;
-            case (byte)'f': buf.Add(0x0C); break;
-            case (byte)'r': buf.Add((byte)'\r'); break;
-            case (byte)'e': buf.Add(0x1B); break;
-            case (byte)' ': buf.Add((byte)' '); break;
-            case (byte)'"': buf.Add((byte)'"'); break;
-            case (byte)'/': buf.Add((byte)'/'); break;
-            case (byte)'\\': buf.Add((byte)'\\'); break;
-            case (byte)'N': AppendRune(buf, 0x85); break;
-            case (byte)'_': AppendRune(buf, 0xA0); break;
-            case (byte)'L': AppendRune(buf, 0x2028); break;
-            case (byte)'P': AppendRune(buf, 0x2029); break;
-            case (byte)'x': AppendRune(buf, ValidateEscapeCodePoint(ReadHex(2))); break;
-            case (byte)'u': AppendRune(buf, ReadUtf16Escape()); break;
-            case (byte)'U': AppendRune(buf, ValidateEscapeCodePoint(ReadHex(8))); break;
+            case (byte)'0': _store.AppendText(0); break;
+            case (byte)'a': _store.AppendText(0x07); break;
+            case (byte)'b': _store.AppendText(0x08); break;
+            case (byte)'t' or (byte)'\t': _store.AppendText((byte)'\t'); break;
+            case (byte)'n': _store.AppendText((byte)'\n'); break;
+            case (byte)'v': _store.AppendText(0x0B); break;
+            case (byte)'f': _store.AppendText(0x0C); break;
+            case (byte)'r': _store.AppendText((byte)'\r'); break;
+            case (byte)'e': _store.AppendText(0x1B); break;
+            case (byte)' ': _store.AppendText((byte)' '); break;
+            case (byte)'"': _store.AppendText((byte)'"'); break;
+            case (byte)'/': _store.AppendText((byte)'/'); break;
+            case (byte)'\\': _store.AppendText((byte)'\\'); break;
+            case (byte)'N': AppendRune(0x85); break;
+            case (byte)'_': AppendRune(0xA0); break;
+            case (byte)'L': AppendRune(0x2028); break;
+            case (byte)'P': AppendRune(0x2029); break;
+            case (byte)'x': AppendRune(ValidateEscapeCodePoint(ReadHex(2))); break;
+            case (byte)'u': AppendRune(ReadUtf16Escape()); break;
+            case (byte)'U': AppendRune(ValidateEscapeCodePoint(ReadHex(8))); break;
             default: throw Error(YamlResourceStrings.Format_Invalid_YamlInvalidEscape);
         }
     }
@@ -491,55 +518,48 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
-    /// Appends a Unicode code point to the byte buffer as UTF-8.
+    /// Appends a Unicode code point to the decoded text as UTF-8.
     /// </summary>
-    /// <param name="buf">The output byte buffer.</param>
     /// <param name="codePoint">The code point to encode.</param>
-    private static void AppendRune(List<byte> buf, int codePoint)
+    private void AppendRune(int codePoint)
     {
         if (codePoint <= 0x7F)
         {
-            buf.Add((byte)codePoint);
+            _store.AppendText((byte)codePoint);
         }
         else if (codePoint <= 0x7FF)
         {
-            buf.Add((byte)(0xC0 | (codePoint >> 6)));
-            buf.Add((byte)(0x80 | (codePoint & 0x3F)));
+            _store.AppendText((byte)(0xC0 | (codePoint >> 6)));
+            _store.AppendText((byte)(0x80 | (codePoint & 0x3F)));
         }
         else if (codePoint <= 0xFFFF)
         {
-            buf.Add((byte)(0xE0 | (codePoint >> 12)));
-            buf.Add((byte)(0x80 | ((codePoint >> 6) & 0x3F)));
-            buf.Add((byte)(0x80 | (codePoint & 0x3F)));
+            _store.AppendText((byte)(0xE0 | (codePoint >> 12)));
+            _store.AppendText((byte)(0x80 | ((codePoint >> 6) & 0x3F)));
+            _store.AppendText((byte)(0x80 | (codePoint & 0x3F)));
         }
         else
         {
-            buf.Add((byte)(0xF0 | (codePoint >> 18)));
-            buf.Add((byte)(0x80 | ((codePoint >> 12) & 0x3F)));
-            buf.Add((byte)(0x80 | ((codePoint >> 6) & 0x3F)));
-            buf.Add((byte)(0x80 | (codePoint & 0x3F)));
+            _store.AppendText((byte)(0xF0 | (codePoint >> 18)));
+            _store.AppendText((byte)(0x80 | ((codePoint >> 12) & 0x3F)));
+            _store.AppendText((byte)(0x80 | ((codePoint >> 6) & 0x3F)));
+            _store.AppendText((byte)(0x80 | (codePoint & 0x3F)));
         }
     }
 
     /// <summary>
     /// Emits the folded separator for accumulated line breaks: a space for one, newlines for more.
     /// </summary>
-    /// <param name="buf">The output byte buffer.</param>
     /// <param name="pendingBreaks">The number of accumulated line breaks; reset to zero on return.</param>
-    private static void FlushFold(List<byte> buf, ref int pendingBreaks)
+    private void FlushFold(ref int pendingBreaks)
     {
         if (pendingBreaks == 0)
             return;
 
         if (pendingBreaks == 1)
-        {
-            buf.Add((byte)' ');
-        }
+            _store.AppendText((byte)' ');
         else
-        {
-            for (int i = 0; i < pendingBreaks - 1; i++)
-                buf.Add((byte)'\n');
-        }
+            _store.AppendText((byte)'\n', pendingBreaks - 1);
 
         pendingBreaks = 0;
     }
@@ -580,15 +600,18 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
-    /// Removes trailing literal space and tab bytes from the buffer before a folded line break, without trimming below
-    /// the protected length (which marks bytes contributed by an escape and therefore part of the content).
+    /// Removes trailing literal space and tab bytes from the decoded text before a folded line break, without trimming
+    /// below the protected end (which marks bytes contributed by an escape and therefore part of the content).
     /// </summary>
-    /// <param name="buf">The output byte buffer.</param>
-    /// <param name="protectedLength">The buffer length below which trimming must not reach.</param>
-    private static void TrimTrailingInlineSpace(List<byte> buf, int protectedLength)
+    /// <param name="protectedEnd">The decoded-text offset below which trimming must not reach.</param>
+    private void TrimTrailingInlineSpace(int protectedEnd)
     {
-        while (buf.Count > protectedLength && buf[^1] is (byte)' ' or (byte)'\t')
-            buf.RemoveAt(buf.Count - 1);
+        byte[] text = _store.TextBuffer;
+        int length = _store.TextLength;
+        while (length > protectedEnd && text[length - 1] is (byte)' ' or (byte)'\t')
+            length--;
+
+        _store.TextLength = length;
     }
 
     /// <summary>
@@ -635,7 +658,8 @@ internal sealed partial class YamlParser
 
         // Each raw line records whether it was blank and its leading-space count, so a blank line's content beyond the
         // (possibly later-detected) content indentation can be preserved once that indentation is known.
-        var raw = new List<(bool Blank, int Start, int End, int Spaces)>();
+        List<BlockLine> raw = _blockLines ??= [];
+        raw.Clear();
         int contentIndent = explicitIndent > 0 ? parentIndent + explicitIndent : -1;
 
         while (!AtEnd)
@@ -671,11 +695,10 @@ internal sealed partial class YamlParser
                 }
             }
 
-            int lineEnd = p;
-            while (lineEnd < _length && _source[lineEnd] is not ((byte)'\n' or (byte)'\r'))
-                lineEnd++;
+            int lineBreak = _source.AsSpan(p, _length - p).IndexOfAny((byte)'\n', (byte)'\r');
+            int lineEnd = lineBreak < 0 ? _length : p + lineBreak;
 
-            raw.Add((blank, lineStart, lineEnd, spaces));
+            raw.Add(new BlockLine(blank, lineStart, lineEnd, spaces));
 
             _pos = lineEnd;
             if (!AtEnd)
@@ -685,33 +708,26 @@ internal sealed partial class YamlParser
         // A leading empty line must not be more indented than the detected content indentation.
         if (contentIndent >= 0)
         {
-            foreach ((bool blank, int start, int _, int spaces) in raw)
+            foreach (BlockLine line in raw)
             {
-                if (!blank)
+                if (!line.Blank)
                     break;
 
-                if (spaces > contentIndent)
-                    throw ErrorAt(start, YamlResourceStrings.Format_Invalid_YamlInvalidBlockScalar);
+                if (line.Spaces > contentIndent)
+                    throw ErrorAt(line.Start, YamlResourceStrings.Format_Invalid_YamlInvalidBlockScalar);
             }
         }
 
-        var lines = new List<(bool Blank, string Text)>(raw.Count);
-        foreach ((bool blank, int start, int end, int spaces) in raw)
-        {
-            if (blank)
-            {
-                string extra = contentIndent >= 0 && spaces > contentIndent ? new string(' ', spaces - contentIndent) : string.Empty;
-                lines.Add((true, extra));
-            }
-            else
-            {
-                int cstart = start + contentIndent;
-                lines.Add((false, Utf8(cstart, end - cstart)));
-            }
-        }
+        int textStart = _store.TextLength;
+        if (folded)
+            AssembleFolded(raw, contentIndent);
+        else
+            AssembleLiteral(raw, contentIndent);
 
-        string text = folded ? AssembleFolded(lines, chomping) : AssembleLiteral(lines, chomping);
-        return NewString(text, folded ? YamlScalarStyle.Folded : YamlScalarStyle.Literal, offset, anchor, tag);
+        ApplyChomping(textStart, chomping);
+        raw.Clear();
+        var text = new YamlText(textStart, _store.TextLength - textStart, decoded: true);
+        return NewText(text, folded ? YamlScalarStyle.Folded : YamlScalarStyle.Literal, offset, anchor, tag);
     }
 
     /// <summary>
@@ -735,89 +751,119 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
-    /// Assembles the collected lines of a literal block scalar and applies the chomping indicator.
+    /// Appends a block scalar line's text to the decoded text: a content line's text after its content indentation, or
+    /// a blank line's spaces beyond it.
     /// </summary>
-    /// <param name="lines">The content lines, each flagged as blank and carrying its indentation-stripped text.</param>
-    /// <param name="chomping">The chomping mode from the header.</param>
-    /// <returns>The assembled scalar text.</returns>
-    private static string AssembleLiteral(List<(bool Blank, string Text)> lines, YamlBlockChomping chomping)
+    /// <param name="line">The line.</param>
+    /// <param name="contentIndent">
+    /// The block scalar's content indentation, or <c>-1</c> when it has no content line.
+    /// </param>
+    private void AppendBlockLine(BlockLine line, int contentIndent)
     {
-        var sb = new StringBuilder();
-        foreach ((bool _, string? text) in lines)
+        if (line.Blank)
         {
-            sb.Append(text);
-            sb.Append('\n');
+            if (contentIndent >= 0 && line.Spaces > contentIndent)
+                _store.AppendText((byte)' ', line.Spaces - contentIndent);
+
+            return;
         }
 
-        return ApplyChomping(sb.ToString(), chomping);
+        int contentStart = line.Start + contentIndent;
+        _store.AppendSourceText(contentStart, line.End - contentStart);
     }
 
     /// <summary>
-    /// Assembles the collected lines of a folded block scalar and applies the chomping indicator.
+    /// Assembles the collected lines of a literal block scalar into the decoded text, each line followed by a line
+    /// feed.
     /// </summary>
-    /// <param name="lines">The content lines, each flagged as blank and carrying its indentation-stripped text.</param>
-    /// <param name="chomping">The chomping mode from the header.</param>
-    /// <returns>The assembled scalar text.</returns>
-    private static string AssembleFolded(List<(bool Blank, string Text)> lines, YamlBlockChomping chomping)
+    /// <param name="lines">The content lines, each flagged as blank and carrying its source span.</param>
+    /// <param name="contentIndent">
+    /// The block scalar's content indentation, or <c>-1</c> when it has no content line.
+    /// </param>
+    private void AssembleLiteral(List<BlockLine> lines, int contentIndent)
     {
-        var sb = new StringBuilder();
+        foreach (BlockLine line in lines)
+        {
+            AppendBlockLine(line, contentIndent);
+            _store.AppendText((byte)'\n');
+        }
+    }
+
+    /// <summary>
+    /// Assembles the collected lines of a folded block scalar into the decoded text, folding the line break between two
+    /// content lines into a space unless either is more indented, and ending with every trailing line break.
+    /// </summary>
+    /// <param name="lines">The content lines, each flagged as blank and carrying its source span.</param>
+    /// <param name="contentIndent">
+    /// The block scalar's content indentation, or <c>-1</c> when it has no content line.
+    /// </param>
+    private void AssembleFolded(List<BlockLine> lines, int contentIndent)
+    {
         int pending = 0;
         bool any = false;
         bool prevMoreIndented = false;
 
-        foreach ((bool blank, string? text) in lines)
+        foreach (BlockLine line in lines)
         {
-            if (blank)
+            if (line.Blank)
             {
                 pending++;
                 continue;
             }
 
-            bool moreIndented = text.Length > 0 && text[0] is ' ' or '\t';
+            int contentStart = line.Start + contentIndent;
+            bool moreIndented = contentStart < line.End && _source[contentStart] is (byte)' ' or (byte)'\t';
             if (any)
             {
                 if (moreIndented || prevMoreIndented)
-                    sb.Append('\n', pending + 1); // breaks adjacent to a more-indented line are all preserved
+                    _store.AppendText((byte)'\n', pending + 1); // breaks adjacent to a more-indented line are all preserved
                 else if (pending > 0)
-                    sb.Append('\n', pending); // a run of blank lines preserves that many breaks, folding the join
+                    _store.AppendText((byte)'\n', pending); // a run of blank lines preserves that many breaks, folding the join
                 else
-                    sb.Append(' '); // an ordinary single line break folds to a space
+                    _store.AppendText((byte)' '); // an ordinary single line break folds to a space
             }
             else if (pending > 0)
             {
-                sb.Append('\n', pending); // leading blank lines before the first content line
+                _store.AppendText((byte)'\n', pending); // leading blank lines before the first content line
             }
 
-            sb.Append(text);
+            AppendBlockLine(line, contentIndent);
             pending = 0;
             any = true;
             prevMoreIndented = moreIndented;
         }
 
         // Re-attach trailing line breaks for chomping: one for the final content line plus any trailing blanks.
-        string withTrailing = sb + new string('\n', pending + (any ? 1 : 0));
-        return ApplyChomping(withTrailing, chomping);
+        _store.AppendText((byte)'\n', pending + (any ? 1 : 0));
     }
 
     /// <summary>
-    /// Applies the chomping indicator to a block scalar body that ends with its full trailing line breaks.
+    /// Applies the chomping indicator to a block scalar body in the decoded text that ends with its full trailing line
+    /// breaks.
     /// </summary>
-    /// <param name="text">The assembled text including all trailing line breaks.</param>
+    /// <param name="textStart">The decoded-text offset at which the body begins.</param>
     /// <param name="chomping">The chomping mode.</param>
-    /// <returns>The chomped text.</returns>
-    private static string ApplyChomping(string text, YamlBlockChomping chomping)
+    private void ApplyChomping(int textStart, YamlBlockChomping chomping)
     {
-        switch (chomping)
+        if (chomping == YamlBlockChomping.Keep)
+            return;
+
+        byte[] text = _store.TextBuffer;
+        int length = _store.TextLength;
+        int trimmed = length;
+        while (trimmed > textStart && text[trimmed - 1] == (byte)'\n')
+            trimmed--;
+
+        if (chomping == YamlBlockChomping.Strip || trimmed == textStart)
         {
-            case YamlBlockChomping.Strip:
-                return text.TrimEnd('\n');
-
-            case YamlBlockChomping.Keep:
-                return text;
-
-            default:
-                string trimmed = text.TrimEnd('\n');
-                return trimmed.Length == 0 ? string.Empty : trimmed + "\n";
+            _store.TextLength = trimmed;
+            return;
         }
+
+        // Clip keeps the final line break of non-empty text, adding it when the text ends without one.
+        if (trimmed == length)
+            _store.AppendText((byte)'\n');
+        else
+            _store.TextLength = trimmed + 1;
     }
 }

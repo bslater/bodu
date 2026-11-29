@@ -1,0 +1,535 @@
+﻿// ---------------------------------------------------------------------------------------------------------------
+// <copyright file="YamlReaderStore.cs" company="Bodu Pty. Ltd.">
+// Copyright (c) Bodu Pty. Ltd. All rights reserved.
+// </copyright>
+// ---------------------------------------------------------------------------------------------------------------
+
+using System.Buffers;
+using System.Runtime.CompilerServices;
+using System.Text;
+
+namespace Bodu.Text.Yaml.Reader;
+
+/// <summary>
+/// Holds what one parse of a YAML document produces and what its readers need afterwards: the row store, the UTF-8
+/// source the rows' offsets and text spans refer to, the decoded text of the scalars and keys whose escapes, folds or
+/// line joins had to be decoded, and the names of anchors, tags and aliases.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The rows and the decoded text grow in buffers rented from the shared pools. A pooled store also rents its source,
+/// and returns every rented buffer when it is released: the serializer releases its store when the deserialization
+/// ends, and a <see cref="Document.YamlDocument" /> when it is disposed. An unpooled store, which the public
+/// <see cref="Utf8YamlReader" /> constructors and the multi-document parse create, never returns its buffers, which are
+/// reclaimed with it by the garbage collector, so no reader of it needs to be disposed.
+/// </para>
+/// <para>
+/// A store that a document views through <see cref="Document.YamlDocument" />'s subtree view is marked shared, and a
+/// shared store is never released, so a buffer the document reads never returns to a pool while the document is alive.
+/// A store is used by one thread at a time while it is parsed and read through a reader; a shared store is only read
+/// afterwards, which any number of threads may do at once.
+/// </para>
+/// </remarks>
+internal sealed class YamlReaderStore
+{
+    /// <summary>The smallest row buffer the store rents.</summary>
+    private const int MinimumRowCapacity = 16;
+
+    /// <summary>The number of source bytes per row a document of data typically holds, by which the first row buffer is sized so that the rows of most documents are never copied to a larger one.</summary>
+    private const int SourceBytesPerRow = 16;
+
+    /// <summary>The smallest decoded-text buffer the store rents.</summary>
+    private const int MinimumTextCapacity = 256;
+
+    /// <summary>The number of frames a reader's first frame buffer holds.</summary>
+    private const int InitialFrameCapacity = 8;
+
+    /// <summary>The store the serializer reuses on this thread, or <see langword="null" /> while a deserialization on this thread holds it.</summary>
+    [ThreadStatic]
+    private static YamlReaderStore? s_cached;
+
+    /// <summary>The row buffer, of which the first <see cref="_rowCount" /> rows are in use.</summary>
+    private YamlReaderRow[] _rows = [];
+
+    /// <summary>The number of rows in use.</summary>
+    private int _rowCount;
+
+    /// <summary>The UTF-8 source, of which the first <see cref="_sourceLength" /> bytes hold the document.</summary>
+    private byte[] _source = [];
+
+    /// <summary>The number of bytes of <see cref="_source" /> that hold the document.</summary>
+    private int _sourceLength;
+
+    /// <summary>Indicates whether <see cref="_source" /> was rented from the shared pool, and so is returned when the store is released.</summary>
+    private bool _sourceRented;
+
+    /// <summary>The decoded-text buffer, of which the first <see cref="_textLength" /> bytes are in use.</summary>
+    private byte[] _text = [];
+
+    /// <summary>The number of bytes of <see cref="_text" /> in use.</summary>
+    private int _textLength;
+
+    /// <summary>The names of the anchors, tags and aliases the rows refer to, or <see langword="null" /> until the first is added.</summary>
+    private string[]? _names;
+
+    /// <summary>The number of names in <see cref="_names" />.</summary>
+    private int _nameCount;
+
+    /// <summary>The cache through which a reader decodes property names, so that a key the document repeats is one string; <see langword="null" /> until the first property name is read.</summary>
+    private KeyStringCache? _keys;
+
+    /// <summary>A frame buffer kept for the next reader of a reused store, or <see langword="null" /> when none is kept.</summary>
+    private Utf8YamlReader.Frame[]? _frames;
+
+    /// <summary>Indicates whether the row and decoded-text buffers are returned to the shared pools when the store is released.</summary>
+    private bool _pooled;
+
+    /// <summary>Indicates whether a document views the store, which therefore must never be released.</summary>
+    private bool _shared;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="YamlReaderStore" /> class.
+    /// </summary>
+    /// <param name="pooled">
+    /// <see langword="true" /> to return the rented buffers to the shared pools when the store is released;
+    /// <see langword="false" /> to leave them to the garbage collector.
+    /// </param>
+    internal YamlReaderStore(bool pooled)
+    {
+        _pooled = pooled;
+    }
+
+    /// <summary>
+    /// Gets the row buffer, which may be longer than the number of rows in use.
+    /// </summary>
+    /// <value>The row buffer, with the document root at index zero.</value>
+    internal YamlReaderRow[] Rows => _rows;
+
+    /// <summary>
+    /// Gets the number of rows in use, which is also the index the next row added receives.
+    /// </summary>
+    /// <value>The row count.</value>
+    internal int RowCount => _rowCount;
+
+    /// <summary>
+    /// Gets the UTF-8 source buffer, which may be longer than the document.
+    /// </summary>
+    /// <value>The source buffer.</value>
+    internal byte[] Source => _source;
+
+    /// <summary>
+    /// Gets the number of bytes of <see cref="Source" /> that hold the document.
+    /// </summary>
+    /// <value>The source length.</value>
+    internal int SourceLength => _sourceLength;
+
+    /// <summary>
+    /// Gets the decoded-text buffer, which may be longer than the text in use.
+    /// </summary>
+    /// <value>The decoded-text buffer.</value>
+    internal byte[] TextBuffer => _text;
+
+    /// <summary>
+    /// Gets or sets the number of bytes of decoded text in use, which is also where the next decoded byte goes.
+    /// </summary>
+    /// <value>The decoded-text length; it is set only to shorten the text being decoded.</value>
+    internal int TextLength
+    {
+        get => _textLength;
+        set => _textLength = value;
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether a document views the store, so that it is never released.
+    /// </summary>
+    /// <value><see langword="true" /> when the store is shared; otherwise <see langword="false" />.</value>
+    internal bool IsShared => _shared;
+
+    /// <summary>
+    /// Gets a reference to the row at the supplied index.
+    /// </summary>
+    /// <param name="index">The row index, below <see cref="RowCount" />.</param>
+    /// <value>A reference to the row in the buffer.</value>
+    internal ref YamlReaderRow this[int index] =>
+        ref _rows[index];
+
+    /// <summary>
+    /// Takes the store the serializer reuses on this thread, or a new pooled store when a deserialization on this
+    /// thread already holds it.
+    /// </summary>
+    /// <returns>An empty pooled store, held by the caller until it calls <see cref="Return" />.</returns>
+    internal static YamlReaderStore Rent()
+    {
+        YamlReaderStore? store = s_cached;
+        if (store is null)
+            return new YamlReaderStore(pooled: true);
+
+        s_cached = null;
+        return store;
+    }
+
+    /// <summary>
+    /// Ends a deserialization's use of a store it rented: releases the store and keeps it for the next deserialization
+    /// on this thread, unless a document views it, in which case the store and its buffers are left to that document.
+    /// </summary>
+    /// <param name="store">The store <see cref="Rent" /> returned.</param>
+    /// <param name="frames">
+    /// The frame buffer the store's reader ended with, kept for the next reader, or <see langword="null" /> when no
+    /// reader was made over the store.
+    /// </param>
+    internal static void Return(YamlReaderStore store, Utf8YamlReader.Frame[]? frames)
+    {
+        store.ReleaseKeyCache();
+        if (store._shared)
+            return;
+
+        store.Release();
+        if (frames is not null)
+            store._frames = frames;
+
+        s_cached = store;
+    }
+
+    /// <summary>
+    /// Uses a buffer as the store's source without copying it.
+    /// </summary>
+    /// <param name="source">The UTF-8 source, which the store does not modify.</param>
+    /// <param name="length">The number of bytes of <paramref name="source" /> that hold the document.</param>
+    internal void SetSource(byte[] source, int length)
+    {
+        _source = source;
+        _sourceLength = length;
+        _sourceRented = false;
+    }
+
+    /// <summary>
+    /// Copies UTF-8 source into a buffer rented from the shared pool, which the store returns when it is released.
+    /// </summary>
+    /// <param name="source">The UTF-8 source.</param>
+    internal void CopySource(ReadOnlySpan<byte> source)
+    {
+        byte[] buffer = source.Length == 0 ? [] : ArrayPool<byte>.Shared.Rent(source.Length);
+        source.CopyTo(buffer);
+        _source = buffer;
+        _sourceLength = source.Length;
+        _sourceRented = buffer.Length > 0;
+    }
+
+    /// <summary>
+    /// Encodes source text as UTF-8 into a buffer rented from the shared pool, which the store returns when it is
+    /// released, replacing an unpaired surrogate as <see cref="Encoding.UTF8" /> replaces it.
+    /// </summary>
+    /// <param name="source">The source text.</param>
+    internal void EncodeSource(string source)
+    {
+        int length = Encoding.UTF8.GetByteCount(source);
+        byte[] buffer = length == 0 ? [] : ArrayPool<byte>.Shared.Rent(length);
+        int written = Encoding.UTF8.GetBytes(source, buffer);
+        _source = buffer;
+        _sourceLength = written;
+        _sourceRented = buffer.Length > 0;
+    }
+
+    /// <summary>
+    /// Appends a row of the given kind with no children, siblings, key, names or alias target.
+    /// </summary>
+    /// <param name="kind">The structural kind of the node.</param>
+    /// <param name="offset">The byte offset in the source at which the node begins.</param>
+    /// <param name="index">When the method returns, the index of the new row.</param>
+    /// <returns>A reference to the new row, valid until the next row is added.</returns>
+    internal ref YamlReaderRow AddRow(YamlReaderNodeKind kind, int offset, out int index)
+    {
+        index = _rowCount;
+        if (index == _rows.Length)
+            GrowRows();
+
+        ref YamlReaderRow row = ref _rows[index];
+        row = YamlReaderRow.Create(kind, offset);
+        _rowCount = index + 1;
+        return ref row;
+    }
+
+    /// <summary>
+    /// Empties the row store for the next document of a stream, keeping its buffer.
+    /// </summary>
+    internal void ClearRows() =>
+        _rowCount = 0;
+
+    /// <summary>
+    /// Copies the rows in use to a new array of exactly their number.
+    /// </summary>
+    /// <returns>A copy of the rows.</returns>
+    internal YamlReaderRow[] CopyRows() =>
+        _rows.AsSpan(0, _rowCount).ToArray();
+
+    /// <summary>
+    /// Creates an unpooled store over the rows of one document of a stream, which reads the source, the decoded text
+    /// and the names of this store.
+    /// </summary>
+    /// <param name="rows">The document's rows, exactly as many as it has.</param>
+    /// <returns>The document's store.</returns>
+    internal YamlReaderStore CreateDocumentStore(YamlReaderRow[] rows)
+    {
+        var store = new YamlReaderStore(pooled: false)
+        {
+            _rows = rows,
+            _rowCount = rows.Length,
+        };
+        store.ShareBuffersOf(this);
+        return store;
+    }
+
+    /// <summary>
+    /// Makes the store read the source, decoded text and names of another store, as they are now.
+    /// </summary>
+    /// <param name="other">The store whose buffers are read.</param>
+    internal void ShareBuffersOf(YamlReaderStore other)
+    {
+        _source = other._source;
+        _sourceLength = other._sourceLength;
+        _text = other._text;
+        _textLength = other._textLength;
+        _names = other._names;
+        _nameCount = other._nameCount;
+    }
+
+    /// <summary>
+    /// Makes room for at least the supplied number of further decoded bytes.
+    /// </summary>
+    /// <param name="count">The number of bytes about to be appended.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void EnsureText(int count)
+    {
+        if (_text.Length - _textLength < count)
+            GrowText(count);
+    }
+
+    /// <summary>
+    /// Appends a byte to the decoded text.
+    /// </summary>
+    /// <param name="value">The byte to append.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void AppendText(byte value)
+    {
+        if (_textLength == _text.Length)
+            GrowText(1);
+
+        _text[_textLength++] = value;
+    }
+
+    /// <summary>
+    /// Appends bytes to the decoded text.
+    /// </summary>
+    /// <param name="value">The bytes to append.</param>
+    internal void AppendText(ReadOnlySpan<byte> value)
+    {
+        EnsureText(value.Length);
+        value.CopyTo(_text.AsSpan(_textLength));
+        _textLength += value.Length;
+    }
+
+    /// <summary>
+    /// Appends a byte to the decoded text a number of times.
+    /// </summary>
+    /// <param name="value">The byte to append.</param>
+    /// <param name="count">The number of times to append it.</param>
+    internal void AppendText(byte value, int count)
+    {
+        if (count <= 0)
+            return;
+
+        EnsureText(count);
+        _text.AsSpan(_textLength, count).Fill(value);
+        _textLength += count;
+    }
+
+    /// <summary>
+    /// Appends a source span to the decoded text.
+    /// </summary>
+    /// <param name="start">The byte offset in the source at which the span begins.</param>
+    /// <param name="length">The byte length of the span.</param>
+    internal void AppendSourceText(int start, int length) =>
+        AppendText(_source.AsSpan(start, length));
+
+    /// <summary>
+    /// Adds a name to the name table.
+    /// </summary>
+    /// <param name="name">The anchor, tag or alias name.</param>
+    /// <returns>The name's one-based index, which a row holds to refer to it.</returns>
+    internal int AddName(string name)
+    {
+        string[] names = _names ??= new string[4];
+        if (_nameCount == names.Length)
+            Array.Resize(ref _names, names.Length * 2);
+
+        _names![_nameCount++] = name;
+        return _nameCount;
+    }
+
+    /// <summary>
+    /// Gets a name a row refers to.
+    /// </summary>
+    /// <param name="index">The name's one-based index, or zero for none.</param>
+    /// <returns>The name, or <see langword="null" /> when <paramref name="index" /> is zero.</returns>
+    internal string? NameAt(int index) =>
+        index == 0 ? null : _names![index - 1];
+
+    /// <summary>
+    /// Gets the bytes of a text.
+    /// </summary>
+    /// <param name="text">The text, in the source or the decoded-text buffer.</param>
+    /// <returns>The text's UTF-8 bytes.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal ReadOnlySpan<byte> GetSpan(YamlText text) =>
+        (text.Decoded ? _text : _source).AsSpan(text.Start, text.Length);
+
+    /// <summary>
+    /// Decodes a text to a new string.
+    /// </summary>
+    /// <param name="text">The text, in the source or the decoded-text buffer.</param>
+    /// <returns>The decoded string, <see cref="string.Empty" /> for empty text.</returns>
+    internal string GetString(YamlText text) =>
+        text.Length == 0 ? string.Empty : Encoding.UTF8.GetString(GetSpan(text));
+
+    /// <summary>
+    /// Decodes the text of a property name through the store's key cache, so that a key the document repeats is read as
+    /// the string decoded the first time.
+    /// </summary>
+    /// <param name="key">The key's text.</param>
+    /// <returns>The decoded key, equal to the string <see cref="GetString" /> decodes from the same text.</returns>
+    /// <remarks>
+    /// The cache is not safe for concurrent use, so only a reader, on the thread that reads it, calls this.
+    /// </remarks>
+    internal string GetKeyString(YamlText key) =>
+        key.Length == 0 ? string.Empty : (_keys ??= new KeyStringCache()).GetString(GetSpan(key));
+
+    /// <summary>
+    /// Takes a frame buffer for a reader of the store: the one a previous reader of a reused store ended with, or a new
+    /// one.
+    /// </summary>
+    /// <returns>A frame buffer.</returns>
+    internal Utf8YamlReader.Frame[] TakeFrames()
+    {
+        Utf8YamlReader.Frame[]? frames = _frames;
+        _frames = null;
+        return frames ?? new Utf8YamlReader.Frame[InitialFrameCapacity];
+    }
+
+    /// <summary>
+    /// Moves the rows and the decoded text of an unpooled store, which is never released, from their rented buffers to
+    /// arrays of exactly the size in use, returning the rented buffers to the shared pools; a pooled store is left as
+    /// it is.
+    /// </summary>
+    /// <remarks>
+    /// A rented buffer is up to twice as long as the rows it holds, so an unpooled store keeps no more than its
+    /// document needs, and the buffers it grew in serve the next parse.
+    /// </remarks>
+    internal void TrimToSize()
+    {
+        if (_pooled)
+            return;
+
+        YamlReaderRow[] rows = _rows;
+        if (rows.Length > 0)
+        {
+            YamlReaderRow[] exact = GC.AllocateUninitializedArray<YamlReaderRow>(_rowCount);
+            rows.AsSpan(0, _rowCount).CopyTo(exact);
+            _rows = exact;
+            ArrayPool<YamlReaderRow>.Shared.Return(rows);
+        }
+
+        byte[] text = _text;
+        if (text.Length > 0)
+        {
+            byte[] exact = GC.AllocateUninitializedArray<byte>(_textLength);
+            text.AsSpan(0, _textLength).CopyTo(exact);
+            _text = exact;
+            ArrayPool<byte>.Shared.Return(text);
+        }
+    }
+
+    /// <summary>
+    /// Marks the store as viewed by a document, so that it is never released and its buffers stay with the document.
+    /// </summary>
+    internal void MarkShared() =>
+        _shared = true;
+
+    /// <summary>
+    /// Returns the rented buffers of a pooled store to the shared pools and empties the store, so that a later parse
+    /// may reuse it; an unpooled or shared store is left as it is.
+    /// </summary>
+    /// <remarks>
+    /// The rows and the decoded text hold no object reference, so their buffers are returned as they are; the name
+    /// table, which holds strings, is cleared and kept.
+    /// </remarks>
+    internal void Release()
+    {
+        if (!_pooled || _shared)
+            return;
+
+        YamlReaderRow[] rows = _rows;
+        _rows = [];
+        _rowCount = 0;
+        if (rows.Length > 0)
+            ArrayPool<YamlReaderRow>.Shared.Return(rows);
+
+        byte[] text = _text;
+        _text = [];
+        _textLength = 0;
+        if (text.Length > 0)
+            ArrayPool<byte>.Shared.Return(text);
+
+        byte[] source = _source;
+        bool rented = _sourceRented;
+        _source = [];
+        _sourceLength = 0;
+        _sourceRented = false;
+        if (rented)
+            ArrayPool<byte>.Shared.Return(source);
+
+        if (_names is { } names)
+            names.AsSpan(0, _nameCount).Clear();
+
+        _nameCount = 0;
+        ReleaseKeyCache();
+    }
+
+    /// <summary>
+    /// Empties the key cache, returning its tables to the shared pools, and keeps it for the next reader.
+    /// </summary>
+    private void ReleaseKeyCache() =>
+        _keys?.Release();
+
+    /// <summary>
+    /// Moves the rows to a rented buffer twice the size and returns the outgrown one to the pool; the first buffer is
+    /// sized for the rows a source of the store's length typically holds.
+    /// </summary>
+    private void GrowRows()
+    {
+        YamlReaderRow[] previous = _rows;
+        int capacity = previous.Length == 0
+            ? Math.Max(_sourceLength / SourceBytesPerRow, MinimumRowCapacity)
+            : previous.Length * 2;
+        YamlReaderRow[] larger = ArrayPool<YamlReaderRow>.Shared.Rent(capacity);
+        previous.AsSpan(0, _rowCount).CopyTo(larger);
+        _rows = larger;
+        if (previous.Length > 0)
+            ArrayPool<YamlReaderRow>.Shared.Return(previous);
+    }
+
+    /// <summary>
+    /// Moves the decoded text to a rented buffer with room for at least the supplied number of further bytes, and
+    /// returns the outgrown one to the pool.
+    /// </summary>
+    /// <param name="count">The number of bytes about to be appended.</param>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void GrowText(int count)
+    {
+        byte[] previous = _text;
+        byte[] larger = ArrayPool<byte>.Shared.Rent(Math.Max(Math.Max(previous.Length * 2, MinimumTextCapacity), _textLength + count));
+        previous.AsSpan(0, _textLength).CopyTo(larger);
+        _text = larger;
+        if (previous.Length > 0)
+            ArrayPool<byte>.Shared.Return(previous);
+    }
+}

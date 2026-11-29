@@ -11,34 +11,38 @@ namespace Bodu.Text.Yaml.Reader;
 /// and linked into a tree through child and sibling indices, so the store materializes the node graph without per-node
 /// heap objects.
 /// </summary>
+/// <remarks>
+/// <para>
+/// A row holds no object reference: text is held as a span of the store's source or decoded-text buffer, and anchor,
+/// tag and alias names as indices into the store's name table. The row is therefore copied, grown and returned to a
+/// pool as plain memory, and the garbage collector never scans a row buffer.
+/// </para>
+/// <para>
+/// The payload word comes first so that it is aligned without padding and the row takes 56 bytes.
+/// </para>
+/// </remarks>
 internal struct YamlReaderRow
 {
+    /// <summary>The packed scalar payload. Integers and booleans are stored directly, floating-point values as their raw bits, and the text of a string scalar as a packed span (see <see cref="PackTextSpan" />) of the buffer <see cref="YamlReaderRowFlags.TextDecoded" /> selects.</summary>
+    public long ScalarBits;
+
     /// <summary>The structural kind of the node.</summary>
     public YamlReaderNodeKind Kind;
 
-    /// <summary>The resolved scalar value kind, meaningful only when <see cref="Kind" /> is a scalar.</summary>
-    public YamlValueKind ValueKind;
-
-    /// <summary>The presentation style of a scalar node.</summary>
-    public YamlScalarStyle ScalarStyle;
-
-    /// <summary>Structural markers describing how the row was produced.</summary>
+    /// <summary>Structural markers describing how the row was produced and where its text is held.</summary>
     public YamlReaderRowFlags Flags;
 
-    /// <summary>The packed scalar payload. Integers and booleans are stored directly, floating-point values as their raw bits, and strings as a packed source span (see <see cref="PackStringSpan" />).</summary>
-    public long ScalarBits;
+    /// <summary>The resolved scalar value kind, held as a byte; see <see cref="ValueKind" />.</summary>
+    private byte _valueKind;
 
-    /// <summary>The decoded key text when this row is a mapping value; <see langword="null" /> for sequence elements and the root.</summary>
-    public string? Key;
-
-    /// <summary>The anchor name attached to this node, or <see langword="null" /> when it is not anchored.</summary>
-    public string? Anchor;
-
-    /// <summary>The verbatim or resolved tag attached to this node, or <see langword="null" /> when none was given.</summary>
-    public string? Tag;
+    /// <summary>The presentation style of a scalar node, held as a byte; see <see cref="ScalarStyle" />.</summary>
+    private byte _scalarStyle;
 
     /// <summary>The zero-based byte offset in the source at which the node begins.</summary>
     public int Offset;
+
+    /// <summary>The byte length of a plain scalar's source text, which begins at <see cref="Offset" />, when the scalar resolved to a value other than a string; otherwise zero.</summary>
+    public int SourceLength;
 
     /// <summary>The row index of the first child, or <c>-1</c> when the node has no children.</summary>
     public int FirstChild;
@@ -55,23 +59,73 @@ internal struct YamlReaderRow
     /// <summary>The number of children: key/value pairs for a mapping, elements for a sequence.</summary>
     public int ChildCount;
 
-    /// <summary>The nesting depth of the node, with the document root at zero.</summary>
-    public int Depth;
+    /// <summary>The start of the decoded key text when this row is a mapping value, in the buffer <see cref="YamlReaderRowFlags.KeyDecoded" /> selects.</summary>
+    public int KeyStart;
 
-    /// <summary>The byte length of a plain scalar's source text, which begins at <see cref="Offset" />, when the scalar resolved to a value other than a string; otherwise zero.</summary>
-    public int SourceLength;
+    /// <summary>The byte length of the decoded key text when this row is a mapping value, or <c>-1</c> for a sequence element and the root, which have no key.</summary>
+    public int KeyLength;
+
+    /// <summary>The one-based index in the store's name table of the anchor attached to this node, or zero when it is not anchored.</summary>
+    public int Anchor;
+
+    /// <summary>The one-based index in the store's name table of the verbatim tag attached to this node, or of the name an alias row refers to; zero when there is none.</summary>
+    public int Tag;
 
     /// <summary>
-    /// Gets the high 32 bits of <see cref="ScalarBits" /> as the start offset of a string scalar's source span.
+    /// Gets or sets the resolved scalar value kind, meaningful only when <see cref="Kind" /> is a scalar.
     /// </summary>
-    /// <value>The zero-based byte offset of the scalar's decoded-content span.</value>
-    public readonly int StringContentStart => (int)(ScalarBits >> 32);
+    /// <value>The value kind.</value>
+    public YamlValueKind ValueKind
+    {
+        readonly get => (YamlValueKind)_valueKind;
+        set => _valueKind = (byte)value;
+    }
 
     /// <summary>
-    /// Gets the low 32 bits of <see cref="ScalarBits" /> as the length of a string scalar's source span.
+    /// Gets or sets the presentation style of a scalar node.
     /// </summary>
-    /// <value>The byte length of the scalar's decoded-content span.</value>
-    public readonly int StringContentLength => (int)(ScalarBits & 0xFFFFFFFF);
+    /// <value>The scalar style; <see cref="YamlScalarStyle.Any" /> for a sequence or mapping.</value>
+    public YamlScalarStyle ScalarStyle
+    {
+        readonly get => (YamlScalarStyle)_scalarStyle;
+        set => _scalarStyle = (byte)value;
+    }
+
+    /// <summary>
+    /// Gets the high 32 bits of <see cref="ScalarBits" /> as the start offset of a string scalar's text span.
+    /// </summary>
+    /// <value>The zero-based byte offset of the scalar's text in its buffer.</value>
+    public readonly int TextStart => (int)(ScalarBits >> 32);
+
+    /// <summary>
+    /// Gets the low 32 bits of <see cref="ScalarBits" /> as the length of a string scalar's text span.
+    /// </summary>
+    /// <value>The byte length of the scalar's text.</value>
+    public readonly int TextLength => (int)(ScalarBits & 0xFFFFFFFF);
+
+    /// <summary>
+    /// Gets a value indicating whether the row is a mapping value, which carries the key that names it.
+    /// </summary>
+    /// <value><see langword="true" /> when the row has a key; otherwise <see langword="false" />.</value>
+    public readonly bool HasKey => KeyLength >= 0;
+
+    /// <summary>
+    /// Creates a row with no children, no siblings, no key, no names and no alias target, of the given kind.
+    /// </summary>
+    /// <param name="kind">The structural kind of the node.</param>
+    /// <param name="offset">The byte offset in the source at which the node begins.</param>
+    /// <returns>The row.</returns>
+    public static YamlReaderRow Create(YamlReaderNodeKind kind, int offset) =>
+        new()
+        {
+            Kind = kind,
+            Offset = offset,
+            FirstChild = -1,
+            LastChild = -1,
+            NextSibling = -1,
+            AliasTarget = -1,
+            KeyLength = -1,
+        };
 
     /// <summary>
     /// Reads the scalar payload as a 64-bit integer.
@@ -94,11 +148,47 @@ internal struct YamlReaderRow
     public readonly bool AsBoolean() => ScalarBits != 0;
 
     /// <summary>
-    /// Packs the start and length of a string scalar's source span into a single payload word.
+    /// Makes the row a string scalar whose text is the supplied span, in the buffer the span names.
+    /// </summary>
+    /// <param name="text">The scalar's text.</param>
+    public void SetText(YamlText text)
+    {
+        ValueKind = YamlValueKind.String;
+        ScalarBits = PackTextSpan(text.Start, text.Length);
+        Flags = text.Decoded ? Flags | YamlReaderRowFlags.TextDecoded : Flags & ~YamlReaderRowFlags.TextDecoded;
+    }
+
+    /// <summary>
+    /// Records the key that names the row as a mapping value.
+    /// </summary>
+    /// <param name="key">The key's text.</param>
+    public void SetKey(YamlText key)
+    {
+        KeyStart = key.Start;
+        KeyLength = key.Length;
+        Flags = key.Decoded ? Flags | YamlReaderRowFlags.KeyDecoded : Flags & ~YamlReaderRowFlags.KeyDecoded;
+    }
+
+    /// <summary>
+    /// Gets the text of a string scalar row as a reference into its buffer.
+    /// </summary>
+    /// <returns>The scalar's text.</returns>
+    public readonly YamlText GetText() =>
+        new(TextStart, TextLength, (Flags & YamlReaderRowFlags.TextDecoded) != 0);
+
+    /// <summary>
+    /// Gets the key of a mapping value row as a reference into its buffer.
+    /// </summary>
+    /// <returns>The key's text; empty when the row has no key.</returns>
+    public readonly YamlText GetKey() =>
+        KeyLength < 0 ? default : new(KeyStart, KeyLength, (Flags & YamlReaderRowFlags.KeyDecoded) != 0);
+
+    /// <summary>
+    /// Packs the start and length of a string scalar's text span into a single payload word.
     /// </summary>
     /// <param name="start">The zero-based byte offset of the span.</param>
     /// <param name="length">The byte length of the span.</param>
     /// <returns>The packed payload word.</returns>
-    public static long PackStringSpan(int start, int length) =>
+    public static long PackTextSpan(int start, int length) =>
         ((long)(uint)start << 32) | (uint)length;
 }

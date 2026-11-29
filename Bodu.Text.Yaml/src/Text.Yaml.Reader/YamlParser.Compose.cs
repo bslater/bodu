@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -16,6 +17,12 @@ namespace Bodu.Text.Yaml.Reader;
 /// </summary>
 internal sealed partial class YamlParser
 {
+    /// <summary>The most entries a reused walk or anchor structure may hold and still be kept for the next parse.</summary>
+    private const int ReusableComposeCapacity = 1024;
+
+    /// <summary>The anchors the alias pass has met, by name, reused by each parse; <see langword="null" /> until a document first has an alias.</summary>
+    private Dictionary<string, int>? _anchorRows;
+
     /// <summary>
     /// Runs the composition passes over the current row store in dependency order.
     /// </summary>
@@ -31,12 +38,13 @@ internal sealed partial class YamlParser
         bool hasAliases = false;
         bool hasTags = false;
         bool hasMergeKeys = false;
-        for (int i = 0; i < _rows.Count; i++)
+        int count = _store.RowCount;
+        for (int i = 0; i < count; i++)
         {
-            ref YamlReaderRow row = ref _rows[i];
+            ref YamlReaderRow row = ref _store[i];
             if (row.Kind == YamlReaderNodeKind.Alias)
                 hasAliases = true;
-            else if (row.Tag is not null)
+            else if (row.Tag != 0)
                 hasTags = true;
 
             if ((row.Flags & YamlReaderRowFlags.MergeKey) != 0)
@@ -49,7 +57,7 @@ internal sealed partial class YamlParser
             DetectAliasCycles();
         }
 
-        if (hasAliases || _rows.Count > YamlLimits.AbsoluteMaxExpandedNodes)
+        if (hasAliases || count > YamlLimits.AbsoluteMaxExpandedNodes)
             EnforceExpansionBudget();
 
         if (hasTags)
@@ -61,6 +69,20 @@ internal sealed partial class YamlParser
         // re-run.
         if (hasMergeKeys && ExpandMergeKeys())
             EnforceExpansionBudget();
+    }
+
+    /// <summary>
+    /// Empties the structures the composition passes reuse, letting go of any that grew large.
+    /// </summary>
+    private void ReleaseComposeScratch()
+    {
+        if (_anchorRows is { } anchors)
+        {
+            if (anchors.Count > ReusableComposeCapacity)
+                _anchorRows = null;
+            else
+                anchors.Clear();
+        }
     }
 
     /// <summary>
@@ -78,56 +100,79 @@ internal sealed partial class YamlParser
     /// <exception cref="YamlFormatException">The expanded node count exceeds the permitted maximum.</exception>
     private void EnforceExpansionBudget()
     {
-        if (_rows.Count == 0)
+        int count = _store.RowCount;
+        if (count == 0)
             return;
 
         // Memoized expanded-node count per resolved row; 0 marks "not yet computed" (a real count is always >= 1).
         // The walk is an explicit-stack post-order traversal rather than native recursion: chained aliases can make
         // the materialized tree far deeper than the parser's physical nesting clamp, so a recursive counter would
-        // itself risk a StackOverflowException on a long alias chain.
-        long[] counts = new long[_rows.Count];
-        var nodes = new Stack<int>();
-        var nextChild = new Stack<int>();
-        var accumulated = new Stack<long>();
-
-        int root = Resolve(0);
-        nodes.Push(root);
-        nextChild.Push(_rows[root].FirstChild);
-        accumulated.Push(1);
-
-        while (nodes.Count > 0)
+        // itself risk a StackOverflowException on a long alias chain. Each frame of the walk holds a node, the next
+        // child to visit, and the count accumulated so far.
+        long[] counts = ArrayPool<long>.Shared.Rent(count);
+        WalkFrame[] frames = ArrayPool<WalkFrame>.Shared.Rent(16);
+        try
         {
-            int child = nextChild.Pop();
+            counts.AsSpan(0, count).Clear();
+            int depth = 0;
 
-            if (child < 0)
+            int root = Resolve(0);
+            frames[depth++] = new WalkFrame(root, _store[root].FirstChild, 1);
+
+            while (depth > 0)
             {
-                // Every child of the current node has been counted: finalize and fold into the parent's total.
-                int done = nodes.Pop();
-                long total = accumulated.Pop();
-                counts[done] = total;
+                ref WalkFrame top = ref frames[depth - 1];
+                int child = top.NextChild;
 
-                if (nodes.Count > 0)
-                    accumulated.Push(CheckedAdd(accumulated.Pop(), total));
+                if (child < 0)
+                {
+                    // Every child of the current node has been counted: finalize and fold into the parent's total.
+                    long total = top.Accumulated;
+                    counts[top.Node] = total;
+                    depth--;
 
-                continue;
-            }
+                    if (depth > 0)
+                        frames[depth - 1].Accumulated = CheckedAdd(frames[depth - 1].Accumulated, total);
 
-            // Advance the current node to its next sibling before descending into (or folding) this child.
-            nextChild.Push(_rows[child].NextSibling);
+                    continue;
+                }
 
-            int resolvedChild = Resolve(child);
-            if (counts[resolvedChild] != 0)
-            {
-                // A shared target already measured: add its cached expansion without re-walking it.
-                accumulated.Push(CheckedAdd(accumulated.Pop(), counts[resolvedChild]));
-            }
-            else
-            {
-                nodes.Push(resolvedChild);
-                nextChild.Push(_rows[resolvedChild].FirstChild);
-                accumulated.Push(1);
+                // Advance the current node to its next sibling before descending into (or folding) this child.
+                top.NextChild = _store[child].NextSibling;
+
+                int resolvedChild = Resolve(child);
+                if (counts[resolvedChild] != 0)
+                {
+                    // A shared target already measured: add its cached expansion without re-walking it.
+                    top.Accumulated = CheckedAdd(top.Accumulated, counts[resolvedChild]);
+                }
+                else
+                {
+                    if (depth == frames.Length)
+                        frames = GrowFrames(frames);
+
+                    frames[depth++] = new WalkFrame(resolvedChild, _store[resolvedChild].FirstChild, 1);
+                }
             }
         }
+        finally
+        {
+            ArrayPool<long>.Shared.Return(counts);
+            ArrayPool<WalkFrame>.Shared.Return(frames);
+        }
+    }
+
+    /// <summary>
+    /// Moves a walk's frames to a rented buffer twice the size and returns the outgrown one to the pool.
+    /// </summary>
+    /// <param name="frames">The full frame buffer.</param>
+    /// <returns>The larger frame buffer.</returns>
+    private static WalkFrame[] GrowFrames(WalkFrame[] frames)
+    {
+        WalkFrame[] larger = ArrayPool<WalkFrame>.Shared.Rent(frames.Length * 2);
+        frames.CopyTo(larger, 0);
+        ArrayPool<WalkFrame>.Shared.Return(frames);
+        return larger;
     }
 
     /// <summary>
@@ -158,11 +203,20 @@ internal sealed partial class YamlParser
     /// <exception cref="YamlFormatException">An alias forms a cycle; the error is reported at that alias.</exception>
     private void DetectAliasCycles()
     {
-        if (_rows.Count == 0)
+        int count = _store.RowCount;
+        if (count == 0)
             return;
 
-        var state = new AliasVisitState[_rows.Count];
-        VisitForCycles(state);
+        AliasVisitState[] state = ArrayPool<AliasVisitState>.Shared.Rent(count);
+        try
+        {
+            state.AsSpan(0, count).Clear();
+            VisitForCycles(state);
+        }
+        finally
+        {
+            ArrayPool<AliasVisitState>.Shared.Return(state);
+        }
     }
 
     /// <summary>
@@ -180,44 +234,53 @@ internal sealed partial class YamlParser
     /// </exception>
     private void VisitForCycles(AliasVisitState[] state)
     {
-        var nodes = new Stack<int>();
-        var nextChild = new Stack<int>();
-
-        int root = Resolve(0);
-        state[root] = AliasVisitState.Visiting;
-        nodes.Push(root);
-        nextChild.Push(_rows[root].FirstChild);
-
-        while (nodes.Count > 0)
+        WalkFrame[] frames = ArrayPool<WalkFrame>.Shared.Rent(16);
+        try
         {
-            int child = nextChild.Pop();
+            int depth = 0;
+            int root = Resolve(0);
+            state[root] = AliasVisitState.Visiting;
+            frames[depth++] = new WalkFrame(root, _store[root].FirstChild, 0);
 
-            if (child < 0)
+            while (depth > 0)
             {
-                // Every child has been visited: the node leaves the traversal stack fully explored.
-                state[nodes.Pop()] = AliasVisitState.Visited;
-                continue;
+                ref WalkFrame top = ref frames[depth - 1];
+                int child = top.NextChild;
+
+                if (child < 0)
+                {
+                    // Every child has been visited: the node leaves the traversal stack fully explored.
+                    state[top.Node] = AliasVisitState.Visited;
+                    depth--;
+                    continue;
+                }
+
+                // Advance the current node to its next sibling before descending into this child.
+                top.NextChild = _store[child].NextSibling;
+
+                int resolved = Resolve(child);
+                if (state[resolved] == AliasVisitState.Visiting)
+                {
+                    // Only an alias can lead back to a node still being visited, so the child is the alias that closes
+                    // the cycle, and its row's offset is where the alias is written.
+                    string anchor = _store.NameAt(_store[resolved].Anchor) ?? string.Empty;
+                    throw ErrorAt(_store[child].Offset, string.Format(
+                        CultureInfo.CurrentCulture, YamlResourceStrings.Format_Invalid_YamlCyclicAlias, anchor));
+                }
+
+                if (state[resolved] == AliasVisitState.Visited)
+                    continue;
+
+                state[resolved] = AliasVisitState.Visiting;
+                if (depth == frames.Length)
+                    frames = GrowFrames(frames);
+
+                frames[depth++] = new WalkFrame(resolved, _store[resolved].FirstChild, 0);
             }
-
-            // Advance the current node to its next sibling before descending into this child.
-            nextChild.Push(_rows[child].NextSibling);
-
-            int resolved = Resolve(child);
-            if (state[resolved] == AliasVisitState.Visiting)
-            {
-                // Only an alias can lead back to a node still being visited, so the child is the alias that closes the
-                // cycle, and its row's offset is where the alias is written.
-                string anchor = _rows[resolved].Anchor ?? string.Empty;
-                throw ErrorAt(_rows[child].Offset, string.Format(
-                    CultureInfo.CurrentCulture, YamlResourceStrings.Format_Invalid_YamlCyclicAlias, anchor));
-            }
-
-            if (state[resolved] == AliasVisitState.Visited)
-                continue;
-
-            state[resolved] = AliasVisitState.Visiting;
-            nodes.Push(resolved);
-            nextChild.Push(_rows[resolved].FirstChild);
+        }
+        finally
+        {
+            ArrayPool<WalkFrame>.Shared.Return(frames);
         }
     }
 
@@ -230,28 +293,32 @@ internal sealed partial class YamlParser
     /// <exception cref="YamlFormatException">An alias refers to an anchor that was never defined.</exception>
     private void ResolveAliases()
     {
-        var anchors = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (int i = 0; i < _rows.Count; i++)
+        Dictionary<string, int> anchors = _anchorRows ??= new Dictionary<string, int>(StringComparer.Ordinal);
+        anchors.Clear();
+        int count = _store.RowCount;
+        for (int i = 0; i < count; i++)
         {
-            YamlReaderRow r = _rows[i];
+            ref YamlReaderRow r = ref _store[i];
 
             // The parser rejects a repeated anchor name where it is written, so each name here belongs to one row.
-            if (r.Anchor is not null)
-                anchors[r.Anchor] = i;
+            if (r.Anchor != 0)
+                anchors[_store.NameAt(r.Anchor)!] = i;
 
-            if (r.Kind == YamlReaderNodeKind.Alias && r.Tag is not null)
+            if (r.Kind == YamlReaderNodeKind.Alias && r.Tag != 0)
             {
                 // The alias row's offset is where the alias is written, so the error points at it.
-                if (!anchors.TryGetValue(r.Tag, out int target))
+                string name = _store.NameAt(r.Tag)!;
+                if (!anchors.TryGetValue(name, out int target))
                 {
                     throw ErrorAt(r.Offset, string.Format(
-                        CultureInfo.CurrentCulture, YamlResourceStrings.Format_Invalid_YamlUndefinedAlias, r.Tag));
+                        CultureInfo.CurrentCulture, YamlResourceStrings.Format_Invalid_YamlUndefinedAlias, name));
                 }
 
                 r.AliasTarget = target;
-                _rows[i] = r;
             }
         }
+
+        anchors.Clear();
     }
 
     /// <summary>
@@ -276,50 +343,58 @@ internal sealed partial class YamlParser
         if (_mergeKeyBehavior != YamlMergeKeyBehavior.Expand)
             return false;
 
-        int count = _rows.Count;
-        var state = new AliasVisitState[count];
-        var sources = new Dictionary<int, List<int>>();
-        var pending = new Stack<int>();
-
-        for (int i = 0; i < count; i++)
+        int count = _store.RowCount;
+        AliasVisitState[] state = ArrayPool<AliasVisitState>.Shared.Rent(count);
+        try
         {
-            if (_rows[i].Kind != YamlReaderNodeKind.Mapping || state[i] != AliasVisitState.Unvisited)
-                continue;
+            state.AsSpan(0, count).Clear();
+            var sources = new Dictionary<int, List<int>>();
+            var pending = new Stack<int>();
 
-            pending.Push(i);
-            while (pending.Count > 0)
+            for (int i = 0; i < count; i++)
             {
-                int mapping = pending.Peek();
-                if (state[mapping] == AliasVisitState.Unvisited)
+                if (_store[i].Kind != YamlReaderNodeKind.Mapping || state[i] != AliasVisitState.Unvisited)
+                    continue;
+
+                pending.Push(i);
+                while (pending.Count > 0)
                 {
-                    // The mapping stays on the stack, below the mappings it merges, until they have been expanded.
-                    state[mapping] = AliasVisitState.Visiting;
-                    if (CollectMergeSources(mapping) is { } merged)
+                    int mapping = pending.Peek();
+                    if (state[mapping] == AliasVisitState.Unvisited)
                     {
-                        sources.Add(mapping, merged);
-                        foreach (int source in merged)
+                        // The mapping stays on the stack, below the mappings it merges, until they have been expanded.
+                        state[mapping] = AliasVisitState.Visiting;
+                        if (CollectMergeSources(mapping) is { } merged)
                         {
-                            if (state[source] == AliasVisitState.Unvisited)
-                                pending.Push(source);
+                            sources.Add(mapping, merged);
+                            foreach (int source in merged)
+                            {
+                                if (state[source] == AliasVisitState.Unvisited)
+                                    pending.Push(source);
+                            }
                         }
+
+                        continue;
                     }
 
-                    continue;
-                }
+                    // A mapping merged more than once can be pushed again before its first visit expands it.
+                    pending.Pop();
+                    if (state[mapping] == AliasVisitState.Visiting)
+                    {
+                        if (sources.Remove(mapping, out List<int>? merged))
+                            MergeSources(mapping, merged);
 
-                // A mapping merged more than once can be pushed again before its first visit expands it.
-                pending.Pop();
-                if (state[mapping] == AliasVisitState.Visiting)
-                {
-                    if (sources.Remove(mapping, out List<int>? merged))
-                        MergeSources(mapping, merged);
-
-                    state[mapping] = AliasVisitState.Visited;
+                        state[mapping] = AliasVisitState.Visited;
+                    }
                 }
             }
         }
+        finally
+        {
+            ArrayPool<AliasVisitState>.Shared.Return(state);
+        }
 
-        return _rows.Count > count;
+        return _store.RowCount > count;
     }
 
     /// <summary>
@@ -342,31 +417,31 @@ internal sealed partial class YamlParser
         // written, or, within a sequence written in place, at the offending item.
         var sources = new List<int>();
         int value = Resolve(mergeChild);
-        YamlReaderRow valueRow = _rows[value];
+        ref YamlReaderRow valueRow = ref _store[value];
         if (valueRow.Kind == YamlReaderNodeKind.Mapping)
         {
             sources.Add(value);
         }
         else if (valueRow.Kind == YamlReaderNodeKind.Sequence)
         {
-            bool aliased = _rows[mergeChild].Kind == YamlReaderNodeKind.Alias;
+            bool aliased = _store[mergeChild].Kind == YamlReaderNodeKind.Alias;
             int element = valueRow.FirstChild;
             while (element >= 0)
             {
                 int source = Resolve(element);
-                if (_rows[source].Kind != YamlReaderNodeKind.Mapping)
+                if (_store[source].Kind != YamlReaderNodeKind.Mapping)
                 {
-                    int at = aliased ? _rows[mergeChild].Offset : _rows[element].Offset;
+                    int at = aliased ? _store[mergeChild].Offset : _store[element].Offset;
                     throw ErrorAt(at, YamlResourceStrings.Format_Invalid_YamlMergeKeyTarget);
                 }
 
                 sources.Add(source);
-                element = _rows[element].NextSibling;
+                element = _store[element].NextSibling;
             }
         }
         else
         {
-            throw ErrorAt(_rows[mergeChild].Offset, YamlResourceStrings.Format_Invalid_YamlMergeKeyTarget);
+            throw ErrorAt(_store[mergeChild].Offset, YamlResourceStrings.Format_Invalid_YamlMergeKeyTarget);
         }
 
         return sources;
@@ -384,14 +459,14 @@ internal sealed partial class YamlParser
     private int FindMergeChild(int mapping, out int previous)
     {
         previous = -1;
-        int child = _rows[mapping].FirstChild;
+        int child = _store[mapping].FirstChild;
         while (child >= 0)
         {
-            if ((_rows[child].Flags & YamlReaderRowFlags.MergeKey) != 0)
+            if ((_store[child].Flags & YamlReaderRowFlags.MergeKey) != 0)
                 return child;
 
             previous = child;
-            child = _rows[child].NextSibling;
+            child = _store[child].NextSibling;
         }
 
         previous = -1;
@@ -407,30 +482,40 @@ internal sealed partial class YamlParser
     /// <exception cref="YamlFormatException">
     /// Injection would grow the row store past <see cref="YamlLimits.AbsoluteMaxExpandedNodes" />.
     /// </exception>
+    /// <remarks>
+    /// The keys the mapping holds are tracked in the parse's key index, emptied for each mapping merged into, so that a
+    /// key is found by the bytes of its text, which are equal exactly when the keys are.
+    /// </remarks>
     private void MergeSources(int mapping, List<int> sources)
     {
         int mergeChild = FindMergeChild(mapping, out int mergePrevious);
         UnlinkChild(mapping, mergeChild, mergePrevious);
 
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        for (int child = _rows[mapping].FirstChild; child >= 0; child = _rows[child].NextSibling)
+        KeyIndex keys = KeyIndexFor();
+        keys.Clear();
+        for (int child = _store[mapping].FirstChild; child >= 0; child = _store[child].NextSibling)
         {
-            if (_rows[child].Key is { } key)
-                keys.Add(key);
+            if (_store[child].HasKey)
+                _ = keys.TryAdd(mapping, _store[child].GetKey(), child);
         }
 
         foreach (int source in sources)
         {
-            int pair = _rows[source].FirstChild;
+            int pair = _store[source].FirstChild;
             while (pair >= 0)
             {
-                string? key = _rows[pair].Key;
-                if (key is not null && keys.Add(key))
-                    AppendChild(mapping, NewMergeAlias(key, Resolve(pair)));
+                if (_store[pair].HasKey)
+                {
+                    YamlText key = _store[pair].GetKey();
+                    if (keys.TryAdd(mapping, key, pair))
+                        AppendChild(mapping, NewMergeAlias(key, Resolve(pair)));
+                }
 
-                pair = _rows[pair].NextSibling;
+                pair = _store[pair].NextSibling;
             }
         }
+
+        keys.Clear();
     }
 
     /// <summary>
@@ -441,66 +526,46 @@ internal sealed partial class YamlParser
     /// <param name="previous">The child's predecessor row index, or <c>-1</c> when it is the first child.</param>
     private void UnlinkChild(int parent, int child, int previous)
     {
-        YamlReaderRow p = _rows[parent];
-        int next = _rows[child].NextSibling;
+        ref YamlReaderRow p = ref _store[parent];
+        int next = _store[child].NextSibling;
 
         if (previous < 0)
-        {
             p.FirstChild = next;
-        }
         else
-        {
-            YamlReaderRow prevRow = _rows[previous];
-            prevRow.NextSibling = next;
-            _rows[previous] = prevRow;
-        }
+            _store[previous].NextSibling = next;
 
         if (p.LastChild == child)
             p.LastChild = previous;
 
         p.ChildCount--;
-        _rows[parent] = p;
     }
 
     /// <summary>
     /// Creates a merge-injected alias row carrying a key and pointing at a merged value.
     /// </summary>
-    /// <param name="key">The merged key.</param>
+    /// <param name="key">The merged key's text.</param>
     /// <param name="target">The resolved target row index.</param>
     /// <returns>The row index of the new alias.</returns>
     /// <exception cref="YamlFormatException">
     /// The row store has already grown to <see cref="YamlLimits.AbsoluteMaxExpandedNodes" /> rows.
     /// </exception>
-    private int NewMergeAlias(string key, int target)
+    private int NewMergeAlias(YamlText key, int target)
     {
         // Chained merges copy earlier mappings' injected aliases forward, so row growth can be quadratic in the
         // input; bound the store by the same ceiling the expansion budget enforces rather than letting it grow
         // unchecked before the post-merge budget pass runs.
-        if (_rows.Count >= YamlLimits.AbsoluteMaxExpandedNodes)
+        if (_store.RowCount >= YamlLimits.AbsoluteMaxExpandedNodes)
         {
             throw new YamlFormatException(string.Format(
                 CultureInfo.CurrentCulture, YamlResourceStrings.Format_Invalid_YamlAliasExpansionTooLarge, YamlLimits.AbsoluteMaxExpandedNodes));
         }
 
-        var row = new YamlReaderRow
-        {
-            Kind = YamlReaderNodeKind.Alias,
-            ValueKind = YamlValueKind.None,
-            ScalarStyle = YamlScalarStyle.Plain,
-            Key = key,
-            Anchor = null,
-            Tag = null,
-            Offset = _rows[target].Offset,
-            FirstChild = -1,
-            LastChild = -1,
-            NextSibling = -1,
-            AliasTarget = target,
-            ChildCount = 0,
-            Depth = 0,
-            Flags = YamlReaderRowFlags.Merged,
-        };
-        _rows.Add(row);
-        return _rows.Count - 1;
+        int offset = _store[target].Offset;
+        ref YamlReaderRow row = ref _store.AddRow(YamlReaderNodeKind.Alias, offset, out int index);
+        row.ScalarStyle = YamlScalarStyle.Plain;
+        row.AliasTarget = target;
+        row.SetKey(key);
+        return index;
     }
 
     /// <summary>
@@ -514,15 +579,16 @@ internal sealed partial class YamlParser
     /// </remarks>
     private void CoerceTags()
     {
-        for (int i = 0; i < _rows.Count; i++)
+        int count = _store.RowCount;
+        for (int i = 0; i < count; i++)
         {
-            YamlReaderRow r = _rows[i];
+            ref YamlReaderRow r = ref _store[i];
 
             // Alias rows reuse the tag field to carry the alias name, so they are never tag-coerced.
-            if (r.Tag is null || r.Kind == YamlReaderNodeKind.Alias)
+            if (r.Tag == 0 || r.Kind == YamlReaderNodeKind.Alias)
                 continue;
 
-            string expanded = DecodeTagEscapes(ExpandTagHandle(r.Tag), r.Offset);
+            string expanded = DecodeTagEscapes(ExpandTagHandle(_store.NameAt(r.Tag)!), r.Offset);
             string? tag = NormalizeCoreTag(expanded);
 
             if (tag is null)
@@ -532,10 +598,7 @@ internal sealed partial class YamlParser
                 if (expanded == "!")
                 {
                     if (r.Kind == YamlReaderNodeKind.Scalar)
-                    {
-                        SetString(ref r, ScalarText(r));
-                        _rows[i] = r;
-                    }
+                        SetString(ref r);
 
                     continue;
                 }
@@ -558,11 +621,11 @@ internal sealed partial class YamlParser
             if (tag is "map" or "seq")
                 throw ErrorAt(r.Offset, YamlResourceStrings.Format_Invalid_YamlInvalidTag);
 
-            string text = ScalarText(r);
+            YamlText text = ScalarText(ref r);
             switch (tag)
             {
                 case "str":
-                    SetString(ref r, text);
+                    SetString(ref r);
                     break;
 
                 case "null":
@@ -616,8 +679,6 @@ internal sealed partial class YamlParser
 
                     break;
             }
-
-            _rows[i] = r;
         }
     }
 
@@ -625,28 +686,24 @@ internal sealed partial class YamlParser
     /// Resolves the scalar text of an explicitly tagged scalar under the active schema, so that tagged content is
     /// validated consistently with implicit typing (for example <c>!!int 0x2A</c> and <c>!!float .inf</c>).
     /// </summary>
-    /// <param name="text">The decoded scalar content.</param>
+    /// <param name="text">The scalar's text as written, after quoting and escapes are processed.</param>
     /// <returns>The resolved value kind and its packed payload.</returns>
-    private (YamlValueKind Kind, long Bits) ResolveTagged(string text)
+    private (YamlValueKind Kind, long Bits) ResolveTagged(YamlText text)
     {
-        byte[] bytes = Encoding.UTF8.GetBytes(text);
-        YamlValueKind kind = YamlScalarResolver.Resolve(bytes, _version, out long bits);
+        YamlValueKind kind = YamlScalarResolver.Resolve(_store.GetSpan(text), _version, out long bits);
         return (kind, bits);
     }
 
     /// <summary>
-    /// Reinterprets the row as a string scalar carrying the given text.
+    /// Reinterprets a scalar row as a string scalar whose text is its text as written.
     /// </summary>
     /// <param name="r">The row to modify.</param>
-    /// <param name="text">The string value.</param>
-    private void SetString(ref YamlReaderRow r, string text)
+    private static void SetString(ref YamlReaderRow r)
     {
         if (r.ValueKind == YamlValueKind.String)
             return;
 
-        r.ValueKind = YamlValueKind.String;
-        r.ScalarBits = _strings.Count;
-        _strings.Add(text);
+        r.SetText(new YamlText(r.Offset, r.SourceLength, decoded: false));
     }
 
     /// <summary>
@@ -654,11 +711,11 @@ internal sealed partial class YamlParser
     /// </summary>
     /// <param name="r">The scalar row.</param>
     /// <returns>
-    /// The decoded text of a string scalar, the source text of a plain scalar that resolved to another value, or the
-    /// empty string for an empty node.
+    /// The text of a string scalar, the source text of a plain scalar that resolved to another value, or empty text for
+    /// an empty node.
     /// </returns>
-    private string ScalarText(YamlReaderRow r) =>
-        r.ValueKind == YamlValueKind.String ? _strings[(int)r.ScalarBits] : Utf8(r.Offset, r.SourceLength);
+    private static YamlText ScalarText(ref YamlReaderRow r) =>
+        r.ValueKind == YamlValueKind.String ? r.GetText() : new YamlText(r.Offset, r.SourceLength, decoded: false);
 
     /// <summary>
     /// Decodes the <c>%</c>-escaped characters of a tag, each a <c>%</c> and two hexadecimal digits, as UTF-8.
@@ -773,7 +830,7 @@ internal sealed partial class YamlParser
     /// <returns>The resolved row index.</returns>
     private int Resolve(int index)
     {
-        YamlReaderRow r = _rows[index];
+        ref YamlReaderRow r = ref _store[index];
         return r.Kind == YamlReaderNodeKind.Alias && r.AliasTarget >= 0 ? r.AliasTarget : index;
     }
 
@@ -781,7 +838,7 @@ internal sealed partial class YamlParser
     /// Tracks a node's state during a depth-first walk: the cycle detection, and the merge expansion, which expands
     /// each merged mapping before the mappings that merge it.
     /// </summary>
-    private enum AliasVisitState
+    private enum AliasVisitState : byte
     {
         /// <summary>
         /// The node has not yet been visited.
