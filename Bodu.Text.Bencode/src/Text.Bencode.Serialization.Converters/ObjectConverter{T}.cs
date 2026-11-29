@@ -33,28 +33,16 @@ internal sealed partial class ObjectConverter<T>
     : BencodeConverter<T>, IPopulatingConverter
 {
     /// <summary>
-    /// Reads the members of the dictionary at the reader's position into slot-indexed buffers, without constructing an
-    /// instance.
+    /// Checks that the reader is on a dictionary that can be read as a <typeparamref name="T" />, before its members
+    /// are read.
     /// </summary>
     /// <param name="reader">The reader, positioned on the dictionary's start token.</param>
     /// <param name="options">The serializer options.</param>
-    /// <param name="values">When this method returns, each member's read value at its metadata slot.</param>
-    /// <param name="present">When this method returns, whether each member slot was read from the input.</param>
-    /// <param name="extensionEntries">
-    /// When this method returns, the entries no member matched, or <see langword="null" /> when there are none.
-    /// </param>
     /// <returns>The metadata of <typeparamref name="T" />.</returns>
     /// <exception cref="BencodeSerializationException">
-    /// The reader is not on a dictionary, <typeparamref name="T" /> cannot be constructed, a member's value cannot be
-    /// read, a key repeats while duplicate keys are disallowed, a key maps to no member while unmapped members are
-    /// disallowed, or a required member is missing.
+    /// The reader is not on a dictionary, or <typeparamref name="T" /> cannot be constructed.
     /// </exception>
-    private static TypeMetadata ReadMembers(
-        ref Utf8BencodeReader reader,
-        BencodeSerializerOptions options,
-        out object?[] values,
-        out bool[] present,
-        out Dictionary<string, BencodeNode?>? extensionEntries)
+    private TypeMetadata StartMembers(ref Utf8BencodeReader reader, BencodeSerializerOptions options)
     {
         if (reader.TokenType != BencodeTokenType.StartDictionary)
         {
@@ -63,14 +51,35 @@ internal sealed partial class ObjectConverter<T>
                 reader.TokenStartIndex);
         }
 
-        TypeMetadata metadata = options.GetTypeMetadata(typeof(T));
+        TypeMetadata metadata = GetReadMetadata(options);
         if (!metadata.CanConstruct)
             throw new BencodeSerializationException(string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Op_NotSupported_Deserialize, typeof(T)));
 
-        // Slot-indexed flat buffers replace a per-object Dictionary<PropertyMetadata, object?>: values holds each
-        // member's read value at its metadata slot, and present distinguishes an absent member from a read null.
-        values = new object?[metadata.PropertyCount];
-        present = new bool[metadata.PropertyCount];
+        return metadata;
+    }
+
+    /// <summary>
+    /// Reads the members of the dictionary at the reader's position into a member buffer, without constructing an
+    /// instance.
+    /// </summary>
+    /// <param name="reader">The reader, positioned on the dictionary's start token.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <param name="metadata">The metadata of <typeparamref name="T" />.</param>
+    /// <param name="buffer">The buffer that receives each member's read value, and records that it was read.</param>
+    /// <param name="extensionEntries">
+    /// When this method returns, the entries no member matched, or <see langword="null" /> when there are none.
+    /// </param>
+    /// <exception cref="BencodeSerializationException">
+    /// A member's value cannot be read, a key repeats while duplicate keys are disallowed, a key maps to no member
+    /// while unmapped members are disallowed, or a required member is missing.
+    /// </exception>
+    private static void ReadMembers(
+        ref Utf8BencodeReader reader,
+        BencodeSerializerOptions options,
+        TypeMetadata metadata,
+        MemberBuffer buffer,
+        out Dictionary<string, BencodeNode?>? extensionEntries)
+    {
         extensionEntries = null;
         int cursor = 0;
         while (reader.Read() && reader.TokenType != BencodeTokenType.EndDictionary)
@@ -94,20 +103,21 @@ internal sealed partial class ObjectConverter<T>
             {
                 // A member populated under ObjectCreationHandling.Populate is read without being constructed,
                 // because the instance it holds can be reached only once this object exists.
-                object? converted = reader.TokenType == BencodeTokenType.StartDictionary && ObjectBinder.PopulatesObject(metadata, property, options)
-                    ? ((IPopulatingConverter)property.Converter).ReadPopulation(ref reader, options)
-                    : property.Converter.ReadAsObject(ref reader, property.PropertyType, options);
+                if (reader.TokenType == BencodeTokenType.StartDictionary && ObjectBinder.PopulatesObject(metadata, property, options))
+                    buffer.SetReference(property.SlotIndex, ((IPopulatingConverter)property.Converter).ReadPopulation(ref reader, options));
+                else
+                    property.ReadValue(ref reader, options, buffer);
 
-                // Lenient duplicate handling binds last-wins, matching the dictionary converter's indexer assignment.
-                if (!options.AllowDuplicateKeys && present[property.SlotIndex])
+                // Lenient duplicate handling binds last-wins, matching the dictionary converter's indexer assignment. A
+                // repeated key is refused once its value has been read, so a malformed value is reported first.
+                if (!options.AllowDuplicateKeys && buffer.IsPresent(property.SlotIndex))
                 {
                     throw new BencodeSerializationException(
                         string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Op_Invalid_DuplicateProperty, name ?? Encoding.UTF8.GetString(nameBytes)),
                         reader.TokenStartIndex);
                 }
 
-                values[property.SlotIndex] = converted;
-                present[property.SlotIndex] = true;
+                buffer.SetPresent(property.SlotIndex);
             }
             else if (metadata.ExtensionData is not null)
             {
@@ -134,17 +144,15 @@ internal sealed partial class ObjectConverter<T>
             }
         }
 
-        foreach (PropertyMetadata property in metadata.Properties)
+        foreach (PropertyMetadata property in metadata.RequiredProperties)
         {
-            if (property.IsRequired && !present[property.SlotIndex])
+            if (!buffer.IsPresent(property.SlotIndex))
             {
                 throw new BencodeSerializationException(
                     string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Op_Invalid_MissingRequiredMember, property.WireName, typeof(T)),
                     reader.TokenStartIndex);
             }
         }
-
-        return metadata;
     }
 
     /// <inheritdoc />

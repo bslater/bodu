@@ -1,0 +1,187 @@
+﻿// ---------------------------------------------------------------------------------------------------------------
+// <copyright file="PropertyMetadata.Binding.cs" company="Bodu Pty. Ltd.">
+// Copyright (c) Bodu Pty. Ltd. All rights reserved.
+// </copyright>
+// ---------------------------------------------------------------------------------------------------------------
+
+using System.Linq.Expressions;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+#if BENCODE
+using Bodu.Text.Bencode.Serialization.Converters;
+#elif TOML
+using Bodu.Text.Toml.Serialization.Converters;
+#elif YAML
+using Bodu.Text.Yaml.Serialization.Converters;
+#endif
+
+#if BENCODE
+namespace Bodu.Text.Bencode.Serialization.Metadata;
+#elif TOML
+namespace Bodu.Text.Toml.Serialization.Metadata;
+#elif YAML
+namespace Bodu.Text.Yaml.Serialization.Metadata;
+#endif
+
+// The reading half of the member: it reads the member's value into a MemberBuffer as the member's own type, and
+// assigns it from there, so a value-type value is neither boxed on its way from the converter nor unboxed on its way to
+// the setter.
+internal sealed partial class PropertyMetadata
+{
+    /// <summary>The method that creates the binder of a member of a given type, closed over the member's type by <see cref="CreateBinder" />.</summary>
+    private static readonly MethodInfo s_createTypedBinder =
+        typeof(PropertyMetadata).GetMethod(nameof(CreateTypedBinder), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    /// <summary>The method of <see cref="MemberBuffer" /> that gets a value held as its bytes, which a construction plan closes over a parameter's type.</summary>
+    private static readonly MethodInfo s_getRaw =
+        typeof(MemberBuffer).GetMethod(nameof(MemberBuffer.GetRaw), BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    /// <summary>The method of <see cref="MemberBuffer" /> that gets a value held as a reference.</summary>
+    private static readonly MethodInfo s_getReference =
+        typeof(MemberBuffer).GetMethod(nameof(MemberBuffer.GetReference), BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    /// <summary>Reads the member's value into a member buffer and assigns it from there, typed as the member's type.</summary>
+    private readonly Binder _binder;
+
+    /// <summary>
+    /// Gets the number of bytes the member's value takes in a <see cref="MemberBuffer" /> that holds it as its bytes.
+    /// </summary>
+    /// <value>
+    /// The size of the member's type when a buffer holds its value as its bytes; zero when a buffer holds the value as
+    /// a reference.
+    /// </value>
+    /// <remarks>
+    /// A value is held as its bytes when the member's converter reads the member's type without boxing, the type holds
+    /// no references, and the converter does not read objects into an <see cref="ObjectPopulation" />, which is held as
+    /// a reference in the member's slot instead.
+    /// </remarks>
+    internal int RawLength => _binder.RawLength;
+
+    /// <summary>
+    /// Gets or sets the offset of the member's value in the bytes of a <see cref="MemberBuffer" />, assigned by
+    /// <see cref="TypeMetadata" />.
+    /// </summary>
+    /// <value>The raw offset, or <c>-1</c> when a buffer holds the member's value as a reference.</value>
+    internal int RawOffset { get; set; } = -1;
+
+    /// <summary>
+    /// Converts a value typed as <see cref="object" /> to a type as the compiled setters and construction plans always
+    /// have: a <see langword="null" /> value becomes the type's default when the type is a non-nullable value type,
+    /// matching the documented coercion of reflection invocation, and any other value is cast or unboxed.
+    /// </summary>
+    /// <param name="value">The expression that produces the value.</param>
+    /// <param name="type">The type to convert to.</param>
+    /// <returns>The expression that produces the converted value.</returns>
+    internal static Expression ConvertFromObject(Expression value, Type type) =>
+        type.IsValueType && Nullable.GetUnderlyingType(type) is null
+            ? Expression.Condition(
+                Expression.ReferenceEqual(value, Expression.Constant(null)),
+                Expression.Default(type),
+                Expression.Convert(value, type))
+            : Expression.Convert(value, type);
+
+    /// <summary>
+    /// Reads the member's value at the reader's position into a member buffer, as the member's own type, without
+    /// recording that the member was read.
+    /// </summary>
+    /// <param name="reader">The reader, positioned on the value's first token.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <param name="buffer">The buffer that holds the members of the object being read.</param>
+    /// <remarks>
+    /// A converter that derives from the format's generic converter base of the member's type is read through its typed
+    /// <c>Read</c>; any other converter through <see cref="FormatConverter.ReadAsObject" />, whose result is held as it
+    /// is returned, to be cast only when it is assigned, as it always was. Only the converter can throw.
+    /// </remarks>
+    internal void ReadValue(ref FormatReader reader, FormatOptions options, MemberBuffer buffer) =>
+        _binder.Read(this, ref reader, options, buffer);
+
+    /// <summary>
+    /// Assigns the member's value held in a member buffer through the member's setter, without boxing it.
+    /// </summary>
+    /// <param name="target">The object to assign on, boxed when its type is a value type.</param>
+    /// <param name="buffer">The buffer that holds the member's value.</param>
+    /// <remarks>
+    /// The caller checks <see cref="CanSet" />. The value is assigned as <see cref="SetValue" /> would assign it boxed.
+    /// </remarks>
+    internal void AssignValue(object target, MemberBuffer buffer) =>
+        _binder.Assign(this, target, buffer);
+
+    /// <summary>
+    /// Gets the member's value held in a member buffer, typed as <see cref="object" />.
+    /// </summary>
+    /// <param name="buffer">The buffer that holds the member's value.</param>
+    /// <returns>
+    /// The value, boxed when it is of a value type, or the <see cref="ObjectPopulation" /> it was read into, or
+    /// <see langword="null" />.
+    /// </returns>
+    internal object? GetBufferedValue(MemberBuffer buffer) =>
+        _binder.GetBufferedValue(this, buffer);
+
+    /// <summary>
+    /// Creates the expression that produces the member's value held in a member buffer as the argument of a constructor
+    /// parameter of a given type, for a construction plan.
+    /// </summary>
+    /// <param name="buffer">The expression that produces the member buffer.</param>
+    /// <param name="parameterType">The type of the constructor parameter.</param>
+    /// <returns>The expression that produces the argument.</returns>
+    /// <remarks>
+    /// A value held as its bytes is read as the member's type when that is the parameter's type. Any other value is
+    /// boxed, when it is held as its bytes, and converted from <see cref="object" /> with
+    /// <see cref="ConvertFromObject" />, exactly as the boxed value always was, so that a parameter whose type differs
+    /// from the member's is given the same argument, or fails with the same exception, as before.
+    /// </remarks>
+    internal Expression CreateArgumentExpression(Expression buffer, Type parameterType)
+    {
+        if (RawLength == 0)
+            return ConvertFromObject(Expression.Call(buffer, s_getReference, Expression.Constant(SlotIndex)), parameterType);
+
+        Expression raw = Expression.Call(buffer, s_getRaw.MakeGenericMethod(PropertyType), Expression.Constant(RawOffset));
+        return parameterType == PropertyType
+            ? raw
+            : ConvertFromObject(Expression.Convert(raw, typeof(object)), parameterType);
+    }
+
+    /// <summary>
+    /// Creates the binder of the member, closed over the member's type.
+    /// </summary>
+    /// <returns>The binder.</returns>
+    private Binder CreateBinder() =>
+        (Binder)s_createTypedBinder.MakeGenericMethod(PropertyType).Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, [this], culture: null)!;
+
+    /// <summary>
+    /// Creates the binder of a member of type <typeparamref name="TValue" />, choosing whether a member buffer holds
+    /// its value as its bytes or as a reference.
+    /// </summary>
+    /// <typeparam name="TValue">The member type.</typeparam>
+    /// <param name="property">The member.</param>
+    /// <returns>The binder.</returns>
+    private static Binder CreateTypedBinder<TValue>(PropertyMetadata property)
+    {
+        Action<object, TValue>? setter = property.CanSet ? property.BuildSetter<TValue>() : null;
+        var converter = new TypedConverter<TValue>(property.Converter);
+
+        return converter.IsTyped && !RuntimeHelpers.IsReferenceOrContainsReferences<TValue>() && property.Converter is not IPopulatingConverter
+            ? new RawBinder<TValue>(converter, setter)
+            : new ReferenceBinder<TValue>(converter, setter);
+    }
+
+    /// <summary>
+    /// Compiles the member writer, typed as the member's type.
+    /// </summary>
+    /// <typeparam name="TValue">The member type.</typeparam>
+    /// <returns>A delegate that assigns the member on a boxed target.</returns>
+    /// <remarks>
+    /// The value needs no conversion, since it is of the member's type; <see cref="Binder.SetValue" /> applies the
+    /// conversion from <see cref="object" /> for a value that is not.
+    /// </remarks>
+    private Action<object, TValue> BuildSetter<TValue>()
+    {
+        ParameterExpression target = Expression.Parameter(typeof(object), "target");
+        ParameterExpression value = Expression.Parameter(typeof(TValue), "value");
+        MemberExpression member = _property is not null
+            ? Expression.Property(TypedTarget(target), _property)
+            : Expression.Field(TypedTarget(target), _field!);
+
+        return Expression.Lambda<Action<object, TValue>>(Expression.Assign(member, value), target, value).Compile();
+    }
+}

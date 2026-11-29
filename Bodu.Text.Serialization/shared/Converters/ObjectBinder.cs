@@ -44,16 +44,15 @@ internal static class ObjectBinder
     /// construction and member assignment.
     /// </summary>
     /// <param name="metadata">The type metadata.</param>
-    /// <param name="values">The read member values, indexed by member slot.</param>
-    /// <param name="present">Whether each member slot was read from the input.</param>
+    /// <param name="buffer">The buffer holding the read members.</param>
     /// <returns>The constructed instance, boxed when the type is a value type, before any member is assigned.</returns>
     /// <remarks>
-    /// For a parameterized constructor the bound arguments are gathered from <paramref name="values" /> (falling back
+    /// For a parameterized constructor the bound arguments are gathered from <paramref name="buffer" /> (falling back
     /// to each parameter's default), so an <see cref="IOnDeserializing" /> callback necessarily observes those
     /// arguments already applied; for a parameterless constructor the instance is created empty.
     /// </remarks>
-    internal static object Construct(TypeMetadata metadata, object?[] values, bool[] present) =>
-        metadata.Construct(values, present);
+    internal static object Construct(TypeMetadata metadata, MemberBuffer buffer) =>
+        metadata.Construct(buffer);
 
     /// <summary>
     /// Determines whether a member is read into an <see cref="ObjectPopulation" />, so that the members read for it are
@@ -95,8 +94,7 @@ internal static class ObjectBinder
     /// holds instead of being replaced.
     /// </summary>
     /// <param name="metadata">The type metadata, used to determine constructor binding and effective handling.</param>
-    /// <param name="values">The read member values, indexed by member slot.</param>
-    /// <param name="present">Whether each member slot was read from the input.</param>
+    /// <param name="buffer">The buffer holding the read members.</param>
     /// <param name="instance">The instance to assign on, boxed when the type is a value type.</param>
     /// <param name="preferredHandling">The serializer-wide object-creation handling.</param>
     /// <remarks>
@@ -114,49 +112,74 @@ internal static class ObjectBinder
     /// grow. In every other case the value is set through the member's setter, and a member without one keeps its
     /// value.
     /// </para>
+    /// <para>
+    /// These decisions depend only on the type and <paramref name="preferredHandling" />, so they are taken once, by
+    /// the type's <see cref="TypeMetadata.AssignmentPlan" />, which lists the members to assign in write order. A
+    /// member whose handling is not <see cref="ObjectCreationHandling.Populate" /> is assigned from the buffer through
+    /// its typed setter, so its value is not boxed; a member under <see cref="ObjectCreationHandling.Populate" /> is
+    /// assigned as its value typed as <see cref="object" />, which is what the population paths inspect.
+    /// </para>
     /// </remarks>
-    internal static void AssignMembers(TypeMetadata metadata, object?[] values, bool[] present, object instance, ObjectCreationHandling preferredHandling)
+    internal static void AssignMembers(TypeMetadata metadata, MemberBuffer buffer, object instance, ObjectCreationHandling preferredHandling)
     {
-        bool skipConstructorBound = metadata.UsesParameterizedConstructor;
-        foreach (PropertyMetadata property in metadata.Properties)
+        TypeMetadata.AssignmentPlan plan = metadata.GetAssignmentPlan(preferredHandling);
+        ReadOnlySpan<PropertyMetadata> members = plan.Members;
+        ReadOnlySpan<bool> populates = plan.Populates;
+        for (int i = 0; i < members.Length; i++)
         {
-            if (!present[property.SlotIndex])
-                continue;
-
-            if (skipConstructorBound && property.ConstructorParameterIndex >= 0)
+            PropertyMetadata property = members[i];
+            if (!buffer.IsPresent(property.SlotIndex))
                 continue;
 
             // A member is read into an ObjectPopulation only when its effective handling is Populate, by the rule
             // ObjectBinder.PopulatesObject applies, so every other member skips both population paths.
-            object? value = values[property.SlotIndex];
-            ObjectCreationHandling handling = property.CreationHandling ?? metadata.CreationHandling ?? preferredHandling;
-            if (handling == ObjectCreationHandling.Populate)
+            if (populates[i])
+                AssignPopulated(property, property.GetBufferedValue(buffer), instance);
+            else
+                property.AssignValue(instance, buffer);
+        }
+    }
+
+    /// <summary>
+    /// Assigns the read value of a member whose effective handling is <see cref="ObjectCreationHandling.Populate" />,
+    /// reading it into the value the member already holds where that is possible.
+    /// </summary>
+    /// <param name="property">The member being assigned.</param>
+    /// <param name="value">
+    /// The member's read value, boxed when it is of a value type, or the <see cref="ObjectPopulation" /> it was read
+    /// into.
+    /// </param>
+    /// <param name="instance">The instance to assign on, boxed when the type is a value type.</param>
+    /// <remarks>
+    /// The members read into an <see cref="ObjectPopulation" /> are set on the object the member holds, or on a new
+    /// instance when it holds none; any other value is merged into the collection or dictionary the member holds when
+    /// that can grow, and set through the member's setter otherwise.
+    /// </remarks>
+    private static void AssignPopulated(PropertyMetadata property, object? value, object instance)
+    {
+        if (value is ObjectPopulation population)
+        {
+            object? existing = property.GetValue(instance);
+            if (existing is not null)
             {
-                if (value is ObjectPopulation population)
-                {
-                    object? existing = property.GetValue(instance);
-                    if (existing is not null)
-                    {
-                        population.Populate(existing);
+                population.Populate(existing);
 
-                        // A value-type member returned a boxed copy, which now holds the read members and must be stored.
-                        if (property.PropertyType.IsValueType)
-                            property.SetValue(instance, existing);
+                // A value-type member returned a boxed copy, which now holds the read members and must be stored.
+                if (property.PropertyType.IsValueType)
+                    property.SetValue(instance, existing);
 
-                        continue;
-                    }
-
-                    value = population.Create();
-                }
-                else if (TryPopulate(property, instance, value))
-                {
-                    continue;
-                }
+                return;
             }
 
-            if (property.CanSet)
-                property.SetValue(instance, value);
+            value = population.Create();
         }
+        else if (TryPopulate(property, instance, value))
+        {
+            return;
+        }
+
+        if (property.CanSet)
+            property.SetValue(instance, value);
     }
 
     /// <summary>

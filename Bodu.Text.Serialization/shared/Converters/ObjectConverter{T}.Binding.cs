@@ -27,7 +27,14 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 // format applies one construction, callback, and extension-data binding order.
 internal sealed partial class ObjectConverter<T>
 {
+    /// <summary>The metadata of <typeparamref name="T" /> under the options this converter last read with, or <see langword="null" /> before its first read.</summary>
+    private ReadMetadata? _readMetadata;
+
     /// <inheritdoc />
+    /// <remarks>
+    /// The members are read into a <see cref="MemberBuffer" /> the thread lends for the read and takes back once the
+    /// instance is bound, or once the read fails, clearing what it holds.
+    /// </remarks>
     public override T Read(ref FormatReader reader, Type typeToConvert, FormatOptions options)
     {
         ThrowHelper.ThrowIfNull(options);
@@ -37,22 +44,37 @@ internal sealed partial class ObjectConverter<T>
             return default!;
 #endif
 
-        TypeMetadata metadata = ReadMembers(ref reader, options, out object?[] values, out bool[] present, out Dictionary<string, FormatExtensionValue?>? extensionEntries);
+        TypeMetadata metadata = StartMembers(ref reader, options);
+        MemberBuffer buffer = MemberBuffer.Rent(metadata);
+        try
+        {
+            ReadMembers(ref reader, options, metadata, buffer, out Dictionary<string, FormatExtensionValue?>? extensionEntries);
 
-        // Keep the constructed instance boxed through every mutation. For a value type, unboxing to a local T and then
-        // passing it to the assignment helpers re-boxes a throwaway copy, so all settable-member and extension-data
-        // writes (and any mutating deserialization callback) would be silently lost. Threading the single box through
-        // and unboxing only at the return preserves those writes.
-        object instance = ObjectBinder.Construct(metadata, values, present);
-        Bind(metadata, values, present, extensionEntries, instance, options);
-        return (T)instance;
+            // Keep the constructed instance boxed through every mutation. For a value type, unboxing to a local T and
+            // then passing it to the assignment helpers re-boxes a throwaway copy, so all settable-member and
+            // extension-data writes (and any mutating deserialization callback) would be silently lost. Threading the
+            // single box through and unboxing only at the return preserves those writes.
+            object instance = ObjectBinder.Construct(metadata, buffer);
+            Bind(metadata, buffer, extensionEntries, instance, options);
+            return (T)instance;
+        }
+        finally
+        {
+            MemberBuffer.Return(buffer);
+        }
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The members are read into a <see cref="MemberBuffer" /> of the population's own, since they are bound only once
+    /// the population's owner exists.
+    /// </remarks>
     ObjectPopulation IPopulatingConverter.ReadPopulation(ref FormatReader reader, FormatOptions options)
     {
-        TypeMetadata metadata = ReadMembers(ref reader, options, out object?[] values, out bool[] present, out Dictionary<string, FormatExtensionValue?>? extensionEntries);
-        return new Population(metadata, values, present, extensionEntries, options);
+        TypeMetadata metadata = StartMembers(ref reader, options);
+        var buffer = new MemberBuffer(metadata);
+        ReadMembers(ref reader, options, metadata, buffer, out Dictionary<string, FormatExtensionValue?>? extensionEntries);
+        return new Population(metadata, buffer, extensionEntries, options);
     }
 
     /// <summary>
@@ -60,8 +82,7 @@ internal sealed partial class ObjectConverter<T>
     /// the unmatched entries to its extension data, and runs its <see cref="IOnDeserialized" /> callback.
     /// </summary>
     /// <param name="metadata">The type metadata.</param>
-    /// <param name="values">The read member values, indexed by member slot.</param>
-    /// <param name="present">Whether each member slot was read from the input.</param>
+    /// <param name="buffer">The buffer holding the read members.</param>
     /// <param name="extensionEntries">The entries no member matched, or <see langword="null" />.</param>
     /// <param name="instance">
     /// The instance to bind to, boxed when its type is a value type: a new one, or the one a populated member holds.
@@ -69,16 +90,38 @@ internal sealed partial class ObjectConverter<T>
     /// <param name="options">The serializer options.</param>
     private static void Bind(
         TypeMetadata metadata,
-        object?[] values,
-        bool[] present,
+        MemberBuffer buffer,
         Dictionary<string, FormatExtensionValue?>? extensionEntries,
         object instance,
         FormatOptions options)
     {
         (instance as IOnDeserializing)?.OnDeserializing();
-        ObjectBinder.AssignMembers(metadata, values, present, instance, options.PreferredObjectCreationHandling);
+        ObjectBinder.AssignMembers(metadata, buffer, instance, options.PreferredObjectCreationHandling);
         PopulateExtensionData(metadata, instance, extensionEntries);
         (instance as IOnDeserialized)?.OnDeserialized();
+    }
+
+    /// <summary>
+    /// Gets the metadata of <typeparamref name="T" /> under the supplied options, as
+    /// <see cref="FormatOptions.GetTypeMetadata" /> returns it, without looking it up again when the options are those
+    /// this converter last read with.
+    /// </summary>
+    /// <param name="options">The serializer options.</param>
+    /// <returns>The metadata of <typeparamref name="T" />.</returns>
+    /// <remarks>
+    /// The options cache one metadata per type, so the remembered metadata is the one the lookup would return. A
+    /// converter read with other options looks their metadata up and remembers that instead; the pair is replaced as a
+    /// whole, so a converter read on several threads at once never pairs one options instance with another's metadata.
+    /// </remarks>
+    private TypeMetadata GetReadMetadata(FormatOptions options)
+    {
+        ReadMetadata? cached = Volatile.Read(ref _readMetadata);
+        if (cached is not null && ReferenceEquals(cached.Options, options))
+            return cached.Metadata;
+
+        TypeMetadata metadata = options.GetTypeMetadata(typeof(T));
+        Volatile.Write(ref _readMetadata, new ReadMetadata(options, metadata));
+        return metadata;
     }
 
 #if YAML
@@ -152,11 +195,8 @@ internal sealed partial class ObjectConverter<T>
         /// <summary>The metadata of <typeparamref name="T" />.</summary>
         private readonly TypeMetadata _metadata;
 
-        /// <summary>The read member values, indexed by member slot.</summary>
-        private readonly object?[] _values;
-
-        /// <summary>Whether each member slot was read from the input.</summary>
-        private readonly bool[] _present;
+        /// <summary>The buffer holding the read members, which is the population's own.</summary>
+        private readonly MemberBuffer _buffer;
 
         /// <summary>The entries no member matched, or <see langword="null" />.</summary>
         private readonly Dictionary<string, FormatExtensionValue?>? _extensionEntries;
@@ -168,20 +208,17 @@ internal sealed partial class ObjectConverter<T>
         /// Initializes a new instance of the <see cref="Population" /> class.
         /// </summary>
         /// <param name="metadata">The metadata of <typeparamref name="T" />.</param>
-        /// <param name="values">The read member values, indexed by member slot.</param>
-        /// <param name="present">Whether each member slot was read from the input.</param>
+        /// <param name="buffer">The buffer holding the read members, which the population keeps.</param>
         /// <param name="extensionEntries">The entries no member matched, or <see langword="null" />.</param>
         /// <param name="options">The serializer options.</param>
         internal Population(
             TypeMetadata metadata,
-            object?[] values,
-            bool[] present,
+            MemberBuffer buffer,
             Dictionary<string, FormatExtensionValue?>? extensionEntries,
             FormatOptions options)
         {
             _metadata = metadata;
-            _values = values;
-            _present = present;
+            _buffer = buffer;
             _extensionEntries = extensionEntries;
             _options = options;
         }
@@ -189,13 +226,45 @@ internal sealed partial class ObjectConverter<T>
         /// <inheritdoc />
         internal override object Create()
         {
-            object instance = ObjectBinder.Construct(_metadata, _values, _present);
-            Bind(_metadata, _values, _present, _extensionEntries, instance, _options);
+            object instance = ObjectBinder.Construct(_metadata, _buffer);
+            Bind(_metadata, _buffer, _extensionEntries, instance, _options);
             return instance;
         }
 
         /// <inheritdoc />
         internal override void Populate(object instance) =>
-            Bind(_metadata, _values, _present, _extensionEntries, instance, _options);
+            Bind(_metadata, _buffer, _extensionEntries, instance, _options);
+    }
+
+    /// <summary>
+    /// Pairs serializer options with the metadata of <typeparamref name="T" /> they resolve, so that a converter
+    /// remembers both as one.
+    /// </summary>
+    [RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
+    private sealed class ReadMetadata
+    {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ReadMetadata" /> class.
+        /// </summary>
+        /// <param name="options">The serializer options.</param>
+        /// <param name="metadata">The metadata of <typeparamref name="T" /> the options resolve.</param>
+        internal ReadMetadata(FormatOptions options, TypeMetadata metadata)
+        {
+            Options = options;
+            Metadata = metadata;
+        }
+
+        /// <summary>
+        /// Gets the serializer options.
+        /// </summary>
+        /// <value>The options.</value>
+        internal FormatOptions Options { get; }
+
+        /// <summary>
+        /// Gets the metadata of <typeparamref name="T" /> the options resolve.
+        /// </summary>
+        /// <value>The metadata.</value>
+        internal TypeMetadata Metadata { get; }
     }
 }

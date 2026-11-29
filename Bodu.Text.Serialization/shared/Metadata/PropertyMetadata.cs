@@ -42,9 +42,6 @@ internal sealed partial class PropertyMetadata
     /// <summary>The member reader and writer, typed as the member's type, built on a compiled reader that replaces per-call reflection invoke on the serialization hot paths.</summary>
     private readonly Accessor _accessor;
 
-    /// <summary>The compiled member writer, or <see langword="null" /> when the member cannot be assigned.</summary>
-    private readonly Action<object, object?>? _setter;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="PropertyMetadata" /> class.
     /// </summary>
@@ -95,7 +92,7 @@ internal sealed partial class PropertyMetadata
         DefaultValue = defaultValue;
         DefaultTypeValue = PropertyType.IsValueType ? Activator.CreateInstance(PropertyType) : null;
         _accessor = CreateAccessor();
-        _setter = CanSet ? BuildSetter() : null;
+        _binder = CreateBinder();
     }
 
     /// <summary>
@@ -235,7 +232,7 @@ internal sealed partial class PropertyMetadata
     /// <param name="target">The object to assign on.</param>
     /// <param name="value">The value to assign.</param>
     internal void SetValue(object target, object? value) =>
-        _setter!(target, value);
+        _binder.SetValue(target, value);
 
     /// <summary>
     /// Compiles the member reader, typed as the member's type, and wraps it in the accessor of that type.
@@ -255,32 +252,6 @@ internal sealed partial class PropertyMetadata
 
         Delegate getter = Expression.Lambda(typeof(Func<,>).MakeGenericType(typeof(object), PropertyType), member, target).Compile();
         return (Accessor)Activator.CreateInstance(typeof(Accessor<>).MakeGenericType(PropertyType), getter, Converter)!;
-    }
-
-    /// <summary>
-    /// Compiles the member writer.
-    /// </summary>
-    /// <returns>A delegate that assigns the member on a boxed target.</returns>
-    /// <remarks>
-    /// A <see langword="null" /> value assigns the member type's default when the member is a non-nullable value type,
-    /// matching the documented coercion of <see cref="PropertyInfo.SetValue(object, object)" />.
-    /// </remarks>
-    private Action<object, object?> BuildSetter()
-    {
-        ParameterExpression target = Expression.Parameter(typeof(object), "target");
-        ParameterExpression value = Expression.Parameter(typeof(object), "value");
-        MemberExpression member = _property is not null
-            ? Expression.Property(TypedTarget(target), _property)
-            : Expression.Field(TypedTarget(target), _field!);
-
-        Expression converted = PropertyType.IsValueType && Nullable.GetUnderlyingType(PropertyType) is null
-            ? Expression.Condition(
-                Expression.ReferenceEqual(value, Expression.Constant(null)),
-                Expression.Default(PropertyType),
-                Expression.Convert(value, PropertyType))
-            : Expression.Convert(value, PropertyType);
-
-        return Expression.Lambda<Action<object, object?>>(Expression.Assign(member, converted), target, value).Compile();
     }
 
     /// <summary>

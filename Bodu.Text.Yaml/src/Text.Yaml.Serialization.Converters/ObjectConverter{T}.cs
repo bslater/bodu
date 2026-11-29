@@ -31,40 +31,51 @@ internal sealed partial class ObjectConverter<T>
     : YamlConverter<T>, IPopulatingConverter
 {
     /// <summary>
-    /// Reads the members of the mapping at the reader's position into slot-indexed buffers, without constructing an
-    /// instance.
+    /// Checks that the reader is on a mapping that can be read as a <typeparamref name="T" />, before its members are
+    /// read.
     /// </summary>
     /// <param name="reader">The reader, positioned on the mapping's start token.</param>
     /// <param name="options">The serializer options.</param>
-    /// <param name="values">When this method returns, each member's read value at its metadata slot.</param>
-    /// <param name="present">When this method returns, whether each member slot was read from the input.</param>
-    /// <param name="extensionEntries">
-    /// When this method returns, the entries no member matched, or <see langword="null" /> when there are none.
-    /// </param>
     /// <returns>The metadata of <typeparamref name="T" />.</returns>
     /// <exception cref="YamlSerializationException">
-    /// The reader is not on a mapping, <typeparamref name="T" /> cannot be constructed, a member's value cannot be
-    /// read, a key maps to no member while unmapped members are disallowed, or a required member is missing.
+    /// The reader is not on a mapping, or <typeparamref name="T" /> cannot be constructed.
     /// </exception>
-    private static TypeMetadata ReadMembers(
-        ref Utf8YamlReader reader,
-        YamlSerializerOptions options,
-        out object?[] values,
-        out bool[] present,
-        out Dictionary<string, object?>? extensionEntries)
+    private TypeMetadata StartMembers(ref Utf8YamlReader reader, YamlSerializerOptions options)
     {
         if (reader.TokenType != YamlTokenType.StartMapping)
             throw new YamlSerializationException(YamlResourceStrings.Op_Invalid_YamlExpectedMapping);
 
-        TypeMetadata metadata = options.GetTypeMetadata(typeof(T));
+        TypeMetadata metadata = GetReadMetadata(options);
         if (!metadata.CanConstruct)
             throw new YamlSerializationException(string.Format(CultureInfo.CurrentCulture, YamlResourceStrings.Op_Invalid_YamlTypeNotInstantiable, typeof(T)));
 
-        // Slot-indexed flat buffers hold each member's read value at its metadata slot; present distinguishes an
-        // absent member from a read null. Duplicate keys are governed by the reader's duplicate-key policy, so a key
-        // that survives it (last-wins) overwrites the earlier read value rather than failing here.
-        values = new object?[metadata.PropertyCount];
-        present = new bool[metadata.PropertyCount];
+        return metadata;
+    }
+
+    /// <summary>
+    /// Reads the members of the mapping at the reader's position into a member buffer, without constructing an
+    /// instance.
+    /// </summary>
+    /// <param name="reader">The reader, positioned on the mapping's start token.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <param name="metadata">The metadata of <typeparamref name="T" />.</param>
+    /// <param name="buffer">The buffer that receives each member's read value, and records that it was read.</param>
+    /// <param name="extensionEntries">
+    /// When this method returns, the entries no member matched, or <see langword="null" /> when there are none.
+    /// </param>
+    /// <exception cref="YamlSerializationException">
+    /// A member's value cannot be read, a key maps to no member while unmapped members are disallowed, or a required
+    /// member is missing.
+    /// </exception>
+    private static void ReadMembers(
+        ref Utf8YamlReader reader,
+        YamlSerializerOptions options,
+        TypeMetadata metadata,
+        MemberBuffer buffer,
+        out Dictionary<string, object?>? extensionEntries)
+    {
+        // Duplicate keys are governed by the reader's duplicate-key policy, so a key that survives it (last-wins)
+        // overwrites the earlier read value rather than failing here.
         extensionEntries = null;
         int cursor = 0;
         while (reader.Read() && reader.TokenType != YamlTokenType.EndMapping)
@@ -78,10 +89,12 @@ internal sealed partial class ObjectConverter<T>
                 // because the instance it holds can be reached only once this object exists.
                 // A failure's path names the key as the document spells it, which a case-insensitive match can differ
                 // from the member's own name.
-                values[property.SlotIndex] = reader.TokenType == YamlTokenType.StartMapping && ObjectBinder.PopulatesObject(metadata, property, options)
-                    ? ChildBinder.ReadPopulation(ref reader, (IPopulatingConverter)property.Converter, property.PropertyType, options, name)
-                    : ChildBinder.Read(ref reader, property.Converter, property.PropertyType, options, name);
-                present[property.SlotIndex] = true;
+                if (reader.TokenType == YamlTokenType.StartMapping && ObjectBinder.PopulatesObject(metadata, property, options))
+                    buffer.SetReference(property.SlotIndex, ChildBinder.ReadPopulation(ref reader, (IPopulatingConverter)property.Converter, property.PropertyType, options, name));
+                else
+                    ChildBinder.ReadMember(ref reader, property, options, buffer, name);
+
+                buffer.SetPresent(property.SlotIndex);
             }
             else if (metadata.ExtensionData is not null)
             {
@@ -99,10 +112,10 @@ internal sealed partial class ObjectConverter<T>
             }
         }
 
-        foreach (PropertyMetadata property in metadata.Properties)
+        foreach (PropertyMetadata property in metadata.RequiredProperties)
         {
             // The missing member's name starts the path, so each enclosing member's binder prepends its own.
-            if (property.IsRequired && !present[property.SlotIndex])
+            if (!buffer.IsPresent(property.SlotIndex))
             {
                 throw new YamlSerializationException(string.Format(
                     CultureInfo.CurrentCulture, YamlResourceStrings.Op_Invalid_YamlMissingRequiredMember, property.WireName, typeof(T)))
@@ -111,8 +124,6 @@ internal sealed partial class ObjectConverter<T>
                 };
             }
         }
-
-        return metadata;
     }
 
     /// <inheritdoc />

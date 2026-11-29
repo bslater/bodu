@@ -11,6 +11,13 @@ using System.Reflection;
 using System.Text;
 #endif
 using Bodu.Text.Serialization;
+#if BENCODE
+using Bodu.Text.Bencode.Serialization.Converters;
+#elif TOML
+using Bodu.Text.Toml.Serialization.Converters;
+#elif YAML
+using Bodu.Text.Yaml.Serialization.Converters;
+#endif
 
 #if BENCODE
 namespace Bodu.Text.Bencode.Serialization.Metadata;
@@ -31,7 +38,7 @@ namespace Bodu.Text.Yaml.Serialization.Metadata;
 /// </remarks>
 [RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
 [RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
-internal sealed class TypeMetadata
+internal sealed partial class TypeMetadata
 {
     /// <summary>The serializable members, in write order.</summary>
     private readonly PropertyMetadata[] _properties;
@@ -54,8 +61,8 @@ internal sealed class TypeMetadata
     /// <summary>The default value supplied for each constructor parameter when its member is absent.</summary>
     private readonly object?[] _constructorDefaults;
 
-    /// <summary>The compiled construction plan, which takes the read member values and their presence, or <see langword="null" /> when the type cannot be constructed.</summary>
-    private readonly Func<object?[], bool[], object>? _factory;
+    /// <summary>The compiled construction plan, which takes the buffer holding the read members, or <see langword="null" /> when the type cannot be constructed.</summary>
+    private readonly Func<MemberBuffer, object>? _factory;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TypeMetadata" /> class.
@@ -105,6 +112,7 @@ internal sealed class TypeMetadata
         }
 
         _successors[properties.Length] = properties.Length;
+        InitializeReading(properties);
 
         // The plan reads each bound argument from its member's slot, so it is built once the slots are assigned.
         _factory = BuildFactory();
@@ -246,11 +254,10 @@ internal sealed class TypeMetadata
     /// Constructs an instance of the type from the read member values, passing a parameterized constructor each bound
     /// member's value, or the parameter's default when that member was not read.
     /// </summary>
-    /// <param name="values">The read member values, indexed by member slot.</param>
-    /// <param name="present">Whether each member slot was read from the input.</param>
+    /// <param name="buffer">The buffer holding the read members.</param>
     /// <returns>The new instance.</returns>
-    internal object Construct(object?[] values, bool[] present) =>
-        _factory is not null ? _factory(values, present) : Activator.CreateInstance(Type)!;
+    internal object Construct(MemberBuffer buffer) =>
+        _factory is not null ? _factory(buffer) : Activator.CreateInstance(Type)!;
 
     /// <summary>
     /// Determines whether the type declares a public parameterless constructor.
@@ -266,21 +273,21 @@ internal sealed class TypeMetadata
     /// <see cref="Activator.CreateInstance(Type)" /> on the deserialization hot path.
     /// </summary>
     /// <returns>
-    /// A delegate constructing an instance from the read member values and their presence, or <see langword="null" />
-    /// when the type has no construction plan (the <see cref="CanConstruct" /> guard rejects such types before
+    /// A delegate constructing an instance from the buffer holding the read members, or <see langword="null" /> when
+    /// the type has no construction plan (the <see cref="CanConstruct" /> guard rejects such types before
     /// construction).
     /// </returns>
     /// <remarks>
     /// A parameter bound to a member takes the member's read value, and the parameter's default when the member was not
     /// read; an unbound parameter takes its default. The plan reads them in place, so constructing an instance
-    /// allocates no argument array. A <see langword="null" /> argument assigns the parameter type's default for a
-    /// non-nullable value-type parameter, matching the documented coercion of reflection invocation. Compiled
-    /// expression trees fall back to the expression interpreter where runtime code generation is unavailable.
+    /// allocates no argument array, and reads a value the buffer holds as its bytes as the parameter's type when it is
+    /// the member's, so the argument is not boxed. A <see langword="null" /> argument assigns the parameter type's
+    /// default for a non-nullable value-type parameter, matching the documented coercion of reflection invocation.
+    /// Compiled expression trees fall back to the expression interpreter where runtime code generation is unavailable.
     /// </remarks>
-    private Func<object?[], bool[], object>? BuildFactory()
+    private Func<MemberBuffer, object>? BuildFactory()
     {
-        ParameterExpression values = Expression.Parameter(typeof(object?[]), "values");
-        ParameterExpression present = Expression.Parameter(typeof(bool[]), "present");
+        ParameterExpression buffer = Expression.Parameter(typeof(MemberBuffer), "buffer");
 
         if (_constructor is not null && _constructorParameters.Length > 0)
         {
@@ -288,25 +295,21 @@ internal sealed class TypeMetadata
             var arguments = new Expression[parameters.Length];
             for (int i = 0; i < parameters.Length; i++)
             {
-                Expression fallback = Expression.ArrayIndex(Expression.Constant(_constructorDefaults), Expression.Constant(i));
+                Type parameterType = parameters[i].ParameterType;
+                Expression fallback = PropertyMetadata.ConvertFromObject(
+                    Expression.ArrayIndex(Expression.Constant(_constructorDefaults), Expression.Constant(i)),
+                    parameterType);
                 PropertyMetadata? bound = _constructorParameters[i];
-                Expression item = bound is null
+                arguments[i] = bound is null
                     ? fallback
                     : Expression.Condition(
-                        Expression.ArrayIndex(present, Expression.Constant(bound.SlotIndex)),
-                        Expression.ArrayIndex(values, Expression.Constant(bound.SlotIndex)),
+                        Expression.Call(buffer, s_isPresent, Expression.Constant(bound.SlotIndex)),
+                        bound.CreateArgumentExpression(buffer, parameterType),
                         fallback);
-                Type parameterType = parameters[i].ParameterType;
-                arguments[i] = parameterType.IsValueType && Nullable.GetUnderlyingType(parameterType) is null
-                    ? Expression.Condition(
-                        Expression.ReferenceEqual(item, Expression.Constant(null)),
-                        Expression.Default(parameterType),
-                        Expression.Convert(item, parameterType))
-                    : Expression.Convert(item, parameterType);
             }
 
-            return Expression.Lambda<Func<object?[], bool[], object>>(
-                Expression.Convert(Expression.New(_constructor, arguments), typeof(object)), values, present).Compile();
+            return Expression.Lambda<Func<MemberBuffer, object>>(
+                Expression.Convert(Expression.New(_constructor, arguments), typeof(object)), buffer).Compile();
         }
 
         // Prefer the declared parameterless constructor so a struct that declares one has it invoked (Expression.New
@@ -320,6 +323,6 @@ internal sealed class TypeMetadata
 
         return construct is null
             ? null
-            : Expression.Lambda<Func<object?[], bool[], object>>(Expression.Convert(construct, typeof(object)), values, present).Compile();
+            : Expression.Lambda<Func<MemberBuffer, object>>(Expression.Convert(construct, typeof(object)), buffer).Compile();
     }
 }

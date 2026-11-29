@@ -4,8 +4,10 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Yaml.Reader;
+using Bodu.Text.Yaml.Serialization.Metadata;
 
 namespace Bodu.Text.Yaml.Serialization.Converters;
 
@@ -121,6 +123,42 @@ internal static class ChildBinder
         catch (Exception ex) when (ex is (FormatException and not YamlFormatException) or OverflowException or InvalidCastException or ArgumentException)
         {
             throw Wrap(ref reader, typeof(T), ex, IndexSegment(index));
+        }
+    }
+
+    /// <summary>
+    /// Reads the value of a member into the buffer that holds the members of the object being read, attaching the
+    /// member's path segment to any binding failure, as
+    /// <see cref="Read(ref Utf8YamlReader, YamlConverter, Type, YamlSerializerOptions, string)" /> does.
+    /// </summary>
+    /// <param name="reader">The reader positioned on the member value's first token.</param>
+    /// <param name="property">The member.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <param name="buffer">The buffer that receives the member's value.</param>
+    /// <param name="segment">The path segment for this child (the member's name as the document spells it).</param>
+    /// <exception cref="YamlSerializationException">The child cannot be bound to the member's type.</exception>
+    /// <remarks>
+    /// The value is read through the member's converter typed as the member's type when the converter has that form, so
+    /// a value-type value is held without boxing; only the converter can throw, so the failures handled are the
+    /// converter's, exactly as when the value is read as an object.
+    /// </remarks>
+    [RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
+    internal static void ReadMember(ref Utf8YamlReader reader, PropertyMetadata property, YamlSerializerOptions options, MemberBuffer buffer, string segment)
+    {
+        try
+        {
+            property.ReadValue(ref reader, options, buffer);
+        }
+        catch (YamlSerializationException ex)
+        {
+            reader.StampPosition(ex);
+            ex.Path = YamlSerializationException.CombinePath(segment, ex.Path);
+            throw;
+        }
+        catch (Exception ex) when (ex is (FormatException and not YamlFormatException) or OverflowException or InvalidCastException or ArgumentException)
+        {
+            throw Wrap(ref reader, property.PropertyType, ex, segment);
         }
     }
 
