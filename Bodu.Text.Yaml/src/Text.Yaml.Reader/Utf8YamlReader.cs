@@ -170,7 +170,8 @@ public ref struct Utf8YamlReader
     /// </value>
     internal readonly bool IsPlainUntaggedScalar =>
         _currentRow >= 0
-        && _rows[_currentRow] is { Kind: YamlReaderNodeKind.Scalar, ScalarStyle: YamlScalarStyle.Plain, Tag: 0 };
+        && _rows[_currentRow] is { Kind: YamlReaderNodeKind.Scalar, ScalarStyle: YamlScalarStyle.Plain }
+        && _store.TagOf(ref _rows[_currentRow]) == 0;
 
     /// <summary>
     /// Records the source position of the current token on a binding failure that carries none.

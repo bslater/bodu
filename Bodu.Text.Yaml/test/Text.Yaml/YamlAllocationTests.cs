@@ -38,6 +38,16 @@ public sealed class YamlAllocationTests
     private const int SerializeCallCount = 20;
 
     /// <summary>
+    /// Verifies that a parsed node takes forty bytes of row, its anchor and tag being held apart from the row and its
+    /// container and alias links sharing the scalar payload, so that a document's rows take forty bytes a node.
+    /// </summary>
+    [TestMethod]
+    public void YamlReaderRow_WhenLaidOut_ShouldTakeFortyBytes()
+    {
+        Assert.AreEqual(40, Unsafe.SizeOf<YamlReaderRow>());
+    }
+
+    /// <summary>
     /// Verifies that parsing a plain-scalar-heavy document into a <see cref="YamlDocument" /> stays within the
     /// recorded allocation baseline relative to the input size, pinning the allocation-free scalar resolver.
     /// </summary>

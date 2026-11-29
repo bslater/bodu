@@ -476,13 +476,14 @@ internal sealed partial class YamlParser
         if (anchor is not null)
         {
             ref YamlReaderRow r = ref _store[row];
+            int current = _store.AnchorOf(ref r);
 
             // A node already carrying a different anchor would mean two anchors were written for one node.
-            if (r.Anchor != 0 && !string.Equals(_store.NameAt(r.Anchor), anchor, StringComparison.Ordinal))
+            if (current != 0 && !string.Equals(_store.NameAt(current), anchor, StringComparison.Ordinal))
                 throw Error(YamlResourceStrings.Format_Invalid_YamlMultipleAnchors);
 
-            if (r.Anchor == 0)
-                r.Anchor = _store.AddName(anchor);
+            if (current == 0)
+                _store.SetAnchor(ref r, _store.AddName(anchor));
         }
 
         return row;
@@ -497,10 +498,10 @@ internal sealed partial class YamlParser
     private void ApplyProperties(int row, string? anchor, string? tag)
     {
         if (anchor is not null)
-            _store[row].Anchor = _store.AddName(anchor);
+            _store.SetAnchor(ref _store[row], _store.AddName(anchor));
 
         if (tag is not null)
-            _store[row].Tag = _store.AddName(tag);
+            _store.SetTag(ref _store[row], _store.AddName(tag));
     }
 
     /// <summary>
@@ -988,7 +989,7 @@ internal sealed partial class YamlParser
     private bool IsMergeKeyNode(int row)
     {
         ref YamlReaderRow r = ref _store[row];
-        return r.Kind == YamlReaderNodeKind.Scalar && r.ScalarStyle == YamlScalarStyle.Plain && r.Tag == 0
+        return r.Kind == YamlReaderNodeKind.Scalar && r.ScalarStyle == YamlScalarStyle.Plain && _store.TagOf(ref r) == 0
             && r.ValueKind == YamlValueKind.String && _store.GetSpan(r.GetText()).SequenceEqual("<<"u8);
     }
 

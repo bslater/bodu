@@ -13,17 +13,22 @@ namespace Bodu.Text.Yaml.Reader;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A row holds no object reference: text is held as a span of the store's source or decoded-text buffer, and anchor,
-/// tag and alias names as indices into the store's name table. The row is therefore copied, grown and returned to a
+/// A row holds no object reference: text is held as a span of the store's source or decoded-text buffer, and the anchor
+/// and tag of a node as an index into the store's node properties. The row is therefore copied, grown and returned to a
 /// pool as plain memory, and the garbage collector never scans a row buffer.
 /// </para>
 /// <para>
-/// The payload word comes first so that it is aligned without padding and the row takes 56 bytes.
+/// The payload word serves each kind of node: a scalar's value or text, a sequence's or mapping's child count and last
+/// child, and an alias's target and name. Every reader of a part of it tests the node's kind first. The word comes
+/// first, so that it is aligned without padding, and the row takes 40 bytes.
 /// </para>
 /// </remarks>
 internal struct YamlReaderRow
 {
-    /// <summary>The packed scalar payload. Integers and booleans are stored directly, floating-point values as their raw bits, and the text of a string scalar as a packed span (see <see cref="PackTextSpan" />) of the buffer <see cref="YamlReaderRowFlags.TextDecoded" /> selects.</summary>
+    /// <summary>The mask of the high half of <see cref="ScalarBits" />.</summary>
+    private const long HighHalf = unchecked((long)0xFFFFFFFF00000000UL);
+
+    /// <summary>The payload word. A scalar holds an integer or Boolean directly, a floating-point value as its raw bits, and the text of a string as a packed span (see <see cref="PackTextSpan" />) of the buffer <see cref="YamlReaderRowFlags.TextDecoded" /> selects; a sequence or mapping its <see cref="ChildCount" /> and <see cref="LastChild" />; an alias its <see cref="AliasTarget" /> and <see cref="AliasName" />.</summary>
     public long ScalarBits;
 
     /// <summary>The structural kind of the node.</summary>
@@ -44,20 +49,11 @@ internal struct YamlReaderRow
     /// <summary>The byte length of a plain scalar's source text, which begins at <see cref="Offset" />, when the scalar resolved to a value other than a string; otherwise zero.</summary>
     public int SourceLength;
 
-    /// <summary>The row index of the first child, or <c>-1</c> when the node has no children.</summary>
+    /// <summary>The row index of the first child, or <c>-1</c> when the node has no children, as a scalar or an alias never has.</summary>
     public int FirstChild;
-
-    /// <summary>The row index of the last child, kept for O(1) append during the build, or <c>-1</c> when empty.</summary>
-    public int LastChild;
 
     /// <summary>The row index of the next sibling, or <c>-1</c> when this is the last child of its parent.</summary>
     public int NextSibling;
-
-    /// <summary>For an alias row, the resolved target row index; otherwise <c>-1</c>.</summary>
-    public int AliasTarget;
-
-    /// <summary>The number of children: key/value pairs for a mapping, elements for a sequence.</summary>
-    public int ChildCount;
 
     /// <summary>The start of the decoded key text when this row is a mapping value, in the buffer <see cref="YamlReaderRowFlags.KeyDecoded" /> selects.</summary>
     public int KeyStart;
@@ -65,11 +61,8 @@ internal struct YamlReaderRow
     /// <summary>The byte length of the decoded key text when this row is a mapping value, or <c>-1</c> for a sequence element and the root, which have no key.</summary>
     public int KeyLength;
 
-    /// <summary>The one-based index in the store's name table of the anchor attached to this node, or zero when it is not anchored.</summary>
-    public int Anchor;
-
-    /// <summary>The one-based index in the store's name table of the verbatim tag attached to this node, or of the name an alias row refers to; zero when there is none.</summary>
-    public int Tag;
+    /// <summary>The one-based index in the store's node properties of the node's anchor and tag, or zero when it has neither.</summary>
+    public int Properties;
 
     /// <summary>
     /// Gets or sets the resolved scalar value kind, meaningful only when <see cref="Kind" /> is a scalar.
@@ -92,6 +85,57 @@ internal struct YamlReaderRow
     }
 
     /// <summary>
+    /// Gets or sets the number of children of a sequence or mapping: its key/value pairs or its elements.
+    /// </summary>
+    /// <value>
+    /// The child count, held in the low half of <see cref="ScalarBits" />; meaningful only for a sequence or mapping.
+    /// </value>
+    public int ChildCount
+    {
+        readonly get => (int)ScalarBits;
+        set => ScalarBits = (ScalarBits & HighHalf) | (uint)value;
+    }
+
+    /// <summary>
+    /// Gets or sets the row index of the last child of a sequence or mapping, kept for O(1) append during the build.
+    /// </summary>
+    /// <value>
+    /// The last child's row index, or <c>-1</c> when the container is empty, held in the high half of
+    /// <see cref="ScalarBits" />; meaningful only for a sequence or mapping.
+    /// </value>
+    public int LastChild
+    {
+        readonly get => (int)(ScalarBits >> 32);
+        set => ScalarBits = ((long)value << 32) | (uint)ScalarBits;
+    }
+
+    /// <summary>
+    /// Gets or sets the row index an alias resolves to.
+    /// </summary>
+    /// <value>
+    /// The resolved target row index, or <c>-1</c> until the alias is resolved, held in the low half of
+    /// <see cref="ScalarBits" />; meaningful only for an alias.
+    /// </value>
+    public int AliasTarget
+    {
+        readonly get => (int)ScalarBits;
+        set => ScalarBits = (ScalarBits & HighHalf) | (uint)value;
+    }
+
+    /// <summary>
+    /// Gets or sets the name an alias refers to.
+    /// </summary>
+    /// <value>
+    /// The one-based index of the name in the store's name table, or zero for an alias a merge injected, held in the
+    /// high half of <see cref="ScalarBits" />; meaningful only for an alias.
+    /// </value>
+    public int AliasName
+    {
+        readonly get => (int)(ScalarBits >> 32);
+        set => ScalarBits = ((long)value << 32) | (uint)ScalarBits;
+    }
+
+    /// <summary>
     /// Gets the high 32 bits of <see cref="ScalarBits" /> as the start offset of a string scalar's text span.
     /// </summary>
     /// <value>The zero-based byte offset of the scalar's text in its buffer.</value>
@@ -110,7 +154,8 @@ internal struct YamlReaderRow
     public readonly bool HasKey => KeyLength >= 0;
 
     /// <summary>
-    /// Creates a row with no children, no siblings, no key, no names and no alias target, of the given kind.
+    /// Creates a row of the given kind with no children, no siblings, no key, no properties and, for an alias, no
+    /// target.
     /// </summary>
     /// <param name="kind">The structural kind of the node.</param>
     /// <param name="offset">The byte offset in the source at which the node begins.</param>
@@ -121,10 +166,14 @@ internal struct YamlReaderRow
             Kind = kind,
             Offset = offset,
             FirstChild = -1,
-            LastChild = -1,
             NextSibling = -1,
-            AliasTarget = -1,
             KeyLength = -1,
+            ScalarBits = kind switch
+            {
+                YamlReaderNodeKind.Sequence or YamlReaderNodeKind.Mapping => HighHalf,
+                YamlReaderNodeKind.Alias => 0xFFFFFFFFL,
+                _ => 0,
+            },
         };
 
     /// <summary>

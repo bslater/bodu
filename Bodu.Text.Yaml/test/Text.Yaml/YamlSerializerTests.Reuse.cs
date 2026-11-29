@@ -168,6 +168,22 @@ public partial class YamlSerializerTests
         Assert.AreEqual(7, person.Age);
     }
 
+    /// <summary>
+    /// Verifies that the anchors and tags a deserialization's nodes carried are not carried into the next
+    /// deserialization on the thread, whose nodes carry other anchors, or none, at the same places.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenAPreviousDocumentCarriedTags_ShouldGiveTheNextDocumentsNodesOnlyTheirOwn()
+    {
+        List<string>? tagged = YamlSerializer.Deserialize<List<string>>("- !!str 1\n- &x !!str 2\n- *x\n");
+        List<long>? anchored = YamlSerializer.Deserialize<List<long>>("- &y 3\n- &x 4\n- *x\n- *y\n");
+        List<long>? plain = YamlSerializer.Deserialize<List<long>>("- 5\n- 6\n");
+
+        CollectionAssert.AreEqual(new[] { "1", "2", "2" }, tagged);
+        CollectionAssert.AreEqual(new long[] { 3, 4, 4, 3 }, anchored);
+        CollectionAssert.AreEqual(new long[] { 5, 6 }, plain);
+    }
+
     /// <summary>A POCO whose middle member is read by <see cref="NestedYamlConverter" />, which deserializes a second document.</summary>
     private sealed class NestedHost
     {

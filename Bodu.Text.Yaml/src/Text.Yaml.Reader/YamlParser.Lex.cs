@@ -1085,10 +1085,10 @@ internal sealed partial class YamlParser
     {
         int offset = _pos;
         string name = ReadName(1);
-        int tag = _store.AddName(name);
+        int alias = _store.AddName(name);
         ref YamlReaderRow row = ref _store.AddRow(YamlReaderNodeKind.Alias, offset, out int index);
         row.ScalarStyle = YamlScalarStyle.Plain;
-        row.Tag = tag;
+        row.AliasName = alias;
         return index;
     }
 
@@ -1179,8 +1179,7 @@ internal sealed partial class YamlParser
         row.ValueKind = kind;
         row.ScalarStyle = style;
         row.ScalarBits = bits;
-        row.Anchor = anchorName;
-        row.Tag = tagName;
+        SetProperties(ref row, anchorName, tagName);
         return index;
     }
 
@@ -1235,9 +1234,23 @@ internal sealed partial class YamlParser
         int tagName = tag is null ? 0 : _store.AddName(tag);
         ref YamlReaderRow row = ref _store.AddRow(kind, offset, out int index);
         row.ScalarStyle = YamlScalarStyle.Any;
-        row.Anchor = anchorName;
-        row.Tag = tagName;
+        SetProperties(ref row, anchorName, tagName);
         return index;
+    }
+
+    /// <summary>
+    /// Records the anchor and tag of a new node, which few nodes have.
+    /// </summary>
+    /// <param name="row">The node's row.</param>
+    /// <param name="anchorName">The one-based index of the anchor's name, or zero for none.</param>
+    /// <param name="tagName">The one-based index of the tag's name, or zero for none.</param>
+    private void SetProperties(ref YamlReaderRow row, int anchorName, int tagName)
+    {
+        if (anchorName != 0)
+            _store.SetAnchor(ref row, anchorName);
+
+        if (tagName != 0)
+            _store.SetTag(ref row, tagName);
     }
 
     /// <summary>

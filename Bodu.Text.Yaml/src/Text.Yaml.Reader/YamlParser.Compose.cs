@@ -44,7 +44,7 @@ internal sealed partial class YamlParser
             ref YamlReaderRow row = ref _store[i];
             if (row.Kind == YamlReaderNodeKind.Alias)
                 hasAliases = true;
-            else if (row.Tag != 0)
+            else if (row.Properties != 0 && _store.TagOf(ref row) != 0)
                 hasTags = true;
 
             if ((row.Flags & YamlReaderRowFlags.MergeKey) != 0)
@@ -263,7 +263,7 @@ internal sealed partial class YamlParser
                 {
                     // Only an alias can lead back to a node still being visited, so the child is the alias that closes
                     // the cycle, and its row's offset is where the alias is written.
-                    string anchor = _store.NameAt(_store[resolved].Anchor) ?? string.Empty;
+                    string anchor = _store.NameAt(_store.AnchorOf(ref _store[resolved])) ?? string.Empty;
                     throw ErrorAt(_store[child].Offset, string.Format(
                         CultureInfo.CurrentCulture, YamlResourceStrings.Format_Invalid_YamlCyclicAlias, anchor));
                 }
@@ -301,13 +301,14 @@ internal sealed partial class YamlParser
             ref YamlReaderRow r = ref _store[i];
 
             // The parser rejects a repeated anchor name where it is written, so each name here belongs to one row.
-            if (r.Anchor != 0)
-                anchors[_store.NameAt(r.Anchor)!] = i;
+            int anchor = _store.AnchorOf(ref r);
+            if (anchor != 0)
+                anchors[_store.NameAt(anchor)!] = i;
 
-            if (r.Kind == YamlReaderNodeKind.Alias && r.Tag != 0)
+            if (r.Kind == YamlReaderNodeKind.Alias && r.AliasName != 0)
             {
                 // The alias row's offset is where the alias is written, so the error points at it.
-                string name = _store.NameAt(r.Tag)!;
+                string name = _store.NameAt(r.AliasName)!;
                 if (!anchors.TryGetValue(name, out int target))
                 {
                     throw ErrorAt(r.Offset, string.Format(
@@ -584,11 +585,12 @@ internal sealed partial class YamlParser
         {
             ref YamlReaderRow r = ref _store[i];
 
-            // Alias rows reuse the tag field to carry the alias name, so they are never tag-coerced.
-            if (r.Tag == 0 || r.Kind == YamlReaderNodeKind.Alias)
+            // An alias carries no tag of its own; it names the node it refers to.
+            int tagName = r.Kind == YamlReaderNodeKind.Alias ? 0 : _store.TagOf(ref r);
+            if (tagName == 0)
                 continue;
 
-            string expanded = DecodeTagEscapes(ExpandTagHandle(_store.NameAt(r.Tag)!), r.Offset);
+            string expanded = DecodeTagEscapes(ExpandTagHandle(_store.NameAt(tagName)!), r.Offset);
             string? tag = NormalizeCoreTag(expanded);
 
             if (tag is null)

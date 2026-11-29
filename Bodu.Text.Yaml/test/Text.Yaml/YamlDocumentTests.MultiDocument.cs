@@ -261,6 +261,23 @@ public partial class YamlDocumentTests
     }
 
     /// <summary>
+    /// Verifies that documents of one stream that define the same anchor names, with tags, each resolve their aliases to
+    /// their own anchors and keep their own tags, the later documents' names and properties leaving the earlier
+    /// documents' as they were.
+    /// </summary>
+    [TestMethod]
+    public void ParseAllDocuments_WhenEachDocumentDefinesTheSameAnchors_ShouldResolveEachWithinItsDocument()
+    {
+        IReadOnlyList<YamlDocument> documents = YamlDocument.ParseAllDocuments(
+            "a: &x 1\nb: *x\nc: !!str 3\n---\na: &x !!str 2\nb: *x\nc: 3\n---\n- &y [1]\n- *y\n- &x !!int \"5\"\n- *x\n");
+
+        Assert.AreEqual(3, documents.Count);
+        Assert.AreEqual("""{"a":1,"b":1,"c":"3"}""", ToJson(documents[0].RootElement));
+        Assert.AreEqual("""{"a":"2","b":"2","c":3}""", ToJson(documents[1].RootElement));
+        Assert.AreEqual("""[[1],[1],5,5]""", ToJson(documents[2].RootElement));
+    }
+
+    /// <summary>
     /// Lists the keys of each document's root mapping, comma-separated, with any byte-order mark shown as
     /// <c>&lt;BOM&gt;</c> so that a failure names it.
     /// </summary>

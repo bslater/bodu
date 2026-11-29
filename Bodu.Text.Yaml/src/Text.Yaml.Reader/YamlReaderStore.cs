@@ -30,7 +30,7 @@ namespace Bodu.Text.Yaml.Reader;
 /// afterwards, which any number of threads may do at once.
 /// </para>
 /// </remarks>
-internal sealed class YamlReaderStore
+internal sealed partial class YamlReaderStore
 {
     /// <summary>The smallest row buffer the store rents.</summary>
     private const int MinimumRowCapacity = 16;
@@ -74,6 +74,12 @@ internal sealed class YamlReaderStore
 
     /// <summary>The number of names in <see cref="_names" />.</summary>
     private int _nameCount;
+
+    /// <summary>The anchors and tags of the nodes that have either, by the one-based index a row holds, or <see langword="null" /> until the first is added.</summary>
+    private NodeProperties[]? _properties;
+
+    /// <summary>The number of entries in <see cref="_properties" />.</summary>
+    private int _propertyCount;
 
     /// <summary>The cache through which a reader decodes property names, so that a key the document repeats is one string; <see langword="null" /> until the first property name is read.</summary>
     private KeyStringCache? _keys;
@@ -291,6 +297,8 @@ internal sealed class YamlReaderStore
         _textLength = other._textLength;
         _names = other._names;
         _nameCount = other._nameCount;
+        _properties = other._properties;
+        _propertyCount = other._propertyCount;
     }
 
     /// <summary>
@@ -373,6 +381,38 @@ internal sealed class YamlReaderStore
     /// <returns>The name, or <see langword="null" /> when <paramref name="index" /> is zero.</returns>
     internal string? NameAt(int index) =>
         index == 0 ? null : _names![index - 1];
+
+    /// <summary>
+    /// Gets the anchor of a node.
+    /// </summary>
+    /// <param name="row">The node's row.</param>
+    /// <returns>The one-based index of the anchor's name, or zero when the node has no anchor.</returns>
+    internal int AnchorOf(ref YamlReaderRow row) =>
+        row.Properties == 0 ? 0 : _properties![row.Properties - 1].Anchor;
+
+    /// <summary>
+    /// Gets the tag of a node.
+    /// </summary>
+    /// <param name="row">The node's row.</param>
+    /// <returns>The one-based index of the tag's name, or zero when the node has no tag.</returns>
+    internal int TagOf(ref YamlReaderRow row) =>
+        row.Properties == 0 ? 0 : _properties![row.Properties - 1].Tag;
+
+    /// <summary>
+    /// Sets the anchor of a node.
+    /// </summary>
+    /// <param name="row">The node's row.</param>
+    /// <param name="name">The one-based index of the anchor's name.</param>
+    internal void SetAnchor(ref YamlReaderRow row, int name) =>
+        PropertiesOf(ref row).Anchor = name;
+
+    /// <summary>
+    /// Sets the tag of a node.
+    /// </summary>
+    /// <param name="row">The node's row.</param>
+    /// <param name="name">The one-based index of the tag's name.</param>
+    internal void SetTag(ref YamlReaderRow row, int name) =>
+        PropertiesOf(ref row).Tag = name;
 
     /// <summary>
     /// Gets the bytes of a text.
@@ -491,7 +531,28 @@ internal sealed class YamlReaderStore
             names.AsSpan(0, _nameCount).Clear();
 
         _nameCount = 0;
+        _propertyCount = 0;
         ReleaseKeyCache();
+    }
+
+    /// <summary>
+    /// Gets the properties entry of a node, adding an empty one when the node has none.
+    /// </summary>
+    /// <param name="row">The node's row.</param>
+    /// <returns>A reference to the node's entry, valid until the next entry is added.</returns>
+    private ref NodeProperties PropertiesOf(ref YamlReaderRow row)
+    {
+        if (row.Properties == 0)
+        {
+            NodeProperties[] properties = _properties ??= new NodeProperties[8];
+            if (_propertyCount == properties.Length)
+                Array.Resize(ref _properties, properties.Length * 2);
+
+            _properties![_propertyCount] = default;
+            row.Properties = ++_propertyCount;
+        }
+
+        return ref _properties![row.Properties - 1];
     }
 
     /// <summary>
