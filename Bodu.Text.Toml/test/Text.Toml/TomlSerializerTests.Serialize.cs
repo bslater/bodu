@@ -284,6 +284,30 @@ public partial class TomlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a scalar root is rejected with <see cref="TomlSerializationException" /> each time it follows a
+    /// table root written with the same options, and that the table root is written again after it, so the root type
+    /// last found to map to a table answers only for itself.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenRootTypesAlternateOnOneOptionsInstance_ShouldRejectEachScalarRoot()
+    {
+        var options = new TomlSerializerOptions();
+        var table = new Dictionary<string, int> { ["a"] = 1 };
+
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.AreEqual("a = 1\n", TomlSerializer.Serialize(table, options));
+
+            TomlSerializationException ex = Assert.ThrowsExactly<TomlSerializationException>(() =>
+            {
+                _ = TomlSerializer.Serialize(42, options);
+            });
+
+            Assert.AreEqual("The root value of a TOML document must map to a table, but type 'System.Int32' does not.", ex.Message);
+        }
+    }
+
+    /// <summary>
     /// Verifies that serializing a boxed scalar typed as <see cref="object" /> at the document root throws
     /// <see cref="InvalidOperationException" /> from the writer's root state machine, because a TOML document root must
     /// be a table.

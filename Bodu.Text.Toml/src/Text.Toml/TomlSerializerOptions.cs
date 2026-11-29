@@ -83,6 +83,9 @@ public sealed partial class TomlSerializerOptions
     /// <summary>The representation used when writing a decimal value.</summary>
     private TomlDecimalHandling _decimalHandling = TomlDecimalHandling.Float;
 
+    /// <summary>The document root type <see cref="RootMapsToTable" /> last found to map to a table, or <see langword="null" />.</summary>
+    private Type? _lastTableRootType;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="TomlSerializerOptions" /> class with default (general-purpose)
     /// settings.
@@ -367,16 +370,47 @@ public sealed partial class TomlSerializerOptions
     /// with a supported key type); otherwise <see langword="false" />.
     /// </returns>
     /// <remarks>
+    /// <para>
     /// The classification resolves the type's converter and inspects its kind, so a user converter that produces a
     /// table is accepted at the root and a scalar, array, or enumeration converter is rejected. A
     /// <see cref="Nodes.TomlNode" /> root is also accepted, deferring the table-root check to the node, which enforces
     /// it when written; a <see cref="Document.TomlElement" />, <see cref="Document.TomlDocument" />, or
     /// <see cref="object" /> root likewise defers to the writer's own root state machine, because the written kind is
     /// known only at write time.
+    /// </para>
+    /// <para>
+    /// Resolving the converter makes the options read-only, so a type's answer holds for the life of the options. The
+    /// last type found to map to a table is kept and answered without resolving its converter again, since a serializer
+    /// writes one root type after another of the same type; a type that does not map to one fails its write, so it is
+    /// not kept.
+    /// </para>
     /// </remarks>
     [RequiresUnreferencedCode(TomlTrimming.RequiresUnreferencedCodeMessage)]
     [RequiresDynamicCode(TomlTrimming.RequiresDynamicCodeMessage)]
     internal bool RootMapsToTable(Type type)
+    {
+        if (ReferenceEquals(type, _lastTableRootType))
+            return true;
+
+        if (!ClassifyRootAsTable(type))
+            return false;
+
+        _lastTableRootType = type;
+        return true;
+    }
+
+    /// <summary>
+    /// Determines, without the cache <see cref="RootMapsToTable" /> keeps, whether a document root type maps to a TOML
+    /// table.
+    /// </summary>
+    /// <param name="type">The candidate document root type.</param>
+    /// <returns>
+    /// <see langword="true" /> when <paramref name="type" /> is serialized as a table, or defers the check to the value
+    /// or the writer; otherwise <see langword="false" />.
+    /// </returns>
+    [RequiresUnreferencedCode(TomlTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(TomlTrimming.RequiresDynamicCodeMessage)]
+    private bool ClassifyRootAsTable(Type type)
     {
         if (typeof(Nodes.TomlNode).IsAssignableFrom(type))
             return true;
