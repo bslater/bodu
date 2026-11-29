@@ -36,6 +36,10 @@ internal sealed partial class PropertyMetadata
     private static readonly MethodInfo s_getRaw =
         typeof(MemberBuffer).GetMethod(nameof(MemberBuffer.GetRaw), BindingFlags.NonPublic | BindingFlags.Instance)!;
 
+    /// <summary>The method of <see cref="MemberBuffer" /> that gets a value held as its bytes boxed, which a construction plan closes over the member's type to convert the value to a parameter of another type.</summary>
+    private static readonly MethodInfo s_getRawBoxed =
+        typeof(MemberBuffer).GetMethod(nameof(MemberBuffer.GetRawBoxed), BindingFlags.NonPublic | BindingFlags.Instance)!;
+
     /// <summary>The method of <see cref="MemberBuffer" /> that gets a value held as a reference.</summary>
     private static readonly MethodInfo s_getReference =
         typeof(MemberBuffer).GetMethod(nameof(MemberBuffer.GetReference), BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -130,19 +134,19 @@ internal sealed partial class PropertyMetadata
     /// <returns>The expression that produces the argument.</returns>
     /// <remarks>
     /// A value held as its bytes is read as the member's type when that is the parameter's type. Any other value is
-    /// boxed, when it is held as its bytes, and converted from <see cref="object" /> with
-    /// <see cref="ConvertFromObject" />, exactly as the boxed value always was, so that a parameter whose type differs
-    /// from the member's is given the same argument, or fails with the same exception, as before.
+    /// boxed, when it is held as its bytes, by <see cref="MemberBuffer.GetRawBoxed{T}(int)" />, and converted from
+    /// <see cref="object" /> with <see cref="ConvertFromObject" />, exactly as the boxed value always was, so that a
+    /// parameter whose type differs from the member's is given the same argument, or fails with the same exception, as
+    /// before.
     /// </remarks>
     internal Expression CreateArgumentExpression(Expression buffer, Type parameterType)
     {
         if (RawLength == 0)
             return ConvertFromObject(Expression.Call(buffer, s_getReference, Expression.Constant(SlotIndex)), parameterType);
 
-        Expression raw = Expression.Call(buffer, s_getRaw.MakeGenericMethod(PropertyType), Expression.Constant(RawOffset));
         return parameterType == PropertyType
-            ? raw
-            : ConvertFromObject(Expression.Convert(raw, typeof(object)), parameterType);
+            ? Expression.Call(buffer, s_getRaw.MakeGenericMethod(PropertyType), Expression.Constant(RawOffset))
+            : ConvertFromObject(Expression.Call(buffer, s_getRawBoxed.MakeGenericMethod(PropertyType), Expression.Constant(RawOffset)), parameterType);
     }
 
     /// <summary>

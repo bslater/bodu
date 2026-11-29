@@ -218,6 +218,22 @@ internal sealed partial class MemberBuffer
         ReadRaw<T>(_raw, offset);
 
     /// <summary>
+    /// Gets the value held as its bytes at an offset, boxed, for a construction plan that converts it to a parameter of
+    /// another type.
+    /// </summary>
+    /// <typeparam name="T">The value's type, which holds no references.</typeparam>
+    /// <param name="offset">The member's raw offset.</param>
+    /// <returns>The value, boxed.</returns>
+    /// <remarks>
+    /// The box is made in a method that is never inlined, so that converting it fails as converting any boxed member
+    /// value always has: a compiler that sees the type boxed where the box is converted can report a failed conversion
+    /// differently, as .NET 10's does, naming the two types the other way round.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal object GetRawBoxed<T>(int offset) =>
+        GetRaw<T>(offset)!;
+
+    /// <summary>
     /// Reads a value held as its bytes at an offset in a buffer's bytes, for a compiled assignment plan, which is given
     /// the bytes by <see cref="Assign" />.
     /// </summary>
