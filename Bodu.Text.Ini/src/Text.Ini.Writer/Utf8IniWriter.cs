@@ -267,7 +267,7 @@ public ref struct Utf8IniWriter
     internal static bool IsKey(string name) =>
         name.Length > 0
             && !name.AsSpan().ContainsAny('\r', '\n')
-            && name[0] is not (' ' or '\t' or '﻿' or '[' or ';' or '#')
+            && name[0] is not (' ' or '\t' or '\uFEFF' or '[' or ';' or '#')
             && name[^1] is not (' ' or '\t')
             && !name.Contains('=');
 
