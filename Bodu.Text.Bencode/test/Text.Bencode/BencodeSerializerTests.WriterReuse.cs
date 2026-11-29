@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Bodu.Text.Bencode.Reader;
@@ -53,13 +54,16 @@ public partial class BencodeSerializerTests
 
     /// <summary>
     /// Verifies that a call that failed part-way - inside nested dictionaries, by an exception, and by a recorded
-    /// depth failure - leaves nothing behind for the next call, which writes its value as it is written on its own.
+    /// depth failure - leaves nothing behind for the next call, which writes its value as it is written on its own,
+    /// and writes a graph nested to exactly the nesting limit.
     /// </summary>
     [TestMethod]
     public void Serialize_WhenPreviousCallFailedPartWay_ShouldWriteNextValueCorrectly()
     {
         ReuseModel model = CreateReuseModel(3);
         byte[] expected = BencodeSerializer.Serialize(model);
+        var limited = new BencodeSerializerOptions { MaxDepth = 4 };
+        byte[] deepest = BencodeSerializer.Serialize(CreateReuseChain(4), limited);
 
         ReuseModel failing = CreateReuseModel(3);
         failing.Children![1].Labels = ["x", null];
@@ -68,6 +72,7 @@ public partial class BencodeSerializerTests
             BencodeSerializer.Serialize(new ArrayBufferWriter<byte>(), failing);
         });
 
+        CollectionAssert.AreEqual(deepest, BencodeSerializer.Serialize(CreateReuseChain(4), limited));
         CollectionAssert.AreEqual(expected, BencodeSerializer.Serialize(model));
 
         _ = Assert.ThrowsExactly<BencodeSerializationException>(() =>
@@ -75,7 +80,24 @@ public partial class BencodeSerializerTests
             BencodeSerializer.Serialize(new ArrayBufferWriter<byte>(), CreateReuseModel(3), new BencodeSerializerOptions { MaxDepth = 2 });
         });
 
+        CollectionAssert.AreEqual(deepest, BencodeSerializer.Serialize(CreateReuseChain(4), limited));
         CollectionAssert.AreEqual(expected, BencodeSerializer.Serialize(model));
+    }
+
+    /// <summary>
+    /// Verifies that the writer state and the write state are cached per thread, so that two threads never take the
+    /// same state from a cache at once.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenStatesAreCached_ShouldCacheThemForEachThreadApart()
+    {
+        FieldInfo? writerCache = typeof(Utf8BencodeWriter.WriterState).GetField("s_threadCache", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? writeStackCache = typeof(BencodeWriteStack).GetNestedType("Core", BindingFlags.NonPublic)?.GetField("s_threadCache", BindingFlags.NonPublic | BindingFlags.Static);
+
+        Assert.IsNotNull(writerCache);
+        Assert.IsNotNull(writeStackCache);
+        Assert.IsTrue(writerCache.IsDefined(typeof(ThreadStaticAttribute), inherit: false));
+        Assert.IsTrue(writeStackCache.IsDefined(typeof(ThreadStaticAttribute), inherit: false));
     }
 
     /// <summary>
@@ -153,6 +175,20 @@ public partial class BencodeSerializerTests
     }
 
     /// <summary>
+    /// Creates a chain of nested values, each a dictionary holding the next, the innermost holding none.
+    /// </summary>
+    /// <param name="depth">The number of dictionaries in the chain.</param>
+    /// <returns>The outermost value.</returns>
+    private static ReuseChain CreateReuseChain(int depth)
+    {
+        var node = new ReuseChain { Id = depth };
+        for (int i = depth - 1; i > 0; i--)
+            node = new ReuseChain { Id = i, Next = node };
+
+        return node;
+    }
+
+    /// <summary>
     /// Creates a model with nested dictionaries, lists and objects, its values derived from a seed.
     /// </summary>
     /// <param name="seed">The seed.</param>
@@ -201,6 +237,24 @@ public partial class BencodeSerializerTests
         /// </summary>
         /// <value>The children.</value>
         public List<ReuseModel>? Children { get; set; }
+    }
+
+    /// <summary>
+    /// A link of a chain of nested dictionaries.
+    /// </summary>
+    private sealed class ReuseChain
+    {
+        /// <summary>
+        /// Gets or sets the identifier.
+        /// </summary>
+        /// <value>The identifier.</value>
+        public int Id { get; set; }
+
+        /// <summary>
+        /// Gets or sets the next link, or <see langword="null" /> for the innermost one.
+        /// </summary>
+        /// <value>The next link.</value>
+        public ReuseChain? Next { get; set; }
     }
 
     /// <summary>

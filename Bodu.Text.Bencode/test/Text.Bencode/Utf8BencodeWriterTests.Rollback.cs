@@ -65,6 +65,50 @@ public partial class Utf8BencodeWriterTests
     }
 
     /// <summary>
+    /// Verifies that withdrawing a value already completed - a dictionary or an integer, under a key of a dictionary
+    /// sorted on close or of a presorted one - restores the key as pending, so writing another value for it gives the
+    /// bytes writing that value once does.
+    /// </summary>
+    /// <param name="presorted">Whether the enclosing dictionary is presorted.</param>
+    /// <param name="dictionaryValue">Whether the withdrawn value is a dictionary rather than an integer.</param>
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void Rollback_WhenValueWasCompleted_ShouldWithdrawItAndRestorePendingKey(bool presorted, bool dictionaryValue)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new Utf8BencodeWriter(buffer);
+
+        if (presorted)
+            writer.WriteStartPresortedDictionary();
+        else
+            writer.WriteStartDictionary();
+
+        writer.WriteInteger("a", 1);
+        writer.WritePropertyName("m");
+        Utf8BencodeWriter.Checkpoint checkpoint = writer.CreateCheckpoint();
+        if (dictionaryValue)
+        {
+            writer.WriteStartDictionary();
+            writer.WriteInteger("q", 7);
+            writer.WriteEndDictionary();
+        }
+        else
+        {
+            writer.WriteInteger(7);
+        }
+
+        writer.Rollback(in checkpoint);
+        writer.WriteString("v");
+        writer.WriteInteger("z", 2);
+        writer.WriteEndDictionary();
+
+        Assert.AreEqual("d1:ai1e1:m1:v1:zi2ee", Encoding.Latin1.GetString(buffer.WrittenSpan));
+    }
+
+    /// <summary>
     /// Verifies that withdrawing a root value restores the root, so a single-root writer accepts the root value again.
     /// </summary>
     [TestMethod]

@@ -15,8 +15,8 @@ namespace Bodu.Text.Bencode;
 public partial class BencodeKeyOrderTests
 {
     /// <summary>
-    /// Verifies that texts whose order differs as UTF-16 and as UTF-8, or which differ only in unpaired surrogates and
-    /// so encode alike, compare as their encodings do, in both argument orders.
+    /// Verifies that texts whose order differs as UTF-16 and as UTF-8, or which differ only in their last characters,
+    /// compare as their encodings do, in both argument orders.
     /// </summary>
     /// <param name="x">The first text.</param>
     /// <param name="y">The second text.</param>
@@ -24,15 +24,6 @@ public partial class BencodeKeyOrderTests
     [DataRow("", "\U0001F600")]
     [DataRow("￿", "\U0001F600")]
     [DataRow("a", "a\U0001F600x")]
-    [DataRow("a\uD800", "a\uDC00")]
-    [DataRow("a\uD800", "a�")]
-    [DataRow("a\uD800", "a\U00010000")]
-    [DataRow("\uD800", "𐀀")]
-    [DataRow("\uD800z", "𐀀")]
-    [DataRow("\uD800", "𐀀")]
-    [DataRow("😀", "\uD83D")]
-    [DataRow("\uDC00", "􏿿")]
-    [DataRow("", "\uD800")]
     [DataRow("ab", "abc")]
     [DataRow("abc", "abd")]
     [DataRow("same", "same")]
@@ -42,6 +33,41 @@ public partial class BencodeKeyOrderTests
     {
         Assert.AreEqual(CompareEncodings(x, y), Math.Sign(BencodeKeyOrder.Compare(x, y)));
         Assert.AreEqual(CompareEncodings(y, x), Math.Sign(BencodeKeyOrder.Compare(y, x)));
+    }
+
+    /// <summary>
+    /// Verifies that texts holding unpaired surrogates, which encode as U+FFFD and so may encode alike, compare as their
+    /// encodings do against surrogate pairs, the replacement character and the characters either side of it, in both
+    /// argument orders.
+    /// </summary>
+    /// <remarks>
+    /// The texts are written in code: an attribute argument is stored as UTF-8, which replaces an unpaired surrogate.
+    /// </remarks>
+    [TestMethod]
+    public void Compare_WhenTextsHoldUnpairedSurrogates_ShouldOrderThemAsTheirEncodings()
+    {
+        (string X, string Y)[] pairs =
+        [
+            ("a\uD800", "a\uDC00"),
+            ("a\uD800", "a�"),
+            ("a\uD800", "a￾"),
+            ("a\uD800", "a￼"),
+            ("a\uD800", "a\U00010000"),
+            ("\uD800", "\U00010000"),
+            ("\uD800z", "\U00010000"),
+            ("\uD800", "\U00010000"),
+            ("\U0001F600", "\uD83D"),
+            ("\uDC00", "\U0010FFFF"),
+            (string.Empty, "\uD800"),
+            ("\uD800\uD800", "\uD800"),
+        ];
+
+        for (int i = 0; i < pairs.Length; i++)
+        {
+            (string x, string y) = pairs[i];
+            Assert.AreEqual(CompareEncodings(x, y), Math.Sign(BencodeKeyOrder.Compare(x, y)), $"pair {i}");
+            Assert.AreEqual(CompareEncodings(y, x), Math.Sign(BencodeKeyOrder.Compare(y, x)), $"pair {i}, reversed");
+        }
     }
 
     /// <summary>
