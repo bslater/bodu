@@ -38,12 +38,6 @@ public sealed class YamlAllocationTests
     private const int SerializeCallCount = 20;
 
     /// <summary>
-    /// The most bytes a serializer call to a buffer writer may allocate: the write state it creates, with the writer's
-    /// state taken from the thread's cache.
-    /// </summary>
-    private const int MaxBytesPerSerializeCall = 512;
-
-    /// <summary>
     /// Verifies that parsing a plain-scalar-heavy document into a <see cref="YamlDocument" /> stays within the
     /// recorded allocation baseline relative to the input size, pinning the allocation-free scalar resolver.
     /// </summary>
@@ -190,7 +184,8 @@ public sealed class YamlAllocationTests
     /// Verifies that serializing rows of objects to a buffer writer allocates nothing per value - five hundred more rows,
     /// each holding plain and quoted strings, a key written quoted, integers of several widths, a floating-point
     /// number, a Boolean, an enumeration, a nullable integer, a sequence, a mapping and a nested object, allocate no
-    /// more than ten - and allocates no more per call than the serializer's write state.
+    /// more than ten - and nothing per call, since the writer's state and the serializer's write state are both taken
+    /// from the thread's caches.
     /// </summary>
     [TestMethod]
     [TestCategory("Regression")]
@@ -202,7 +197,7 @@ public sealed class YamlAllocationTests
         long many = MeasureSerializeCalls(output, CreateRows(510), SerializeCallCount);
 
         Assert.IsLessThan(1_024, many - few, $"Serializing 500 more rows {SerializeCallCount} times allocated {many - few} more bytes; a value should be written without allocating.");
-        Assert.IsLessThan(SerializeCallCount * MaxBytesPerSerializeCall, few, $"{SerializeCallCount} serializations of 10 rows allocated {few} bytes; a call should allocate no more than its write state.");
+        Assert.AreEqual(0, few, $"{SerializeCallCount} serializations of 10 rows allocated {few} bytes; a call should allocate nothing once the thread has written a document.");
     }
 
     /// <summary>

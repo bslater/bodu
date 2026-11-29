@@ -173,17 +173,26 @@ public static partial class YamlSerializer
         var writer = new Utf8YamlWriter(destination, new YamlWriterOptions { MaxDepth = options.EffectiveMaxDepth });
 
         // Attach the serializer write state so the converters report a reference cycle cooperatively and unwind
-        // through returns; the single recorded failure is thrown once here at the root boundary.
-        var state = new YamlWriteStack();
-        writer.AttachWriteStack(state);
+        // through returns; the single recorded failure is thrown once here at the root boundary. The state is taken
+        // from a per-thread cache, so a write allocates none once the thread has written a document, and is handed
+        // back cleared of the path, the references in progress and the failure however the write ends.
+        YamlWriteStack state = YamlWriteStack.Rent();
+        try
+        {
+            writer.AttachWriteStack(state);
 
-        // A null root writes the null scalar without resolving a converter, so a null value paired with a type the
-        // converter pipeline does not support still serializes, as it always has.
-        if (value is null)
-            writer.WriteNull();
-        else
-            options.GetConverter(inputType).WriteAsObject(writer, value, options);
+            // A null root writes the null scalar without resolving a converter, so a null value paired with a type the
+            // converter pipeline does not support still serializes, as it always has.
+            if (value is null)
+                writer.WriteNull();
+            else
+                options.GetConverter(inputType).WriteAsObject(writer, value, options);
 
-        state.ThrowIfFailed();
+            state.ThrowIfFailed();
+        }
+        finally
+        {
+            YamlWriteStack.Return(state);
+        }
     }
 }
