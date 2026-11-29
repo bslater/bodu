@@ -105,6 +105,9 @@ public ref partial struct Utf8TomlReader
     /// </returns>
     private bool TryScanNumber()
     {
+        if (TryScanPlainInteger())
+            return true;
+
         int start = _pos;
         while (!Eof && !IsValueTerminator(Current))
             Advance();
@@ -160,6 +163,64 @@ public ref partial struct Utf8TomlReader
             SetFloat(ParseFloat(token));
         else
             SetInteger(ParseDecimalInteger(token));
+        return true;
+    }
+
+    /// <summary>
+    /// Scans the commonest number, a decimal integer of an optional sign and at most eighteen digits without separators
+    /// or a leading zero, in one pass, leaving every other number to the general scan.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true" /> when the token was such an integer and has been read; <see langword="false" />, with the
+    /// reader unchanged, when the general scan must read it.
+    /// </returns>
+    /// <remarks>
+    /// The integer must end at a value terminator, or at the end of the final block, exactly where the general scan
+    /// ends the token. Eighteen digits cannot exceed <see cref="long.MaxValue" />, so the value needs no range check,
+    /// and it is the value <see cref="ParseDecimalInteger" /> computes from the same token. Every token the fast path
+    /// declines - a separator, a prefix, a fraction or exponent, a leading zero, more digits, a keyword, or a run that
+    /// reaches the end of a block that is not final - is read by the general scan from the token's start, with its
+    /// errors and positions.
+    /// </remarks>
+    private bool TryScanPlainInteger()
+    {
+        const int MaxDigits = 18;
+
+        ReadOnlySpan<byte> source = _source;
+        int start = _pos;
+        int pos = start;
+        bool negative = false;
+        if ((uint)pos < (uint)source.Length && (source[pos] == (byte)'-' || source[pos] == (byte)'+'))
+        {
+            negative = source[pos] == (byte)'-';
+            pos++;
+        }
+
+        int first = pos;
+        long value = 0;
+        while ((uint)pos < (uint)source.Length)
+        {
+            uint digit = (uint)(source[pos] - (byte)'0');
+            if (digit > 9)
+                break;
+
+            if (pos - first == MaxDigits)
+                return false;
+
+            value = (value * 10) + digit;
+            pos++;
+        }
+
+        int count = pos - first;
+        if (count == 0 || (count > 1 && source[first] == (byte)'0'))
+            return false;
+
+        if ((uint)pos < (uint)source.Length ? !IsValueTerminator(source[pos]) : !_isFinalBlock)
+            return false;
+
+        _pos = pos;
+        SetValueSpan(start, pos - start);
+        SetInteger(negative ? -value : value);
         return true;
     }
 

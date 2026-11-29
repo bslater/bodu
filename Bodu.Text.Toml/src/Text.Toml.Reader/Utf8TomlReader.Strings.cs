@@ -11,6 +11,30 @@ namespace Bodu.Text.Toml.Reader;
 
 public ref partial struct Utf8TomlReader
 {
+    /// <summary>The bytes below 64 of a basic string that need no check beyond their own value, as the low mask of <see cref="IsInByteMasks" />: tab, and the printable characters other than the quotation mark.</summary>
+    internal const ulong PlainBasicStringBytesLow = PrintableBytesLow & ~(1UL << '"');
+
+    /// <summary>The bytes from 64 to 127 of a basic string that need no check beyond their own value, as the high mask of <see cref="IsInByteMasks" />: the printable characters other than the backslash.</summary>
+    internal const ulong PlainBasicStringBytesHigh = PrintableBytesHigh & ~(1UL << ('\\' - 64));
+
+    /// <summary>The bytes below 64 of a literal string that need no check beyond their own value, as the low mask of <see cref="IsInByteMasks" />: tab, and the printable characters other than the apostrophe.</summary>
+    internal const ulong PlainLiteralStringBytesLow = PrintableBytesLow & ~(1UL << '\'');
+
+    /// <summary>The bytes from 64 to 127 of a literal string that need no check beyond their own value, as the high mask of <see cref="IsInByteMasks" />: the printable characters.</summary>
+    internal const ulong PlainLiteralStringBytesHigh = PrintableBytesHigh;
+
+    /// <summary>The bytes below 64 of a comment that need no check beyond their own value, as the low mask of <see cref="IsInByteMasks" />: tab, and the printable characters.</summary>
+    internal const ulong PlainCommentBytesLow = PrintableBytesLow;
+
+    /// <summary>The bytes from 64 to 127 of a comment that need no check beyond their own value, as the high mask of <see cref="IsInByteMasks" />: the printable characters.</summary>
+    internal const ulong PlainCommentBytesHigh = PrintableBytesHigh;
+
+    /// <summary>Tab and the printable ASCII characters below 64, from the space up, as the low mask of <see cref="IsInByteMasks" />.</summary>
+    private const ulong PrintableBytesLow = (1UL << '\t') | 0xFFFF_FFFF_0000_0000UL;
+
+    /// <summary>The printable ASCII characters from 64 to the tilde, below the delete control character, as the high mask of <see cref="IsInByteMasks" />.</summary>
+    private const ulong PrintableBytesHigh = 0x7FFF_FFFF_FFFF_FFFFUL;
+
     /// <summary>The bytes of a basic string that need no check beyond their own value: tab and the printable ASCII characters other than the quotation mark and the backslash.</summary>
     private static readonly SearchValues<byte> s_plainBasicStringBytes = CreatePlainTextBytes("\"\\"u8);
 
@@ -37,7 +61,7 @@ public ref partial struct Utf8TomlReader
         {
             // A run of bytes that need no check beyond their own value is passed over at once, so the checks below see
             // only the bytes that end a run.
-            SkipPlainBytes(s_plainBasicStringBytes);
+            SkipPlainRun(PlainBasicStringBytesLow, PlainBasicStringBytesHigh, s_plainBasicStringBytes);
 
             if (Eof)
             {
@@ -102,7 +126,7 @@ public ref partial struct Utf8TomlReader
         {
             // A run of bytes that need no check beyond their own value is passed over at once, so the checks below see
             // only the bytes that end a run.
-            SkipPlainBytes(s_plainLiteralStringBytes);
+            SkipPlainRun(PlainLiteralStringBytesLow, PlainLiteralStringBytesHigh, s_plainLiteralStringBytes);
 
             if (Eof)
             {

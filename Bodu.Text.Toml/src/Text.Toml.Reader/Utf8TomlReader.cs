@@ -6,6 +6,7 @@
 
 using System.Buffers;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Bodu.Text.Toml.Reader;
@@ -58,6 +59,15 @@ public ref partial struct Utf8TomlReader
 {
     /// <summary>The number of 100-nanosecond ticks in one second.</summary>
     private const long TicksPerSecond = 10_000_000L;
+
+    /// <summary>The number of bytes of a key, a string or a comment that the scanner tests one at a time before it hands the rest of a longer run to a vectorized search.</summary>
+    private const int ScalarRunLength = 16;
+
+    /// <summary>The bytes below 64 that a bare key may hold, as the low mask of <see cref="IsInByteMasks" />: the hyphen and the digits, the bytes of <see cref="s_bareKeyBytes" /> below 64.</summary>
+    internal const ulong BareKeyBytesLow = (1UL << '-') | (0x3FFUL << '0');
+
+    /// <summary>The bytes from 64 to 127 that a bare key may hold, as the high mask of <see cref="IsInByteMasks" />: the letters and the underscore.</summary>
+    internal const ulong BareKeyBytesHigh = (0x3FF_FFFFUL << ('A' - 64)) | (1UL << ('_' - 64)) | (0x3FF_FFFFUL << ('a' - 64));
 
     /// <summary>The bytes a bare key may hold: the ASCII letters and digits, the underscore, and the hyphen.</summary>
     private static readonly SearchValues<byte> s_bareKeyBytes =
@@ -757,6 +767,22 @@ public ref partial struct Utf8TomlReader
         };
 
     /// <summary>
+    /// Indicates whether <paramref name="b" /> is one of the ASCII bytes a pair of 64-bit masks holds.
+    /// </summary>
+    /// <param name="b">The byte.</param>
+    /// <param name="low">The mask of the bytes below 64, bit <c>b</c> set for a byte <c>b</c> the masks hold.</param>
+    /// <param name="high">
+    /// The mask of the bytes from 64 to 127, bit <c>b - 64</c> set for a byte <c>b</c> the masks hold.
+    /// </param>
+    /// <returns><see langword="true" /> when the masks hold the byte; never for a byte of 128 or more.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsInByteMasks(byte b, ulong low, ulong high)
+    {
+        ulong mask = b < 64 ? low : high;
+        return b < 128 && ((mask >> (b & 63)) & 1) != 0;
+    }
+
+    /// <summary>
     /// Indicates whether <paramref name="b" /> is an ASCII decimal digit.
     /// </summary>
     /// <param name="b">The byte.</param>
@@ -926,23 +952,35 @@ public ref partial struct Utf8TomlReader
                         return false;
                     }
 
-                    if (Current == (byte)'#')
-                        return TryScanComment();
-
-                    if (PendingCarriageReturn())
-                        return NeedMoreData();
-
-                    if (AtNewline())
+                    // The byte at the cursor decides the branch, in the order of the checks it stands for: a comment, a
+                    // carriage return that may yet begin a CRLF, a newline, a header, and otherwise a key.
+                    switch (Current)
                     {
-                        ConsumeNewline();
-                        continue;
+                        case (byte)'#':
+                            return TryScanComment();
+
+                        case (byte)'\n':
+                            ConsumeNewline();
+                            continue;
+
+                        case (byte)'\r':
+                            if (PendingCarriageReturn())
+                                return NeedMoreData();
+
+                            if (AtNewline())
+                            {
+                                ConsumeNewline();
+                                continue;
+                            }
+
+                            break;
+
+                        case (byte)'[':
+                            return TryStartHeader();
                     }
 
-                    if (Current == (byte)'[')
-                        return TryStartHeader();
-
                     _state = TomlScanState.KeyPath;
-                    continue;
+                    goto case TomlScanState.KeyPath;
                 }
 
                 case TomlScanState.HeaderPath:
@@ -1087,7 +1125,7 @@ public ref partial struct Utf8TomlReader
                     if (_containerCount == 0)
                     {
                         _state = TomlScanState.LineEnd;
-                        continue;
+                        goto case TomlScanState.LineEnd;
                     }
 
                     if ((_containers & (1UL << (_containerCount - 1))) == 0)
@@ -1187,18 +1225,22 @@ public ref partial struct Utf8TomlReader
                         continue;
                     }
 
-                    if (Current == (byte)'#')
+                    byte next = Current;
+                    if (next == (byte)'#')
                         return TryScanComment();
 
-                    if (PendingCarriageReturn())
-                        return NeedMoreData();
+                    if (next != (byte)'\n')
+                    {
+                        if (PendingCarriageReturn())
+                            return NeedMoreData();
 
-                    if (!AtNewline())
-                        throw Error(TomlResourceStrings.Format_Invalid_TomlExpectedNewline);
+                        if (!AtNewline())
+                            throw Error(TomlResourceStrings.Format_Invalid_TomlExpectedNewline);
+                    }
 
                     ConsumeNewline();
                     _state = TomlScanState.Expression;
-                    continue;
+                    goto case TomlScanState.Expression;
                 }
             }
         }
@@ -1220,8 +1262,41 @@ public ref partial struct Utf8TomlReader
     /// </summary>
     private void SkipInlineWhitespace()
     {
-        while (!Eof && (Current == (byte)' ' || Current == (byte)'\t'))
-            Advance();
+        ReadOnlySpan<byte> source = _source;
+        int pos = _pos;
+        while ((uint)pos < (uint)source.Length && (source[pos] == (byte)' ' || source[pos] == (byte)'\t'))
+            pos++;
+
+        _pos = pos;
+    }
+
+    /// <summary>
+    /// Advances the cursor past the run of bytes drawn from <paramref name="plainBytes" /> that begins at it, testing
+    /// the first bytes one at a time against the masks of the same bytes.
+    /// </summary>
+    /// <param name="low">The mask of the bytes below 64 the run may hold, bit <c>b</c> set for a byte <c>b</c>.</param>
+    /// <param name="high">
+    /// The mask of the bytes from 64 to 127 the run may hold, bit <c>b - 64</c> set for a byte <c>b</c>.
+    /// </param>
+    /// <param name="plainBytes">
+    /// The bytes the run may hold, which the masks describe, none of them a line ending.
+    /// </param>
+    /// <remarks>
+    /// A key or string is usually short, so testing its bytes one at a time costs less than starting a vectorized
+    /// search; a run still going after <see cref="ScalarRunLength" /> bytes is finished by the vectorized search.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void SkipPlainRun(ulong low, ulong high, SearchValues<byte> plainBytes)
+    {
+        ReadOnlySpan<byte> source = _source;
+        int pos = _pos;
+        int limit = source.Length - pos > ScalarRunLength ? pos + ScalarRunLength : source.Length;
+        while (pos < limit && IsInByteMasks(source[pos], low, high))
+            pos++;
+
+        _pos = pos;
+        if (pos == limit && pos < source.Length)
+            SkipPlainBytes(plainBytes);
     }
 
     /// <summary>
@@ -1278,7 +1353,7 @@ public ref partial struct Utf8TomlReader
         {
             // A run of bytes that need no check beyond their own value is passed over at once, so the checks below see
             // only the bytes that end a run.
-            SkipPlainBytes(s_plainCommentBytes);
+            SkipPlainRun(PlainCommentBytesLow, PlainCommentBytesHigh, s_plainCommentBytes);
 
             if (Eof)
             {
@@ -1358,7 +1433,7 @@ public ref partial struct Utf8TomlReader
         }
 
         int start = _pos;
-        SkipPlainBytes(s_bareKeyBytes);
+        SkipPlainRun(BareKeyBytesLow, BareKeyBytesHigh, s_bareKeyBytes);
 
         if (Eof && !_isFinalBlock)
             return NeedMoreData();
