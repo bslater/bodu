@@ -6,6 +6,7 @@
 
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 #if BENCODE
 namespace Bodu.Text.Bencode.Serialization.Converters;
@@ -35,42 +36,32 @@ internal sealed class IntegerConverter<T>
     where T : IBinaryInteger<T>
 {
     /// <inheritdoc />
+    /// <remarks>
+    /// A value the target type holds converts without a checked conversion: a saturating conversion clamps a value
+    /// outside the target's range to its nearest bound, so the value survives the round trip through the target type
+    /// unchanged exactly when the checked conversion would succeed. Every failure is raised from a method of its own,
+    /// with the same exception as before, so the conversion stays small enough to be inlined into its caller.
+    /// </remarks>
     public override T Read(ref FormatReader reader, Type typeToConvert, FormatOptions options)
     {
         if (reader.TokenType != FormatToken.Integer)
-            throw SerializationThrowHelper.ExpectedInteger(ref reader);
+            throw NotInteger(ref reader);
 
 #if BENCODE
         // A Bencode integer reaches ulong.MaxValue, so one beyond the signed 64-bit surface this converter reads
         // through is well-formed: it is a value outside the target's range rather than malformed bytes, or, for a
         // target that could hold it, such as Int128, a value outside only the surface, and the message says which.
         if (!reader.TryGetInt64(out long value))
-        {
-            ulong unsignedValue = reader.GetUInt64();
-            if (CanHold(unsignedValue))
-            {
-                string message = string.Format(
-                    CultureInfo.CurrentCulture,
-                    FormatResourceStrings.Op_Invalid_IntegerOutsideSignedSurface,
-                    unsignedValue,
-                    typeof(T));
-                throw new FormatSerializationException(message, reader.TokenStartIndex);
-            }
-
-            throw SerializationThrowHelper.IntegerOutOfRange(ref reader, unsignedValue, typeof(T));
-        }
+            throw OutsideSignedSurface(ref reader);
 #else
         long value = reader.GetInt64();
 #endif
 
-        try
-        {
-            return T.CreateChecked(value);
-        }
-        catch (OverflowException ex)
-        {
-            throw SerializationThrowHelper.IntegerOutOfRange(ref reader, value, typeof(T), ex);
-        }
+        T result = T.CreateSaturating(value);
+        if (long.CreateSaturating(result) != value)
+            throw OutOfRange(ref reader, value);
+
+        return result;
     }
 
     /// <inheritdoc />
@@ -104,5 +95,63 @@ internal sealed class IntegerConverter<T>
     /// </remarks>
     private static bool CanHold(ulong value) =>
         ulong.CreateSaturating(T.CreateSaturating(value)) == value;
+
+    /// <summary>
+    /// Creates the exception reporting that the integer token holds a value beyond the signed 64-bit surface this
+    /// converter reads through: outside the target's range, or, for a target that could hold it, outside only the
+    /// surface.
+    /// </summary>
+    /// <param name="reader">The reader positioned on the integer token.</param>
+    /// <returns>The exception to throw.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static FormatSerializationException OutsideSignedSurface(ref FormatReader reader)
+    {
+        ulong unsignedValue = reader.GetUInt64();
+        if (CanHold(unsignedValue))
+        {
+            string message = string.Format(
+                CultureInfo.CurrentCulture,
+                FormatResourceStrings.Op_Invalid_IntegerOutsideSignedSurface,
+                unsignedValue,
+                typeof(T));
+            return new FormatSerializationException(message, reader.TokenStartIndex);
+        }
+
+        return SerializationThrowHelper.IntegerOutOfRange(ref reader, unsignedValue, typeof(T));
+    }
 #endif
+
+    /// <summary>
+    /// Creates the exception reporting that the current token is not an integer token.
+    /// </summary>
+    /// <param name="reader">The reader positioned on the offending token.</param>
+    /// <returns>The exception to throw.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static FormatSerializationException NotInteger(ref FormatReader reader) =>
+        SerializationThrowHelper.ExpectedInteger(ref reader);
+
+    /// <summary>
+    /// Creates the exception reporting that an integer lies outside the range of <typeparamref name="T" />, with the
+    /// <see cref="OverflowException" /> its checked conversion throws as the inner exception.
+    /// </summary>
+    /// <param name="reader">The reader positioned on the integer token.</param>
+    /// <param name="value">The integer, which <typeparamref name="T" /> does not hold.</param>
+    /// <returns>The exception to throw.</returns>
+    /// <remarks>
+    /// The checked conversion is made here, where it throws, so that the inner exception is the one it always was.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static FormatSerializationException OutOfRange(ref FormatReader reader, long value)
+    {
+        try
+        {
+            _ = T.CreateChecked(value);
+        }
+        catch (OverflowException ex)
+        {
+            return SerializationThrowHelper.IntegerOutOfRange(ref reader, value, typeof(T), ex);
+        }
+
+        return SerializationThrowHelper.IntegerOutOfRange(ref reader, value, typeof(T));
+    }
 }
