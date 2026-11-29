@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Text;
 
 namespace Bodu.Text.Yaml.Reader;
@@ -14,6 +15,9 @@ namespace Bodu.Text.Yaml.Reader;
 /// </summary>
 internal sealed partial class YamlParser
 {
+    /// <summary>The bytes at which a flow line's plain scalar may stop: the end-of-input sentinel, a line break, the five flow indicators, a colon, and a number sign.</summary>
+    private static readonly SearchValues<byte> s_flowPlainLineStops = SearchValues.Create("\0\n\r,[]{}:#"u8);
+
     /// <summary>
     /// Parses a flow node entered from block context, establishing the continuation-indentation floor for the duration
     /// of the flow.
@@ -358,27 +362,55 @@ internal sealed partial class YamlParser
     /// indicator, or a comment.
     /// </summary>
     /// <returns>The byte offset just past the line's last non-space content byte.</returns>
+    /// <remarks>
+    /// Only a line break, a flow indicator, a colon or a number sign can stop the scan, so it passes over every run of
+    /// other bytes in one vectorized search and examines just the byte that ends the run: a colon stops it when a
+    /// separator or a flow indicator follows, and a number sign when a space or tab within the scalar precedes it,
+    /// since the two then begin a comment. The trimmed end is taken once, when the scan stops.
+    /// </remarks>
     private int ScanFlowPlainLine()
     {
-        int end = _pos;
-        while (!IsBreakOrEnd(Peek()))
+        int start = _pos;
+        while (true)
         {
+            _pos = FindFlowPlainLineStop(_pos);
             byte b = Peek();
-            if (b is (byte)',' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}')
+            if (b == (byte)':')
+            {
+                if (IsFlowColonStop(PeekAt(1)))
+                    break;
+            }
+            else if (b == (byte)'#')
+            {
+                if (_pos > start && _source[_pos - 1] is (byte)' ' or (byte)'\t')
+                {
+                    // A number sign after a space or tab begins a comment; the scalar stops at the space before it.
+                    _pos--;
+                    break;
+                }
+            }
+            else
+            {
+                // A line break, the end of the input, or a flow indicator.
                 break;
-
-            if (b == (byte)':' && IsFlowColonStop(PeekAt(1)))
-                break;
-
-            if (b is (byte)' ' or (byte)'\t' && PeekAt(1) == (byte)'#')
-                break;
+            }
 
             _pos++;
-            if (_source[_pos - 1] is not ((byte)' ' or (byte)'\t'))
-                end = _pos;
         }
 
-        return end;
+        return TrimmedEnd(start, _pos);
+    }
+
+    /// <summary>
+    /// Finds the first byte at or after <paramref name="offset" /> that can stop a plain scalar on a line in flow
+    /// context: a line break, a flow indicator, a colon, or a number sign.
+    /// </summary>
+    /// <param name="offset">The byte offset at which the search begins.</param>
+    /// <returns>The byte offset of that byte, or the source length when no such byte follows.</returns>
+    private int FindFlowPlainLineStop(int offset)
+    {
+        int stop = _source.AsSpan(offset, _length - offset).IndexOfAny(s_flowPlainLineStops);
+        return stop < 0 ? _length : offset + stop;
     }
 
     /// <summary>
@@ -514,10 +546,10 @@ internal sealed partial class YamlParser
 
             if (b == (byte)'#')
             {
+                // A comment runs to the line break or the end of the input, so it is passed over in one search.
                 RequireCommentSpacing();
-                while (!IsBreakOrEnd(Peek()))
-                    _pos++;
-
+                int lineBreak = _source.AsSpan(_pos, _length - _pos).IndexOfAny((byte)0, (byte)'\n', (byte)'\r');
+                _pos = lineBreak < 0 ? _length : _pos + lineBreak;
                 continue;
             }
 
