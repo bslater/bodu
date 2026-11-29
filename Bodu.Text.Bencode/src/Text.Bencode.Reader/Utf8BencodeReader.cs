@@ -7,7 +7,6 @@
 using System.Buffers;
 using System.Buffers.Text;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Bodu.Text.Bencode.Reader;
@@ -57,7 +56,7 @@ namespace Bodu.Text.Bencode.Reader;
 /// </code>
 /// </example>
 /// </remarks>
-public ref struct Utf8BencodeReader
+public ref partial struct Utf8BencodeReader
 {
     /// <summary>The seen-key count at which a dictionary switches from a linear duplicate scan to a hashed index.</summary>
     private const int UnsortedKeyIndexThreshold = 64;
@@ -80,8 +79,8 @@ public ref struct Utf8BencodeReader
     /// <summary>Whether a dictionary may contain more than one entry for the same key.</summary>
     private readonly bool _allowDuplicateKeys;
 
-    /// <summary>The stack of open containers, innermost last.</summary>
-    private readonly List<Frame> _frames;
+    /// <summary>The stack of open containers, the innermost on top.</summary>
+    private readonly FrameStack _frames;
 
     /// <summary>The read position of the next byte to consume.</summary>
     private int _position;
@@ -125,7 +124,7 @@ public ref struct Utf8BencodeReader
 
         _data = data;
         _maxDepth = Math.Min(maxDepth, BencodeLimits.AbsoluteMaxDepth);
-        _frames = [];
+        _frames = new FrameStack();
         _position = 0;
         _tokenType = BencodeTokenType.None;
     }
@@ -322,8 +321,11 @@ public ref struct Utf8BencodeReader
     /// </exception>
     public bool Read()
     {
+        FrameStack frames = _frames;
+        int depth = frames.Count;
+
         // Once the root value has completed, the document is closed: no trailing bytes are permitted.
-        if (_frames.Count == 0 && _tokenType != BencodeTokenType.None)
+        if (depth == 0 && _tokenType != BencodeTokenType.None)
         {
             if (_position < _data.Length)
                 throw Error(BencodeResourceStrings.Format_Invalid_BencodeTrailingData, _position);
@@ -333,65 +335,59 @@ public ref struct Utf8BencodeReader
             return false;
         }
 
-        if (_position >= _data.Length)
+        int position = _position;
+        if (position >= _data.Length)
         {
             // An open container, or input that ends before any value starts, leaves the document incomplete.
-            if (_frames.Count > 0 || _data.IsEmpty)
-                throw Error(BencodeResourceStrings.Format_Invalid_BencodeUnexpectedEndOfData, _position);
+            if (depth > 0 || _data.IsEmpty)
+                throw Error(BencodeResourceStrings.Format_Invalid_BencodeUnexpectedEndOfData, position);
 
             _tokenType = BencodeTokenType.None;
             _valueLength = 0;
             return false;
         }
 
-        bool hasTop = _frames.Count > 0;
-        bool inDictKey = false;
-        _tokenStart = _position;
-        _valueStart = _position;
+        _tokenStart = position;
+        _valueStart = position;
         _valueLength = 0;
-        byte b = _data[_position];
+        byte b = _data[position];
 
         if (b == (byte)'e')
         {
-            if (!hasTop)
-                throw UnexpectedByte(b, _position);
+            if (depth == 0)
+                throw UnexpectedByte(b, position);
 
-            Frame top = _frames[^1];
+            ref Frame top = ref frames.Top;
             if (top.IsDict && !top.ExpectKey)
-                throw Error(BencodeResourceStrings.Format_Invalid_BencodeUnterminatedDictionary, _position);
+                throw Error(BencodeResourceStrings.Format_Invalid_BencodeUnterminatedDictionary, position);
 
-            _position++;
-            _frames.RemoveAt(_frames.Count - 1);
+            _position = position + 1;
             _tokenType = top.IsDict ? BencodeTokenType.EndDictionary : BencodeTokenType.EndList;
+            frames.Pop();
             AfterValue();
             return true;
         }
 
-        if (hasTop)
-        {
-            ref readonly Frame top = ref CollectionsMarshal.AsSpan(_frames)[^1];
-            inDictKey = top.IsDict && top.ExpectKey;
-        }
-
+        bool inDictKey = depth > 0 && frames.Top.IsDict && frames.Top.ExpectKey;
         switch (b)
         {
             case (byte)'i':
                 if (inDictKey)
-                    throw Error(BencodeResourceStrings.Format_Invalid_BencodeNonStringDictionaryKey, _position);
+                    throw Error(BencodeResourceStrings.Format_Invalid_BencodeNonStringDictionaryKey, position);
                 ReadInteger();
                 AfterValue();
                 return true;
 
             case (byte)'l':
                 if (inDictKey)
-                    throw Error(BencodeResourceStrings.Format_Invalid_BencodeNonStringDictionaryKey, _position);
+                    throw Error(BencodeResourceStrings.Format_Invalid_BencodeNonStringDictionaryKey, position);
                 EnterContainer(isDict: false);
                 _tokenType = BencodeTokenType.StartList;
                 return true;
 
             case (byte)'d':
                 if (inDictKey)
-                    throw Error(BencodeResourceStrings.Format_Invalid_BencodeNonStringDictionaryKey, _position);
+                    throw Error(BencodeResourceStrings.Format_Invalid_BencodeNonStringDictionaryKey, position);
                 EnterContainer(isDict: true);
                 _tokenType = BencodeTokenType.StartDictionary;
                 return true;
@@ -400,9 +396,9 @@ public ref struct Utf8BencodeReader
                 ReadByteString();
                 if (inDictKey)
                 {
-                    // ReadByteString never touches the frame list, so the by-ref frame stays valid across it.
-                    ref Frame top = ref CollectionsMarshal.AsSpan(_frames)[^1];
-                    ValidateDictionaryKey(ref top);
+                    // ReadByteString never touches the frame stack, so the reference to its top stays valid across it.
+                    ref Frame top = ref frames.Top;
+                    ValidateDictionaryKey(ref top, depth - 1);
 
                     top.PreviousKeyStart = _valueStart;
                     top.PreviousKeyLength = _valueLength;
@@ -418,7 +414,7 @@ public ref struct Utf8BencodeReader
                 return true;
 
             default:
-                throw UnexpectedByte(b, _position);
+                throw UnexpectedByte(b, position);
         }
     }
 
@@ -642,12 +638,9 @@ public ref struct Utf8BencodeReader
     /// </summary>
     private readonly void AfterValue()
     {
-        if (_frames.Count == 0)
-            return;
-
-        ref Frame frame = ref CollectionsMarshal.AsSpan(_frames)[^1];
-        if (frame.IsDict)
-            frame.ExpectKey = true;
+        FrameStack frames = _frames;
+        if (frames.Count > 0 && frames.Top.IsDict)
+            frames.Top.ExpectKey = true;
     }
 
     /// <summary>
@@ -660,7 +653,7 @@ public ref struct Utf8BencodeReader
             throw Error(string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Format_Invalid_BencodeNestingTooDeep, _maxDepth), _position);
 
         _position++;
-        _frames.Add(new Frame(isDict));
+        _frames.Push(isDict);
     }
 
     /// <summary>
@@ -808,14 +801,13 @@ public ref struct Utf8BencodeReader
     /// <summary>
     /// Validates the dictionary key just read against the ordering and uniqueness rules selected at construction.
     /// </summary>
-    /// <param name="top">
-    /// The enclosing dictionary's frame, by reference so seen-key tracking persists on the frame.
-    /// </param>
+    /// <param name="top">The enclosing dictionary's frame.</param>
+    /// <param name="index">The enclosing dictionary's index in the frame stack, where its seen keys are kept.</param>
     /// <exception cref="BencodeFormatException">
     /// Thrown when the key repeats an earlier key and duplicates are not permitted, or precedes the previous key in
     /// bytewise order and unsorted keys are not permitted.
     /// </exception>
-    private readonly void ValidateDictionaryKey(ref Frame top)
+    private readonly void ValidateDictionaryKey(ref Frame top, int index)
     {
         ReadOnlySpan<byte> key = _data.Slice(_valueStart, _valueLength);
 
@@ -837,23 +829,28 @@ public ref struct Utf8BencodeReader
 
         if (!_allowDuplicateKeys)
         {
-            // Without an ordering guarantee duplicates can appear anywhere, so the frame remembers every key seen.
-            // A small dictionary scans its seen-key list directly (allocation-free); once it grows past the threshold
-            // the keys are grouped by a content hash so each subsequent duplicate check compares only same-hash keys,
-            // keeping a large dictionary O(1) average per key instead of the O(n²) full scan.
-            top.SeenKeys ??= [];
+            // Without an ordering guarantee duplicates can appear anywhere, so every key the dictionary has read is
+            // remembered, by the frame stack for the dictionary's depth; its first key starts them afresh. A small
+            // dictionary scans its seen-key list directly (allocation-free); once it grows past the threshold the keys
+            // are grouped by a content hash so each subsequent duplicate check compares only same-hash keys, keeping a
+            // large dictionary O(1) average per key instead of the O(n²) full scan.
+            ref (List<(int Start, int Length)>? Keys, Dictionary<int, List<(int Start, int Length)>>? ByHash) seen = ref _frames.GetSeenKeys(index);
+            if (top.PreviousKeyStart < 0)
+                seen = default;
 
-            if (top.SeenKeys.Count >= UnsortedKeyIndexThreshold)
+            seen.Keys ??= [];
+
+            if (seen.Keys.Count >= UnsortedKeyIndexThreshold)
             {
-                if (top.SeenByHash is null)
+                if (seen.ByHash is null)
                 {
-                    top.SeenByHash = [];
-                    foreach ((int start, int length) in top.SeenKeys)
-                        AddToHashBucket(top.SeenByHash, HashKey(_data.Slice(start, length)), start, length);
+                    seen.ByHash = [];
+                    foreach ((int start, int length) in seen.Keys)
+                        AddToHashBucket(seen.ByHash, HashKey(_data.Slice(start, length)), start, length);
                 }
 
                 int hash = HashKey(key);
-                if (top.SeenByHash.TryGetValue(hash, out List<(int Start, int Length)>? bucket))
+                if (seen.ByHash.TryGetValue(hash, out List<(int Start, int Length)>? bucket))
                 {
                     foreach ((int start, int length) in bucket)
                     {
@@ -862,18 +859,18 @@ public ref struct Utf8BencodeReader
                     }
                 }
 
-                AddToHashBucket(top.SeenByHash, hash, _valueStart, _valueLength);
+                AddToHashBucket(seen.ByHash, hash, _valueStart, _valueLength);
             }
             else
             {
-                foreach ((int start, int length) in top.SeenKeys)
+                foreach ((int start, int length) in seen.Keys)
                 {
                     if (length == _valueLength && key.SequenceEqual(_data.Slice(start, length)))
                         throw Error(BencodeResourceStrings.Format_Invalid_BencodeDuplicateDictionaryKeys, _valueStart);
                 }
             }
 
-            top.SeenKeys.Add((_valueStart, _valueLength));
+            seen.Keys.Add((_valueStart, _valueLength));
         }
     }
 
@@ -907,65 +904,5 @@ public ref struct Utf8BencodeReader
         }
 
         bucket.Add((start, length));
-    }
-
-    /// <summary>
-    /// Tracks the state of an open container during a read. A mutable struct held in the shared frame list - one small
-    /// copy per nesting level rather than a heap allocation per container entered - and mutated in place through
-    /// <see cref="CollectionsMarshal.AsSpan{T}(List{T})" /> references.
-    /// </summary>
-    private struct Frame
-    {
-        /// <summary>
-        /// Initializes a new instance of the <see cref="Frame" /> struct.
-        /// </summary>
-        /// <param name="isDict">Whether the container is a dictionary.</param>
-        internal Frame(bool isDict)
-        {
-            IsDict = isDict;
-            ExpectKey = isDict;
-            PreviousKeyStart = -1;
-        }
-
-        /// <summary>
-        /// Gets or sets a value indicating whether the next token in a dictionary is a key.
-        /// </summary>
-        /// <value><see langword="true" /> when a key is expected.</value>
-        internal bool ExpectKey { get; set; }
-
-        /// <summary>
-        /// Gets a value indicating whether the container is a dictionary.
-        /// </summary>
-        /// <value><see langword="true" /> for a dictionary; otherwise <see langword="false" />.</value>
-        internal bool IsDict { get; }
-
-        /// <summary>
-        /// Gets or sets the length of the most recently read dictionary key.
-        /// </summary>
-        /// <value>The previous key's length.</value>
-        internal int PreviousKeyLength { get; set; }
-
-        /// <summary>
-        /// Gets or sets the start offset of the most recently read dictionary key, or <c> -1</c> when none has been
-        /// read.
-        /// </summary>
-        /// <value>The previous key's start offset.</value>
-        internal int PreviousKeyStart { get; set; }
-
-        /// <summary>
-        /// Gets or sets the source offsets and lengths of every key read in this dictionary, populated only when
-        /// unsorted keys are permitted but duplicates are not, because order no longer makes duplicates adjacent.
-        /// </summary>
-        /// <returns>The keys seen so far, or <see langword="null" /> when tracking is not required.</returns>
-        internal List<(int Start, int Length)>? SeenKeys { get; set; }
-
-        /// <summary>
-        /// Gets or sets the seen keys grouped by a content hash, built lazily once the dictionary grows past the
-        /// linear-scan threshold so a large dictionary's duplicate check stays O(1) average instead of O(n) per key.
-        /// </summary>
-        /// <value>
-        /// The hash-bucketed seen keys, or <see langword="null" /> while the linear scan is still in use.
-        /// </value>
-        internal Dictionary<int, List<(int Start, int Length)>>? SeenByHash { get; set; }
     }
 }
