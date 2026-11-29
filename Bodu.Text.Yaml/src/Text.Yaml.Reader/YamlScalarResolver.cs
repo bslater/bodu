@@ -38,7 +38,22 @@ internal static class YamlScalarResolver
     {
         bits = 0;
 
-        if (text.Length == 0 || IsNull(text))
+        if (text.Length == 0)
+            return YamlValueKind.Null;
+
+        // Most plain scalars are words, and only the null, Boolean and numeric forms that the first byte names below can
+        // resolve to anything but a string, so any other first byte settles the scalar at once.
+        byte first = text[0];
+        if (!MayResolveToNonString(first, version))
+            return YamlValueKind.String;
+
+        if (TryResolveShortDecimal(text, version, out long shortValue))
+        {
+            bits = shortValue;
+            return YamlValueKind.Integer;
+        }
+
+        if (IsNull(text))
             return YamlValueKind.Null;
 
         if (TryResolveBoolean(text, version, out bool boolValue))
@@ -87,6 +102,68 @@ internal static class YamlScalarResolver
         }
 
         return YamlValueKind.String;
+    }
+
+    /// <summary>
+    /// Determines whether a plain scalar that begins with a byte may resolve to a value other than a string under a
+    /// schema.
+    /// </summary>
+    /// <param name="first">The scalar's first byte.</param>
+    /// <param name="version">The specification version whose forms apply.</param>
+    /// <returns>
+    /// <see langword="true" /> when the byte begins a null form (<c>~</c>, <c>n</c>, <c>N</c>), a Boolean form (<c>t</c>,
+    /// <c>T</c>, <c>f</c>, <c>F</c>, and under YAML 1.1 also <c>y</c>, <c>Y</c>, <c>o</c>, <c>O</c>, <c>n</c>, <c>N</c>),
+    /// or a numeric form (a digit, a sign, or a decimal point); otherwise <see langword="false" />, and the scalar is a
+    /// string.
+    /// </returns>
+    private static bool MayResolveToNonString(byte first, YamlSpecVersion version) =>
+        first switch
+        {
+            (>= (byte)'0' and <= (byte)'9') or (byte)'+' or (byte)'-' or (byte)'.' or (byte)'~' => true,
+            (byte)'n' or (byte)'N' or (byte)'t' or (byte)'T' or (byte)'f' or (byte)'F' => true,
+            (byte)'y' or (byte)'Y' or (byte)'o' or (byte)'O' => version == YamlSpecVersion.V1_1,
+            _ => false,
+        };
+
+    /// <summary>
+    /// Attempts to resolve a plain scalar of at most 18 decimal digits, after an optional sign, as the integer both
+    /// schemas read it as, without the general numeric attempts.
+    /// </summary>
+    /// <param name="text">The raw UTF-8 bytes of the scalar.</param>
+    /// <param name="version">The specification version whose integer forms apply.</param>
+    /// <param name="value">When the method returns <see langword="true" />, the resolved integer.</param>
+    /// <returns>
+    /// <see langword="true" /> when the scalar is such a decimal; <see langword="false" /> when the general attempts
+    /// must decide, including for every YAML 1.1 decimal of more than one digit that begins with a zero, which that
+    /// schema reads as octal.
+    /// </returns>
+    /// <remarks>
+    /// Eighteen digits cannot overflow a 64-bit integer, and both schemas read a run of decimal digits, under either
+    /// sign, as its decimal value, which is what the general attempts compute for it.
+    /// </remarks>
+    private static bool TryResolveShortDecimal(ReadOnlySpan<byte> text, YamlSpecVersion version, out long value)
+    {
+        value = 0;
+        int start = text[0] is (byte)'+' or (byte)'-' ? 1 : 0;
+        int digits = text.Length - start;
+        if (digits is 0 or > 18)
+            return false;
+
+        if (version == YamlSpecVersion.V1_1 && digits > 1 && text[start] == (byte)'0')
+            return false;
+
+        long magnitude = 0;
+        for (int i = start; i < text.Length; i++)
+        {
+            uint digit = (uint)(text[i] - (byte)'0');
+            if (digit > 9)
+                return false;
+
+            magnitude = (magnitude * 10) + digit;
+        }
+
+        value = text[0] == (byte)'-' ? -magnitude : magnitude;
+        return true;
     }
 
     /// <summary>

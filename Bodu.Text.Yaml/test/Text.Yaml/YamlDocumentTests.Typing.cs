@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------------------------------------------
 // <copyright file="YamlDocumentTests.Typing.cs" company="Bodu Pty. Ltd.">
 // Copyright (c) Bodu Pty. Ltd. All rights reserved.
 // </copyright>
@@ -515,5 +515,80 @@ public partial class YamlDocumentTests
         Assert.AreEqual(YamlValueKind.String, doc.RootElement.GetProperty("hex").ValueKind);
         Assert.AreEqual(-2472256L, doc.RootElement.GetProperty("oct").GetInt64());
         Assert.AreEqual(YamlValueKind.String, doc.RootElement.GetProperty("und").ValueKind);
+    }
+
+    /// <summary>
+    /// Verifies that a run of decimal digits after an optional sign resolves to its decimal value on either side of 18
+    /// digits, the most a plain scalar is read with in one pass, and that YAML 1.1 still reads a run that begins with a
+    /// zero as octal.
+    /// </summary>
+    /// <param name="scalar">The plain scalar.</param>
+    /// <param name="version">The specification version the scalar is read under.</param>
+    /// <param name="expected">The integer the scalar resolves to.</param>
+    [TestMethod]
+    [DataRow("0", YamlSpecVersion.V1_2, 0L)]
+    [DataRow("-0", YamlSpecVersion.V1_2, 0L)]
+    [DataRow("+7", YamlSpecVersion.V1_2, 7L)]
+    [DataRow("007", YamlSpecVersion.V1_2, 7L)]
+    [DataRow("-007", YamlSpecVersion.V1_2, -7L)]
+    [DataRow("999999999999999999", YamlSpecVersion.V1_2, 999_999_999_999_999_999L)]
+    [DataRow("-999999999999999999", YamlSpecVersion.V1_2, -999_999_999_999_999_999L)]
+    [DataRow("1000000000000000000", YamlSpecVersion.V1_2, 1_000_000_000_000_000_000L)]
+    [DataRow("-9223372036854775808", YamlSpecVersion.V1_2, long.MinValue)]
+    [DataRow("0000000000000000042", YamlSpecVersion.V1_2, 42L)]
+    [DataRow("0", YamlSpecVersion.V1_1, 0L)]
+    [DataRow("-0", YamlSpecVersion.V1_1, 0L)]
+    [DataRow("017", YamlSpecVersion.V1_1, 15L)]
+    [DataRow("-017", YamlSpecVersion.V1_1, -15L)]
+    [DataRow("999999999999999999", YamlSpecVersion.V1_1, 999_999_999_999_999_999L)]
+    [DataRow("9223372036854775807", YamlSpecVersion.V1_1, long.MaxValue)]
+    public void Parse_WhenDecimalDigitsAreEitherSideOf18_ShouldResolveTheirValue(string scalar, YamlSpecVersion version, long expected)
+    {
+        var options = new YamlDocumentOptions { SpecVersion = version };
+        using var doc = YamlDocument.Parse($"v: {scalar}\n", options);
+
+        Assert.AreEqual(YamlValueKind.Integer, doc.RootElement.GetProperty("v").ValueKind);
+        Assert.AreEqual(expected, doc.RootElement.GetProperty("v").GetInt64());
+    }
+
+    /// <summary>
+    /// Verifies that a plain scalar is read as the kind its first byte allows: a word that begins with any letter but
+    /// those of the null and Boolean forms is a string, and a word that begins with one of those letters is a string
+    /// unless it is one of the forms, under either version.
+    /// </summary>
+    /// <param name="scalar">The plain scalar.</param>
+    /// <param name="version">The specification version the scalar is read under.</param>
+    /// <param name="expected">The kind the scalar resolves to.</param>
+    [TestMethod]
+    [DataRow("yes", YamlSpecVersion.V1_2, YamlValueKind.String)]
+    [DataRow("yes", YamlSpecVersion.V1_1, YamlValueKind.Boolean)]
+    [DataRow("On", YamlSpecVersion.V1_2, YamlValueKind.String)]
+    [DataRow("On", YamlSpecVersion.V1_1, YamlValueKind.Boolean)]
+    [DataRow("Y", YamlSpecVersion.V1_1, YamlValueKind.Boolean)]
+    [DataRow("off", YamlSpecVersion.V1_1, YamlValueKind.Boolean)]
+    [DataRow("other", YamlSpecVersion.V1_1, YamlValueKind.String)]
+    [DataRow("N", YamlSpecVersion.V1_2, YamlValueKind.String)]
+    [DataRow("N", YamlSpecVersion.V1_1, YamlValueKind.Boolean)]
+    [DataRow("Null", YamlSpecVersion.V1_2, YamlValueKind.Null)]
+    [DataRow("nothing", YamlSpecVersion.V1_2, YamlValueKind.String)]
+    [DataRow("~", YamlSpecVersion.V1_2, YamlValueKind.Null)]
+    [DataRow("~x", YamlSpecVersion.V1_2, YamlValueKind.String)]
+    [DataRow("TRUE", YamlSpecVersion.V1_2, YamlValueKind.Boolean)]
+    [DataRow("Truest", YamlSpecVersion.V1_2, YamlValueKind.String)]
+    [DataRow("False", YamlSpecVersion.V1_1, YamlValueKind.Boolean)]
+    [DataRow("e3", YamlSpecVersion.V1_2, YamlValueKind.String)]
+    [DataRow("Infinity", YamlSpecVersion.V1_2, YamlValueKind.String)]
+    [DataRow(".5", YamlSpecVersion.V1_2, YamlValueKind.Float)]
+    [DataRow("-.inf", YamlSpecVersion.V1_2, YamlValueKind.Float)]
+    [DataRow("+", YamlSpecVersion.V1_2, YamlValueKind.String)]
+    [DataRow("-x", YamlSpecVersion.V1_1, YamlValueKind.String)]
+    [DataRow("1e3", YamlSpecVersion.V1_2, YamlValueKind.Float)]
+    [DataRow("12a", YamlSpecVersion.V1_2, YamlValueKind.String)]
+    public void Parse_WhenPlainScalarBeginsWithAByte_ShouldResolveTheKindItAllows(string scalar, YamlSpecVersion version, YamlValueKind expected)
+    {
+        var options = new YamlDocumentOptions { SpecVersion = version };
+        using var doc = YamlDocument.Parse($"v: {scalar}\n", options);
+
+        Assert.AreEqual(expected, doc.RootElement.GetProperty("v").ValueKind);
     }
 }
