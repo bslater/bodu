@@ -153,6 +153,34 @@ public partial class YamlDocumentTests
     }
 
     /// <summary>
+    /// Verifies that a quoted block key that holds an escaped quote, a doubled single quote or an escaped backslash
+    /// begins a mapping, wherever the mapping stands, and names its value by the decoded text.
+    /// </summary>
+    /// <param name="yaml">A document whose block mapping has one quoted key, valued <c>1</c>.</param>
+    /// <param name="key">The decoded key.</param>
+    [TestMethod]
+    [DataRow("'it''s': 1\n", "it's", DisplayName = "a doubled single quote")]
+    [DataRow("'a''': 1\n", "a'", DisplayName = "a doubled single quote that ends the key")]
+    [DataRow("'''': 1\n", "'", DisplayName = "a doubled single quote alone")]
+    [DataRow("\"say \\\"hi\\\"\": 1\n", "say \"hi\"", DisplayName = "escaped double quotes")]
+    [DataRow("\"a\\\\\": 1\n", "a\\", DisplayName = "an escaped backslash that ends the key")]
+    [DataRow("- 'it''s': 1\n", "it's", DisplayName = "a compact mapping in a sequence")]
+    [DataRow("x:\n  \"a\\\"b\": 1\n", "a\"b", DisplayName = "a nested mapping")]
+    public void Parse_WhenAQuotedBlockKeyHoldsAnEscapedQuote_ShouldReadTheMapping(string yaml, string key)
+    {
+        using var document = YamlDocument.Parse(yaml);
+
+        YamlElement mapping = document.RootElement;
+        if (mapping.ValueKind == YamlValueKind.Sequence)
+            mapping = mapping[0];
+        else if (mapping.TryGetProperty("x", out YamlElement nested))
+            mapping = nested;
+
+        Assert.AreEqual(1, mapping.EnumerateMapping().Count());
+        Assert.AreEqual(1L, mapping.GetProperty(key).GetInt64());
+    }
+
+    /// <summary>
     /// Verifies that a block mapping that repeats a key an earlier mapping also uses, spelled another way, is rejected as
     /// a duplicate key where the repeated key begins.
     /// </summary>

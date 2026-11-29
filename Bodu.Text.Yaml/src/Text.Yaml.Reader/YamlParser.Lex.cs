@@ -22,6 +22,15 @@ internal sealed partial class YamlParser
     /// <summary>The bytes at which a block line's plain scalar or simple key may stop: the end-of-input sentinel, a line break, a colon, and a number sign.</summary>
     private static readonly SearchValues<byte> s_plainLineStops = SearchValues.Create("\0\n\r:#"u8);
 
+    /// <summary>The bytes that end an anchor or alias name or a shorthand tag: a space, a tab, a line break, and the flow indicators.</summary>
+    private static readonly SearchValues<byte> s_nameStops = SearchValues.Create(" \t\n\r,[]{}"u8);
+
+    /// <summary>The bytes at which the search for a verbatim tag's closing angle bracket stops: a space, a tab, a line break, and the bracket.</summary>
+    private static readonly SearchValues<byte> s_verbatimTagStops = SearchValues.Create(" \t\n\r>"u8);
+
+    /// <summary>The bytes at which a probe of a double-quoted scalar on its line stops: the quote, a backslash, and a line break.</summary>
+    private static readonly SearchValues<byte> s_doubleQuotedLineStops = SearchValues.Create("\"\\\n\r"u8);
+
     /// <summary>
     /// Gets a value indicating whether the cursor has reached the end of the source.
     /// </summary>
@@ -716,37 +725,39 @@ internal sealed partial class YamlParser
     /// </summary>
     /// <param name="quote">The quote byte, either a single or double quote.</param>
     /// <returns><see langword="true" /> when a matching closing quote was found on the line.</returns>
+    /// <remarks>
+    /// The scalar's content is passed over a run at a time, to the next quote, line break or, in a double-quoted
+    /// scalar, backslash. A backslash escapes the byte after it, whatever that byte is, and two single quotes stand for
+    /// one, so neither closes the scalar.
+    /// </remarks>
     private bool SkipQuotedOnLine(byte quote)
     {
         _pos++; // opening quote
-        while (!IsBreakOrEnd(Peek()))
+        while (_pos < _length)
         {
-            byte b = Peek();
-            if (quote == (byte)'\'' && b == (byte)'\'')
+            ReadOnlySpan<byte> rest = _source.AsSpan(_pos, _length - _pos);
+            int stop = quote == (byte)'"'
+                ? rest.IndexOfAny(s_doubleQuotedLineStops)
+                : rest.IndexOfAny((byte)'\'', (byte)'\n', (byte)'\r');
+            if (stop < 0)
             {
-                if (PeekAt(1) == (byte)'\'')
-                {
-                    _pos += 2;
-                    continue;
-                }
-
-                _pos++;
-                return true;
+                _pos = _length;
+                return false;
             }
 
-            if (quote == (byte)'"' && b == (byte)'\\')
+            _pos += stop;
+            byte b = _source[_pos];
+            if (b is (byte)'\n' or (byte)'\r')
+                return false;
+
+            if (b == (byte)'\\' || (quote == (byte)'\'' && PeekAt(1) == (byte)'\''))
             {
                 _pos += 2;
                 continue;
             }
 
-            if (quote == (byte)'"' && b == (byte)'"')
-            {
-                _pos++;
-                return true;
-            }
-
             _pos++;
+            return true;
         }
 
         return false;
@@ -1105,8 +1116,7 @@ internal sealed partial class YamlParser
             Advance();
 
         int start = _pos;
-        while (!IsBlankOrBreakOrEnd(Peek()) && Peek() is not ((byte)',' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}'))
-            _pos++;
+        _pos = FindNameStop(start, s_nameStops);
 
         if (_pos == start)
             throw ErrorAt(indicator, YamlResourceStrings.Format_Invalid_YamlInvalidAnchorName);
@@ -1127,10 +1137,7 @@ internal sealed partial class YamlParser
         // A verbatim tag may hold any URI character, commas and brackets included, so only its '>' ends it.
         if (PeekAt(1) == (byte)'<')
         {
-            _pos += 2;
-            while (!IsBlankOrBreakOrEnd(Peek()) && Peek() != (byte)'>')
-                _pos++;
-
+            _pos = FindNameStop(_pos + 2, s_verbatimTagStops);
             if (Peek() != (byte)'>')
                 throw ErrorAt(start, YamlResourceStrings.Format_Invalid_YamlInvalidTag);
 
@@ -1138,10 +1145,24 @@ internal sealed partial class YamlParser
             return Utf8(start, _pos - start);
         }
 
-        while (!IsBlankOrBreakOrEnd(Peek()) && Peek() is not ((byte)',' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}'))
-            _pos++;
-
+        _pos = FindNameStop(_pos, s_nameStops);
         return Utf8(start, _pos - start);
+    }
+
+    /// <summary>
+    /// Finds the first byte at or after an offset that ends a node property.
+    /// </summary>
+    /// <param name="offset">The byte offset at which the search begins, at most the source length.</param>
+    /// <param name="stops">The bytes that end the property.</param>
+    /// <returns>The byte offset of that byte, or the source length when no such byte follows.</returns>
+    /// <remarks>
+    /// The source holds no NUL byte, so the property ends exactly where a scan that also stops at the end-of-input
+    /// sentinel stops.
+    /// </remarks>
+    private int FindNameStop(int offset, SearchValues<byte> stops)
+    {
+        int stop = _source.AsSpan(offset, _length - offset).IndexOfAny(stops);
+        return stop < 0 ? _length : offset + stop;
     }
 
     /// <summary>
