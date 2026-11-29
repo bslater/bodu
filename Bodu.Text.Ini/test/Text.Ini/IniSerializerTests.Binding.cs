@@ -23,8 +23,11 @@ namespace Bodu.Text.Ini;
 /// </summary>
 public partial class IniSerializerTests
 {
-    /// <summary>The document <see cref="NestingConfig" /> deserializes inside its callback.</summary>
-    private const string NestedDocument = "Value=7\n";
+    /// <summary>
+    /// The document <see cref="NestingConfig" /> deserializes inside its callback, its value at an offset other than the
+    /// outer value's, so that an outer member bound from the inner document's ranges would read the wrong bytes.
+    /// </summary>
+    private const string NestedDocument = "# the inner record\nValue=7\n";
 
     /// <summary>
     /// Verifies that the instance is created and its callbacks run around setters that run in member order, whatever
