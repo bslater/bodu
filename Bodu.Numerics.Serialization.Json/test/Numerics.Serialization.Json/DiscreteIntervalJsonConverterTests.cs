@@ -13,7 +13,7 @@ namespace Bodu.Numerics.Serialization.Json;
 /// unbounded - through the delegated continuous-interval wire format under each <see cref="NumericsJsonPolicy" />.
 /// </summary>
 [TestClass]
-public class DiscreteIntervalJsonConverterTests
+public partial class DiscreteIntervalJsonConverterTests
 {
     /// <summary>
     /// Builds a <see cref="JsonSerializerOptions" /> seeded with the Numerics converters under

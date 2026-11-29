@@ -100,7 +100,7 @@ public sealed class BigDecimalJsonConverter
 
         if (_policy == NumericsJsonPolicy.Compact)
         {
-            writer.WriteStringValue(value.ToString(null, CultureInfo.InvariantCulture));
+            JsonCompactWriter.WriteBigDecimal(writer, value);
             return;
         }
 

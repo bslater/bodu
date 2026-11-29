@@ -38,8 +38,8 @@ namespace Bodu.Numerics.Serialization.Json;
 /// <item>
 /// <description>
 /// <see cref="NumericsJsonPolicy.Compact" /> - string form <c>"&lt;3; 4&gt;"</c>; reads delegate to
-/// <see cref="Complex{T}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out Complex{T})" /> and writes call
-/// <see cref="Complex{T}.ToString(string?, IFormatProvider?)" /> with the invariant culture.
+/// <see cref="Complex{T}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out Complex{T})" /> and writes the text
+/// <see cref="Complex{T}.ToString(string?, IFormatProvider?)" /> returns for the invariant culture.
 /// </description>
 /// </item>
 /// </list>
@@ -105,7 +105,7 @@ public sealed class ComplexJsonConverter<T>
 
         if (_policy == NumericsJsonPolicy.Compact)
         {
-            writer.WriteStringValue(value.ToString(null, CultureInfo.InvariantCulture));
+            JsonCompactWriter.WriteComplex(writer, value);
             return;
         }
 

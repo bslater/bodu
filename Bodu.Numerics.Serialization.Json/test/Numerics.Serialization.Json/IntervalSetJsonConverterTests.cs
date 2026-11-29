@@ -13,7 +13,7 @@ namespace Bodu.Numerics.Serialization.Json;
 /// round-trips empty, multi-piece, and unbounded (complement) sets.
 /// </summary>
 [TestClass]
-public class IntervalSetJsonConverterTests
+public partial class IntervalSetJsonConverterTests
 {
     /// <summary>
     /// Builds a <see cref="JsonSerializerOptions" /> seeded with the Numerics converters under

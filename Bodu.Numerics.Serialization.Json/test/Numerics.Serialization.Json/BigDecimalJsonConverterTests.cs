@@ -14,7 +14,7 @@ namespace Bodu.Numerics.Serialization.Json;
 /// <see cref="NumericsJsonPolicy" /> and rejects malformed payloads.
 /// </summary>
 [TestClass]
-public class BigDecimalJsonConverterTests
+public partial class BigDecimalJsonConverterTests
 {
     /// <summary>
     /// Builds a <see cref="JsonSerializerOptions" /> seeded with the Numerics converters under

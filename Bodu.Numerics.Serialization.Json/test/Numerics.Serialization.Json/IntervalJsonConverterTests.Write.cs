@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
+using System.Globalization;
 using System.Numerics;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -38,6 +39,35 @@ public partial class IntervalJsonConverterTests
         string json = JsonSerializer.Serialize(Interval<int>.AtLeast(1), options);
 
         Assert.AreEqual(Encoding.UTF8.GetString(expected.WrittenSpan), json);
+    }
+
+    /// <summary>
+    /// Verifies that the Compact policy writes the text <see cref="Interval{T}.ToString(string?, IFormatProvider?)" />
+    /// returns for the invariant culture, with the empty-set and infinity glyphs and the characters an encoder may
+    /// escape, as the serializer writes that string under each encoder.
+    /// </summary>
+    [TestMethod]
+    public void Write_WhenPolicyIsCompact_ShouldWriteTheInvariantTextAsTheSerializerWritesIt()
+    {
+        Interval<double>[] values =
+        [
+            Interval<double>.Empty, Interval<double>.All, Interval<double>.AtMost(-0.0), new(double.NegativeInfinity, 5, true, false),
+            new(0.1, 0.30000000000000004, false, true),
+        ];
+        Interval<char>[] characters = [Interval<char>.Closed('"', '\\'), Interval<char>.Open('<', 'é')];
+        Interval<BigInteger>[] longValues = [Interval<BigInteger>.Closed(-BigInteger.Pow(10, 80), BigInteger.Pow(2, 300))];
+
+        foreach (JsonSerializerOptions options in JsonCompactWriterTests.CompactSerializerOptions())
+        {
+            foreach (Interval<double> value in values)
+                Assert.AreEqual(JsonSerializer.Serialize(value.ToString(null, CultureInfo.InvariantCulture), options), JsonSerializer.Serialize(value, options));
+
+            foreach (Interval<char> value in characters)
+                Assert.AreEqual(JsonSerializer.Serialize(value.ToString(null, CultureInfo.InvariantCulture), options), JsonSerializer.Serialize(value, options));
+
+            foreach (Interval<BigInteger> value in longValues)
+                Assert.AreEqual(JsonSerializer.Serialize(value.ToString(null, CultureInfo.InvariantCulture), options), JsonSerializer.Serialize(value, options));
+        }
     }
 
     /// <summary>

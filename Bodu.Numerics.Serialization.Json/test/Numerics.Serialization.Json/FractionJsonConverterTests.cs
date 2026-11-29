@@ -14,7 +14,7 @@ namespace Bodu.Numerics.Serialization.Json;
 /// through the <see cref="FractionJsonExtensions" /> convenience helpers.
 /// </summary>
 [TestClass]
-public class FractionJsonConverterTests
+public partial class FractionJsonConverterTests
 {
     /// <summary>
     /// Builds a <see cref="JsonSerializerOptions" /> seeded with the Numerics converters under

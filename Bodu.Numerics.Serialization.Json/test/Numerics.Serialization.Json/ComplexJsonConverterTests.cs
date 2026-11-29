@@ -13,7 +13,7 @@ namespace Bodu.Numerics.Serialization.Json;
 /// <see cref="NumericsJsonPolicy" /> and rejects malformed payloads.
 /// </summary>
 [TestClass]
-public class ComplexJsonConverterTests
+public partial class ComplexJsonConverterTests
 {
     /// <summary>
     /// Builds a <see cref="JsonSerializerOptions" /> seeded with the Numerics converters under

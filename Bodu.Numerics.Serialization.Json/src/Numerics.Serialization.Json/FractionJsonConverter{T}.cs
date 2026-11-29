@@ -37,8 +37,8 @@ namespace Bodu.Numerics.Serialization.Json;
 /// <item>
 /// <description>
 /// <see cref="NumericsJsonPolicy.Compact" /> - string form <c>"3/4"</c>; reads delegate to
-/// <see cref="Fraction{T}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out Fraction{T})" /> and writes call
-/// <see cref="Fraction{T}.ToString(string?, IFormatProvider?)" /> with the invariant culture.
+/// <see cref="Fraction{T}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out Fraction{T})" /> and writes the text
+/// <see cref="Fraction{T}.ToString(string?, IFormatProvider?)" /> returns for the invariant culture.
 /// </description>
 /// </item>
 /// </list>
@@ -104,7 +104,7 @@ public sealed class FractionJsonConverter<T>
 
         if (_policy == NumericsJsonPolicy.Compact)
         {
-            writer.WriteStringValue(value.ToString(null, CultureInfo.InvariantCulture));
+            JsonCompactWriter.WriteFraction(writer, value);
             return;
         }
 

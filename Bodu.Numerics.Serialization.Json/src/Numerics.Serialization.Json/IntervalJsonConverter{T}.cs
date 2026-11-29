@@ -47,9 +47,9 @@ namespace Bodu.Numerics.Serialization.Json;
 /// <description>
 /// <see cref="NumericsJsonPolicy.Compact" /> - string form in ISO 31-11 bracket notation (for example <c>"[1, 5)"</c>)
 /// or the empty-set glyph <c>"∅"</c>. Reads delegate to
-/// <see cref="Interval{T}.TryParse(string?, IFormatProvider?, out Interval{T})" /> and writes call
-/// <see cref="Interval{T}.ToString(string?, IFormatProvider?)" /> with the invariant culture, so an infinite endpoint
-/// on an open side reads back as an unbounded side, as the text form does.
+/// <see cref="Interval{T}.TryParse(string?, IFormatProvider?, out Interval{T})" /> and writes the text
+/// <see cref="Interval{T}.ToString(string?, IFormatProvider?)" /> returns for the invariant culture, so an infinite
+/// endpoint on an open side reads back as an unbounded side, as the text form does.
 /// </description>
 /// </item>
 /// </list>
@@ -174,7 +174,7 @@ public sealed class IntervalJsonConverter<T>
 
         if (_policy == NumericsJsonPolicy.Compact)
         {
-            writer.WriteStringValue(value.ToString(null, CultureInfo.InvariantCulture));
+            JsonCompactWriter.WriteInterval(writer, value);
             return;
         }
 
