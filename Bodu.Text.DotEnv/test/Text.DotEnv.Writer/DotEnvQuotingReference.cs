@@ -15,8 +15,8 @@ namespace Bodu.Text.DotEnv.Writer;
 internal static class DotEnvQuotingReference
 {
     /// <summary>
-    /// Returns the text the writer writes for a value, before the line feed that ends the entry: the value itself, or the
-    /// value double-quoted with its quotes, backslashes, line breaks and tabs escaped.
+    /// Returns the text the writer writes for a value, before the line feed that ends the entry: the value itself, or
+    /// the value double-quoted with its quotes, backslashes, line breaks and tabs escaped.
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns>The text.</returns>
