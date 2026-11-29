@@ -101,7 +101,8 @@ public partial class DotEnvSerializerTests
     }
 
     /// <summary>
-    /// Verifies that a deserialization run from inside another's callback binds both records.
+    /// Verifies that a deserialization run from inside another's deserializing callback, after the outer document is
+    /// read and before its members are set, binds both records.
     /// </summary>
     [TestMethod]
     public void Deserialize_WhenCalledFromACallbackOfAnother_ShouldBindBothRecords()

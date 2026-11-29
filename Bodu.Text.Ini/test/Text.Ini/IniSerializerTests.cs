@@ -1048,9 +1048,10 @@ public partial class IniSerializerTests
     }
 
     /// <summary>
-    /// A record whose deserialized callback deserializes another record, so that one deserialization runs inside another.
+    /// A record whose deserializing callback deserializes another record, so that one deserialization runs inside
+    /// another, after the outer document is read and before its setters run.
     /// </summary>
-    public sealed class NestingConfig : IOnDeserialized
+    public sealed class NestingConfig : IOnDeserializing
     {
         /// <summary>Gets or sets the outer value.</summary>
         /// <value>The value.</value>
@@ -1066,7 +1067,7 @@ public partial class IniSerializerTests
         public One<int>? GetInner() => _inner;
 
         /// <inheritdoc />
-        public void OnDeserialized() => _inner = NestedRead();
+        public void OnDeserializing() => _inner = NestedRead();
 
         /// <summary>
         /// Deserializes the inner record, as the callback does.
