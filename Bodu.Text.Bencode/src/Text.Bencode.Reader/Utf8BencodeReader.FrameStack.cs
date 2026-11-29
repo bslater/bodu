@@ -14,8 +14,8 @@ public ref partial struct Utf8BencodeReader
     /// </summary>
     /// <remarks>
     /// The stack is a reference type held by the reader, as the list of frames it replaces was, so that a copy of the
-    /// reader shares it. It also keeps the keys each dictionary depth has read, which a read that permits unsorted keys
-    /// but not duplicates uses.
+    /// reader shares it. It also keeps the seen-key set of each dictionary depth, which a read that permits unsorted
+    /// keys but not duplicates uses; the dictionaries that open in turn at one depth reuse that depth's set.
     /// </remarks>
     private sealed class FrameStack
     {
@@ -25,8 +25,8 @@ public ref partial struct Utf8BencodeReader
         /// <summary>The frames beneath the top, the outermost first, of which the first <see cref="Count" /> - 1 are in use.</summary>
         private Frame[] _below = [];
 
-        /// <summary>The keys each dictionary depth has read and those keys by hash, or <see langword="null" /> until a read needs them.</summary>
-        private (List<(int Start, int Length)>? Keys, Dictionary<int, List<(int Start, int Length)>>? ByHash)[]? _seenKeys;
+        /// <summary>The seen-key set of each dictionary depth, or <see langword="null" /> until a read needs one.</summary>
+        private SeenKeySet?[]? _seenKeys;
 
         /// <summary>The innermost open container's frame, valid while <see cref="Count" /> is above zero.</summary>
         private Frame _top;
@@ -75,22 +75,25 @@ public ref partial struct Utf8BencodeReader
         }
 
         /// <summary>
-        /// Gets a reference to the keys the dictionary at a depth has read, creating the table of depths on first use.
+        /// Gets the seen-key set of the dictionary at a depth, creating it on first use.
         /// </summary>
         /// <param name="index">The dictionary's index in the stack, its depth less one.</param>
-        /// <returns>
-        /// The dictionary's list of keys and its keys by hash, either <see langword="null" /> until needed.
-        /// </returns>
-        internal ref (List<(int Start, int Length)>? Keys, Dictionary<int, List<(int Start, int Length)>>? ByHash) GetSeenKeys(int index)
+        /// <param name="clear">Whether the dictionary is reading its first key, so that the set starts afresh.</param>
+        /// <returns>The set of the keys the dictionary has read.</returns>
+        internal SeenKeySet GetSeenKeys(int index, bool clear)
         {
-            (List<(int Start, int Length)>? Keys, Dictionary<int, List<(int Start, int Length)>>? ByHash)[] sets = _seenKeys ??= new (List<(int Start, int Length)>? Keys, Dictionary<int, List<(int Start, int Length)>>? ByHash)[Math.Max(InitialCapacity, index + 1)];
+            SeenKeySet?[] sets = _seenKeys ??= new SeenKeySet?[Math.Max(InitialCapacity, index + 1)];
             if (index >= sets.Length)
             {
                 Array.Resize(ref _seenKeys, Math.Max(index + 1, sets.Length * 2));
                 sets = _seenKeys;
             }
 
-            return ref sets[index];
+            SeenKeySet set = sets[index] ??= new SeenKeySet();
+            if (clear)
+                set.Clear();
+
+            return set;
         }
     }
 }

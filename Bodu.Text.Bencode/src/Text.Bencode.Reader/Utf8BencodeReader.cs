@@ -58,9 +58,6 @@ namespace Bodu.Text.Bencode.Reader;
 /// </remarks>
 public ref partial struct Utf8BencodeReader
 {
-    /// <summary>The seen-key count at which a dictionary switches from a linear duplicate scan to a hashed index.</summary>
-    private const int UnsortedKeyIndexThreshold = 64;
-
     /// <summary>The most length digits whose value always fits an <see cref="int" />, so is accumulated as they are scanned.</summary>
     private const int ShortLengthDigits = 9;
 
@@ -802,7 +799,7 @@ public ref partial struct Utf8BencodeReader
     /// Validates the dictionary key just read against the ordering and uniqueness rules selected at construction.
     /// </summary>
     /// <param name="top">The enclosing dictionary's frame.</param>
-    /// <param name="index">The enclosing dictionary's index in the frame stack, where its seen keys are kept.</param>
+    /// <param name="index">The enclosing dictionary's index in the frame stack, which names its seen-key set.</param>
     /// <exception cref="BencodeFormatException">
     /// Thrown when the key repeats an earlier key and duplicates are not permitted, or precedes the previous key in
     /// bytewise order and unsorted keys are not permitted.
@@ -830,79 +827,11 @@ public ref partial struct Utf8BencodeReader
         if (!_allowDuplicateKeys)
         {
             // Without an ordering guarantee duplicates can appear anywhere, so every key the dictionary has read is
-            // remembered, by the frame stack for the dictionary's depth; its first key starts them afresh. A small
-            // dictionary scans its seen-key list directly (allocation-free); once it grows past the threshold the keys
-            // are grouped by a content hash so each subsequent duplicate check compares only same-hash keys, keeping a
-            // large dictionary O(1) average per key instead of the O(n²) full scan.
-            ref (List<(int Start, int Length)>? Keys, Dictionary<int, List<(int Start, int Length)>>? ByHash) seen = ref _frames.GetSeenKeys(index);
-            if (top.PreviousKeyStart < 0)
-                seen = default;
-
-            seen.Keys ??= [];
-
-            if (seen.Keys.Count >= UnsortedKeyIndexThreshold)
-            {
-                if (seen.ByHash is null)
-                {
-                    seen.ByHash = [];
-                    foreach ((int start, int length) in seen.Keys)
-                        AddToHashBucket(seen.ByHash, HashKey(_data.Slice(start, length)), start, length);
-                }
-
-                int hash = HashKey(key);
-                if (seen.ByHash.TryGetValue(hash, out List<(int Start, int Length)>? bucket))
-                {
-                    foreach ((int start, int length) in bucket)
-                    {
-                        if (length == _valueLength && key.SequenceEqual(_data.Slice(start, length)))
-                            throw Error(BencodeResourceStrings.Format_Invalid_BencodeDuplicateDictionaryKeys, _valueStart);
-                    }
-                }
-
-                AddToHashBucket(seen.ByHash, hash, _valueStart, _valueLength);
-            }
-            else
-            {
-                foreach ((int start, int length) in seen.Keys)
-                {
-                    if (length == _valueLength && key.SequenceEqual(_data.Slice(start, length)))
-                        throw Error(BencodeResourceStrings.Format_Invalid_BencodeDuplicateDictionaryKeys, _valueStart);
-                }
-            }
-
-            seen.Keys.Add((_valueStart, _valueLength));
+            // remembered. Its first key starts the set afresh, since the set of a closed dictionary at the same depth
+            // is reused.
+            SeenKeySet seen = _frames.GetSeenKeys(index, clear: top.PreviousKeyStart < 0);
+            if (!seen.TryAdd(_data, _valueStart, _valueLength))
+                throw Error(BencodeResourceStrings.Format_Invalid_BencodeDuplicateDictionaryKeys, _valueStart);
         }
-    }
-
-    /// <summary>
-    /// Computes a stable content hash of a key's bytes (FNV-1a), used to bucket seen keys for O(1) duplicate lookup.
-    /// </summary>
-    /// <param name="key">The key bytes.</param>
-    /// <returns>The 32-bit content hash.</returns>
-    private static int HashKey(ReadOnlySpan<byte> key)
-    {
-        uint hash = 2166136261u;
-        foreach (byte b in key)
-            hash = (hash ^ b) * 16777619u;
-
-        return (int)hash;
-    }
-
-    /// <summary>
-    /// Appends a key's source coordinates to the bucket for its content hash.
-    /// </summary>
-    /// <param name="byHash">The hash-bucket map.</param>
-    /// <param name="hash">The key's content hash.</param>
-    /// <param name="start">The key's start offset.</param>
-    /// <param name="length">The key's length.</param>
-    private static void AddToHashBucket(Dictionary<int, List<(int Start, int Length)>> byHash, int hash, int start, int length)
-    {
-        if (!byHash.TryGetValue(hash, out List<(int Start, int Length)>? bucket))
-        {
-            bucket = [];
-            byHash[hash] = bucket;
-        }
-
-        bucket.Add((start, length));
     }
 }

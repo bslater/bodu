@@ -15,7 +15,7 @@ public ref partial struct Utf8BencodeReader
     /// <remarks>
     /// The frame holds no reference, so pushing and popping one copies a few bytes and leaves the collector nothing to
     /// trace or clear. The keys a dictionary has read, which a read that permits unsorted keys but not duplicates must
-    /// remember, are kept by the stack for the frame's depth instead.
+    /// remember, are kept in the stack's <see cref="SeenKeySet" /> for the frame's depth instead.
     /// </remarks>
     private struct Frame
     {
