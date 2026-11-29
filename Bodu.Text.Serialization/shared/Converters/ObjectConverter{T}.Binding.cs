@@ -95,10 +95,15 @@ internal sealed partial class ObjectConverter<T>
         object instance,
         FormatOptions options)
     {
-        (instance as IOnDeserializing)?.OnDeserializing();
+        // A type whose instances cannot implement a callback, as the metadata knows of a sealed type, is not tested.
+        if (metadata.MayBeDeserializing)
+            (instance as IOnDeserializing)?.OnDeserializing();
+
         ObjectBinder.AssignMembers(metadata, buffer, instance, options.PreferredObjectCreationHandling);
         PopulateExtensionData(metadata, instance, extensionEntries);
-        (instance as IOnDeserialized)?.OnDeserialized();
+
+        if (metadata.MayBeDeserialized)
+            (instance as IOnDeserialized)?.OnDeserialized();
     }
 
     /// <summary>

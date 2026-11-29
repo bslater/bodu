@@ -58,6 +58,26 @@ internal sealed partial class TypeMetadata
     internal ReadOnlySpan<PropertyMetadata> RequiredProperties => _requiredProperties;
 
     /// <summary>
+    /// Gets a value indicating whether an instance the members of the type are bound to can implement
+    /// <see cref="IOnDeserializing" />, so that binding must test it.
+    /// </summary>
+    /// <value>
+    /// <see langword="false" /> when the type is sealed or a value type, so that every instance bound is of the type
+    /// itself, and the type does not implement the interface; otherwise <see langword="true" />.
+    /// </value>
+    internal bool MayBeDeserializing { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether an instance the members of the type are bound to can implement
+    /// <see cref="IOnDeserialized" />, so that binding must test it.
+    /// </summary>
+    /// <value>
+    /// <see langword="false" /> when the type is sealed or a value type, so that every instance bound is of the type
+    /// itself, and the type does not implement the interface; otherwise <see langword="true" />.
+    /// </value>
+    internal bool MayBeDeserialized { get; private set; }
+
+    /// <summary>
     /// Gets the plan by which the members read for an object of the type are assigned, under a serializer-wide
     /// object-creation handling.
     /// </summary>
@@ -81,7 +101,8 @@ internal sealed partial class TypeMetadata
 
     /// <summary>
     /// Lays out what reading an object of the type needs: the offset of each member whose value a member buffer holds
-    /// as its bytes, in member order, the length of those bytes, and the members that must be present.
+    /// as its bytes, in member order, the length of those bytes, the members that must be present, and whether a bound
+    /// instance can implement the deserialization callbacks.
     /// </summary>
     /// <param name="properties">The serializable members, in write order.</param>
     private void InitializeReading(PropertyMetadata[] properties)
@@ -99,5 +120,11 @@ internal sealed partial class TypeMetadata
 
         RawLength = length;
         _requiredProperties = Array.FindAll(properties, static property => property.IsRequired);
+
+        // A sealed type or a value type is the runtime type of every instance bound, a populated one included, so
+        // whether it implements a callback is known here; an instance of any other type may be of a derived type.
+        bool exact = Type.IsSealed || Type.IsValueType;
+        MayBeDeserializing = !exact || typeof(IOnDeserializing).IsAssignableFrom(Type);
+        MayBeDeserialized = !exact || typeof(IOnDeserialized).IsAssignableFrom(Type);
     }
 }

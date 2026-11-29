@@ -36,19 +36,19 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// converter's typed <c>Read</c> and assigned through its typed setter without allocating.
 /// </para>
 /// <para>
-/// <see cref="Rent" /> lends a buffer from a stack of buffers each thread keeps, one per level of nested object reads,
-/// and <see cref="Return" /> clears its references and gives it back; the caller returns it in a
-/// <see langword="finally" /> block, so a read that fails leaves neither a buffer in use nor a reference to a value it
-/// read. A converter or a callback that reads another object while one is being read takes the buffer of the next
-/// level. A buffer for a type with more than <see cref="MaxRetainedSlotCount" /> members, or whose values take more
-/// than <see cref="MaxRetainedRawLength" /> bytes, is not kept, so that a thread keeps only small buffers. A buffer
-/// that outlives the read of its object, as the one an <see cref="ObjectPopulation" /> holds does, is created with
-/// <see cref="MemberBuffer(TypeMetadata)" /> and never lent.
+/// <see cref="Rent" /> lends a buffer from the <see cref="Pool" /> of the current thread, which keeps one buffer per
+/// level of nested object reads, and <see cref="Return" /> clears its references and gives it back; the caller returns
+/// it in a <see langword="finally" /> block, so a read that fails leaves neither a buffer in use nor a reference to a
+/// value it read. A converter or a callback that reads another object while one is being read takes the buffer of the
+/// next level. A buffer for a type with more than <see cref="MaxRetainedSlotCount" /> members, or whose values take
+/// more than <see cref="MaxRetainedRawLength" /> bytes, is not kept, so that a thread keeps only small buffers. A
+/// buffer that outlives the read of its object, as the one an <see cref="ObjectPopulation" /> holds does, is created
+/// with <see cref="MemberBuffer(TypeMetadata)" /> and never lent.
 /// </para>
 /// </remarks>
 [RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
 [RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
-internal sealed class MemberBuffer
+internal sealed partial class MemberBuffer
 {
     /// <summary>The largest number of members a buffer kept for reuse holds; a buffer for a type with more is created for its read and dropped afterwards.</summary>
     internal const int MaxRetainedSlotCount = 256;
@@ -56,24 +56,20 @@ internal sealed class MemberBuffer
     /// <summary>The largest number of bytes the unmanaged values of a buffer kept for reuse take; a buffer for a type whose values take more is created for its read and dropped afterwards.</summary>
     internal const int MaxRetainedRawLength = 4096;
 
-    /// <summary>The number of levels of nested object reads the stack of buffers holds before it first grows.</summary>
-    private const int InitialPoolDepth = 8;
-
     /// <summary>The number of members a buffer first holds, so that one buffer serves the small types read at its level without growing.</summary>
     private const int MinimumSlotCount = 16;
 
     /// <summary>The number of bytes of unmanaged values a buffer first holds.</summary>
     private const int MinimumRawLength = 128;
 
-    /// <summary>The buffers this thread lends, indexed by the level of nested object reads that uses each, or <see langword="null" /> before the thread first reads an object.</summary>
+    /// <summary>The buffers this thread lends, or <see langword="null" /> before the thread first reads an object.</summary>
     [ThreadStatic]
-    private static MemberBuffer?[]? s_pool;
+    private static Pool? s_pool;
 
-    /// <summary>The level of nested object reads in progress on this thread: the index in <see cref="s_pool" /> of the next buffer <see cref="Rent" /> lends.</summary>
-    [ThreadStatic]
-    private static int s_depth;
+    /// <summary>The pool that lends this buffer, or <see langword="null" /> for a buffer that is never lent.</summary>
+    private readonly Pool? _pool;
 
-    /// <summary>The level in <see cref="s_pool" /> this buffer serves, or <c>-1</c> for a buffer that is never lent.</summary>
+    /// <summary>The level of nested object reads this buffer serves in its pool, or <c>-1</c> for a buffer that is never lent.</summary>
     private readonly int _depth;
 
     /// <summary>The value of each member held as a reference, indexed by member slot.</summary>
@@ -104,11 +100,13 @@ internal sealed class MemberBuffer
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MemberBuffer" /> class that serves a level of nested object reads
-    /// on the current thread.
+    /// on the thread of a pool.
     /// </summary>
-    /// <param name="depth">The level in the thread's stack of buffers that the buffer serves.</param>
-    private MemberBuffer(int depth)
+    /// <param name="pool">The pool that lends the buffer.</param>
+    /// <param name="depth">The level of nested object reads that the buffer serves.</param>
+    private MemberBuffer(Pool pool, int depth)
     {
+        _pool = pool;
         _depth = depth;
         _references = new object?[MinimumSlotCount];
         _present = new bool[MinimumSlotCount];
@@ -120,7 +118,7 @@ internal sealed class MemberBuffer
     /// object reads in progress on it.
     /// </summary>
     /// <value>The number of buffers in use on the current thread.</value>
-    internal static int RentedCount => s_depth;
+    internal static int RentedCount => s_pool?.Depth ?? 0;
 
     /// <summary>
     /// Lends a buffer that holds the members of one object of the type described by <paramref name="metadata" />, with
@@ -133,20 +131,7 @@ internal sealed class MemberBuffer
         if (metadata.PropertyCount > MaxRetainedSlotCount || metadata.RawLength > MaxRetainedRawLength)
             return new MemberBuffer(metadata);
 
-        MemberBuffer?[] pool = s_pool ??= new MemberBuffer?[InitialPoolDepth];
-        int depth = s_depth;
-        if (depth == pool.Length)
-        {
-            Array.Resize(ref pool, depth * 2);
-            s_pool = pool;
-        }
-
-        MemberBuffer buffer = pool[depth] ??= new MemberBuffer(depth);
-        buffer.Prepare(metadata);
-
-        // The level is taken only once the buffer is ready, so a failure to prepare it leaves the stack as it was.
-        s_depth = depth + 1;
-        return buffer;
+        return (s_pool ??= new Pool()).Rent(metadata);
     }
 
     /// <summary>
@@ -155,16 +140,16 @@ internal sealed class MemberBuffer
     /// </summary>
     /// <param name="buffer">The buffer to give back.</param>
     /// <remarks>
-    /// The level the buffer serves becomes the next one lent, which also gives back any buffer of a deeper level that
-    /// was not returned. A buffer that is never lent is left as it is.
+    /// The level the buffer serves becomes the next one its pool lends, which also gives back any buffer of a deeper
+    /// level that was not returned. A buffer that is never lent is left as it is.
     /// </remarks>
     internal static void Return(MemberBuffer buffer)
     {
-        if (buffer._depth < 0)
+        if (buffer._pool is not { } pool)
             return;
 
-        Array.Clear(buffer._references, 0, buffer._slotCount);
-        s_depth = buffer._depth;
+        buffer._references.AsSpan(0, buffer._slotCount).Clear();
+        pool.Depth = buffer._depth;
     }
 
     /// <summary>
@@ -271,7 +256,7 @@ internal sealed class MemberBuffer
         }
         else
         {
-            Array.Clear(_present, 0, slotCount);
+            _present.AsSpan(0, slotCount).Clear();
         }
 
         if (_raw.Length < metadata.RawLength)
