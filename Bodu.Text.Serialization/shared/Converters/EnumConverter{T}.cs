@@ -132,6 +132,16 @@ internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAcces
     /// <inheritdoc />
     public override void Write(FormatWriter writer, T value, FormatOptions options)
     {
+#if BENCODE
+        // A member is written from the UTF-8 encoding of its wire name, made once, which is the byte string the writer
+        // would encode the name as.
+        if (_names.TryGetUtf8WireName(value, out byte[]? utf8WireName))
+        {
+            writer.WriteByteString(utf8WireName);
+            return;
+        }
+#endif
+
         // A value that is neither a member nor a combination of defined flags has only its decimal text, which this
         // converter would reject on read when it does not allow integer values.
         if (!_names.TryFormat(value, out string text) && !_allowIntegerValues)

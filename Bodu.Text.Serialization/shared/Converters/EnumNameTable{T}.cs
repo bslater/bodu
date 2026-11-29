@@ -82,6 +82,11 @@ internal sealed class EnumNameTable<[DynamicallyAccessedMembers(DynamicallyAcces
     private readonly int _utf8BucketMask;
 #endif
 
+#if BENCODE
+    /// <summary>Maps each value with a wire name to that name's UTF-8 encoding, as the writer encodes a string, unpaired surrogates replaced with U+FFFD.</summary>
+    private readonly Dictionary<T, byte[]> _valueToUtf8WireName = new();
+#endif
+
     /// <summary>
     /// Initializes a new instance of the <see cref="EnumNameTable{T}" /> class.
     /// </summary>
@@ -112,6 +117,11 @@ internal sealed class EnumNameTable<[DynamicallyAccessedMembers(DynamicallyAcces
         // Built from the finished map, so that a wire name two members share names the member the map holds for it.
         BuildUtf8WireNames(_wireNameToValue, out _utf8WireNames, out _utf8WireNameValues, out _utf8BucketStarts);
         _utf8BucketMask = _utf8BucketStarts.Length - 2;
+#endif
+
+#if BENCODE
+        foreach (KeyValuePair<T, string> entry in _valueToWireName)
+            _valueToUtf8WireName.Add(entry.Key, Encoding.UTF8.GetBytes(entry.Value));
 #endif
     }
 
@@ -244,6 +254,27 @@ internal sealed class EnumNameTable<[DynamicallyAccessedMembers(DynamicallyAcces
         text = string.Join(FlagSeparator, names);
         return true;
     }
+
+#if BENCODE
+    /// <summary>
+    /// Attempts to get the UTF-8 encoding of the wire name a member is written by.
+    /// </summary>
+    /// <param name="value">The value to format.</param>
+    /// <param name="utf8WireName">
+    /// When this method returns <see langword="true" />, the UTF-8 encoding of the wire name
+    /// <see cref="TryFormat(T, out string)" /> gives the value, encoded as the writer encodes a string, with U+FFFD in
+    /// place of an unpaired surrogate; otherwise, <see langword="null" />.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when <paramref name="value" /> is a member; otherwise, <see langword="false" />, when
+    /// <see cref="TryFormat(T, out string)" /> formats it as a combination of flags or its decimal text.
+    /// </returns>
+    /// <remarks>
+    /// The encodings are made once, so a member is written without encoding its name again.
+    /// </remarks>
+    public bool TryGetUtf8WireName(T value, [NotNullWhen(true)] out byte[]? utf8WireName) =>
+        _valueToUtf8WireName.TryGetValue(value, out utf8WireName);
+#endif
 
 #if BENCODE || TOML
     /// <summary>

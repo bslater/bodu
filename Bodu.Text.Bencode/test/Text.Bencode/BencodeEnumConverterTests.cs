@@ -1085,6 +1085,32 @@ public class BencodeEnumConverterTests
     }
 
     /// <summary>
+    /// Verifies that a name a naming policy ends with a lone surrogate is written with U+FFFD in place of the surrogate,
+    /// as the writer encodes such a string.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenPolicyNameHoldsLoneSurrogate_ShouldWriteReplacementCharacter()
+    {
+        var options = new BencodeSerializerOptions();
+        options.Converters.Add(new BencodeStringEnumConverter(new LoneSurrogateSuffixPolicy(), allowIntegerValues: true));
+
+        byte[] bytes = BencodeSerializer.Serialize(new WireNameModel<Status> { Value = Status.Active }, options);
+
+        CollectionAssert.AreEqual(ValueDocument(Encoding.UTF8.GetBytes("Active�")), bytes);
+    }
+
+    /// <summary>
+    /// Verifies that a value two members share is written by the name of the member declared first.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenMembersShareValue_ShouldWriteTheNameOfTheMemberDeclaredFirst()
+    {
+        byte[] bytes = BencodeSerializer.Serialize(new WireNameModel<AliasedValue> { Value = AliasedValue.Second });
+
+        Assert.AreEqual("d5:Value5:firste", Encoding.Latin1.GetString(bytes));
+    }
+
+    /// <summary>
     /// Builds the Bencode document of a <see cref="WireNameModel{TEnum}" /> whose value is the byte string given.
     /// </summary>
     /// <param name="content">The byte string's content.</param>
@@ -1672,6 +1698,23 @@ public class BencodeEnumConverterTests
         /// </summary>
         [StringEnumMemberName("Read,Write")]
         All = 7,
+    }
+
+    /// <summary>
+    /// An enumeration whose two members share a value.
+    /// </summary>
+    private enum AliasedValue
+    {
+        /// <summary>
+        /// The member declared first, written under the name <c>first</c>.
+        /// </summary>
+        [StringEnumMemberName("first")]
+        First = 1,
+
+        /// <summary>
+        /// The member declared second, with the value of <see cref="First" />.
+        /// </summary>
+        Second = First,
     }
 
     /// <summary>
