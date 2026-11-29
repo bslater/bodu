@@ -88,7 +88,13 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
                 return;
             }
 
-            writer.WriteStartArray();
+            // An array of elements the element converter writes as tables is an array of tables when it is a table
+            // member, which the writer can then write section by section as the elements arrive.
+            if (ElementsAreTables)
+                writer.WriteStartArrayOfTables();
+            else
+                writer.WriteStartArray();
+
             int index = 0;
             foreach (TElement element in new ElementEnumerator<TElement>((IEnumerable<TElement>)value))
             {
