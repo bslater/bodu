@@ -58,6 +58,9 @@ internal static class TomlTextEncoder
     private static readonly SearchValues<char> s_plainChars =
         SearchValues.Create(" !#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~");
 
+    /// <summary>The UTF-16 surrogates, <c>U+D800</c> to <c>U+DFFF</c>, either half of a pair.</summary>
+    private static readonly SearchValues<char> s_surrogates = CreateSurrogates();
+
     /// <summary>
     /// Gets the uppercase hexadecimal digits of a <c>\uXXXX</c> escape.
     /// </summary>
@@ -85,7 +88,9 @@ internal static class TomlTextEncoder
     /// </returns>
     internal static bool HasUnpairedSurrogate(ReadOnlySpan<char> text)
     {
-        int index = text.IndexOfAnyInRange('\uD800', '\uDFFF');
+        // The search values find the range as IndexOfAnyInRange does, but the framework's precompiled code for that
+        // generic method boxes its bounds on every call until the method is compiled again, which these do not.
+        int index = text.IndexOfAny(s_surrogates);
         if (index < 0)
             return false;
 
@@ -397,6 +402,19 @@ internal static class TomlTextEncoder
             length--;
 
         return length + 1;
+    }
+
+    /// <summary>
+    /// Creates the search values of the surrogate range.
+    /// </summary>
+    /// <returns>The search values of every character from <c>U+D800</c> to <c>U+DFFF</c>.</returns>
+    private static SearchValues<char> CreateSurrogates()
+    {
+        var surrogates = new char[0xE000 - 0xD800];
+        for (int i = 0; i < surrogates.Length; i++)
+            surrogates[i] = (char)(0xD800 + i);
+
+        return SearchValues.Create(surrogates);
     }
 
     /// <summary>
