@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using Bodu.Text.Yaml.Reader;
@@ -469,11 +470,68 @@ public ref struct Utf8YamlWriter
     }
 
     /// <summary>
+    /// Attempts to format a string as the scalar <see cref="WriteString(string)" /> writes it as, so that a caller that
+    /// writes the same string many times can format it once.
+    /// </summary>
+    /// <param name="value">The string value.</param>
+    /// <param name="scalar">
+    /// When this method returns <see langword="true" />, the scalar literal: the string itself when it is safe to write
+    /// plain, or its double-quoted, escaped form; otherwise, <see langword="null" />.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when <paramref name="value" /> holds no unpaired surrogate; otherwise,
+    /// <see langword="false" />, when <see cref="WriteString(string)" /> rejects the string.
+    /// </returns>
+    /// <remarks>
+    /// The form depends on the string alone, never on where it is written, so
+    /// <see cref="WriteFormattedString(string)" /> writes the scalar exactly as <see cref="WriteString(string)" />
+    /// writes the string it came from.
+    /// </remarks>
+    internal static bool TryFormatStringScalar(string value, [NotNullWhen(true)] out string? scalar)
+    {
+        if (HasUnpairedSurrogate(value))
+        {
+            scalar = null;
+            return false;
+        }
+
+        scalar = IsPlainSafe(value) ? value : DoubleQuote(value);
+        return true;
+    }
+
+    /// <summary>
+    /// Writes a string scalar value already formatted by <see cref="TryFormatStringScalar(string, out string?)" />, as
+    /// <see cref="WriteString(string)" /> writes the string it was formatted from.
+    /// </summary>
+    /// <param name="scalar">
+    /// The scalar literal, as <see cref="TryFormatStringScalar(string, out string?)" /> gave it.
+    /// </param>
+    /// <exception cref="InvalidOperationException">
+    /// The document root has already been written, or the current container is a mapping with no pending key.
+    /// </exception>
+    internal void WriteFormattedString(string scalar) =>
+        EmitScalar(scalar);
+
+    /// <summary>
     /// Validates that a string contains no unpaired surrogate, which could not be encoded as valid UTF-8.
     /// </summary>
     /// <param name="value">The string value.</param>
     /// <exception cref="ArgumentException"><paramref name="value" /> contains an unpaired surrogate.</exception>
     private static void ValidateNoUnpairedSurrogates(string value)
+    {
+        if (HasUnpairedSurrogate(value))
+            throw new ArgumentException(YamlResourceStrings.Arg_Invalid_YamlUnpairedSurrogate, nameof(value));
+    }
+
+    /// <summary>
+    /// Determines whether a string contains an unpaired surrogate, which could not be encoded as valid UTF-8.
+    /// </summary>
+    /// <param name="value">The string value.</param>
+    /// <returns>
+    /// <see langword="true" /> when <paramref name="value" /> holds a high surrogate not followed by a low surrogate,
+    /// or a low surrogate not preceded by a high one; otherwise, <see langword="false" />.
+    /// </returns>
+    private static bool HasUnpairedSurrogate(string value)
     {
         for (int i = 0; i < value.Length; i++)
         {
@@ -481,15 +539,17 @@ public ref struct Utf8YamlWriter
             if (char.IsHighSurrogate(c))
             {
                 if (i + 1 >= value.Length || !char.IsLowSurrogate(value[i + 1]))
-                    throw new ArgumentException(YamlResourceStrings.Arg_Invalid_YamlUnpairedSurrogate, nameof(value));
+                    return true;
 
                 i++;
             }
             else if (char.IsLowSurrogate(c))
             {
-                throw new ArgumentException(YamlResourceStrings.Arg_Invalid_YamlUnpairedSurrogate, nameof(value));
+                return true;
             }
         }
+
+        return false;
     }
 
     /// <summary>

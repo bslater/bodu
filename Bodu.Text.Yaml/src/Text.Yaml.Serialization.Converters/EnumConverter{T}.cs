@@ -82,6 +82,9 @@ internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAcces
     /// <summary>Reads and writes the keys of a dictionary keyed by <typeparamref name="T" />.</summary>
     private readonly EnumKeyConverter<T> _keys;
 
+    /// <summary>The scalar each member is written as by name, its wire name formatted once as <see cref="Utf8YamlWriter.WriteString(string)" /> formats it; a member whose wire name holds an unpaired surrogate has none, and is written through <see cref="Utf8YamlWriter.WriteString(string)" />, which rejects it.</summary>
+    private readonly Dictionary<T, string> _memberScalars = [];
+
     /// <summary>
     /// Initializes a new instance of the <see cref="EnumConverter{T}" /> class that applies no naming policy, accepts
     /// integer scalars on read, and writes names or integers as
@@ -119,6 +122,12 @@ internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAcces
         _alwaysWriteNames = alwaysWriteNames;
         _names = new EnumNameTable<T>(namingPolicy);
         _keys = new EnumKeyConverter<T>(_names, allowIntegerValues);
+
+        foreach (T member in Enum.GetValues<T>())
+        {
+            if (_names.TryFormat(member, out string name) && Utf8YamlWriter.TryFormatStringScalar(name, out string? scalar))
+                _memberScalars[member] = scalar;
+        }
     }
 
     /// <inheritdoc />
@@ -164,6 +173,14 @@ internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAcces
         if (!_alwaysWriteNames && !options.WriteEnumsAsStrings)
         {
             EnumIntegerConversion.WriteInteger(ref writer, value);
+            return;
+        }
+
+        // A member is written as the scalar its wire name was formatted as once, which is the scalar WriteString would
+        // format the name as.
+        if (_memberScalars.TryGetValue(value, out string? scalar))
+        {
+            writer.WriteFormattedString(scalar);
             return;
         }
 

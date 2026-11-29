@@ -1730,4 +1730,119 @@ public partial class YamlSerializerTests
         Assert.AreEqual("Value: " + digits + "\n", text);
         Assert.AreEqual((UInt64BasedLevel)value, DeserializeUnsignedValue(text, numberConverter));
     }
+
+    /// <summary>
+    /// Verifies that a member is written by name exactly as a string of that name is written, plain or quoted and
+    /// escaped, whatever the name holds.
+    /// </summary>
+    /// <param name="name">The member's wire name.</param>
+    [TestMethod]
+    [DataRow("plain", DisplayName = "a plain name")]
+    [DataRow("true", DisplayName = "a Boolean keyword")]
+    [DataRow("null", DisplayName = "the null keyword")]
+    [DataRow("123", DisplayName = "an integer")]
+    [DataRow("1:30", DisplayName = "a YAML 1.1 sexagesimal number")]
+    [DataRow("<<", DisplayName = "the merge key")]
+    [DataRow("a: b", DisplayName = "a mapping indicator")]
+    [DataRow(" pad ", DisplayName = "white space at both ends")]
+    [DataRow("", DisplayName = "the empty name")]
+    [DataRow("line\nbreak", DisplayName = "a line break")]
+    [DataRow("quote\"s", DisplayName = "a quotation mark")]
+    [DataRow("café", DisplayName = "a character beyond ASCII")]
+    public void Serialize_WhenMemberIsWrittenByName_ShouldWriteItAsAStringOfThatName(string name)
+    {
+        var options = new YamlSerializerOptions();
+        options.Converters.Add(new YamlStringEnumConverter(new FixedNamePolicy(name), allowIntegerValues: true));
+
+        string written = YamlSerializer.Serialize(new WireNameModel<SingleMember> { Value = SingleMember.Only }, options);
+
+        Assert.AreEqual(YamlSerializer.Serialize(new TextValueModel { Value = name }), written);
+    }
+
+    /// <summary>
+    /// Verifies that a name a naming policy ends with a lone surrogate is refused on write, as the writer refuses any
+    /// string that holds one.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenPolicyNameHoldsLoneSurrogate_ShouldThrowArgumentException()
+    {
+        var options = new YamlSerializerOptions();
+        options.Converters.Add(new YamlStringEnumConverter(new LoneSurrogateSuffixPolicy(), allowIntegerValues: true));
+
+        ArgumentException ex = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            _ = YamlSerializer.Serialize(new WireNameModel<SingleMember> { Value = SingleMember.Only }, options);
+        });
+
+        Assert.AreEqual("value", ex.ParamName);
+    }
+
+    /// <summary>
+    /// An enumeration of one member, named by the naming policy a test gives.
+    /// </summary>
+    private enum SingleMember
+    {
+        /// <summary>
+        /// The only member.
+        /// </summary>
+        Only,
+    }
+
+    /// <summary>
+    /// A model carrying one value of an enumeration under the key <c>Value</c>.
+    /// </summary>
+    /// <typeparam name="TEnum">The enumeration type.</typeparam>
+    private sealed class WireNameModel<TEnum>
+        where TEnum : struct, Enum
+    {
+        /// <summary>
+        /// Gets or sets the value.
+        /// </summary>
+        /// <value>The value.</value>
+        public TEnum Value { get; set; }
+    }
+
+    /// <summary>
+    /// A model carrying one string under the key <c>Value</c>, the counterpart of <see cref="WireNameModel{TEnum}" />.
+    /// </summary>
+    private sealed class TextValueModel
+    {
+        /// <summary>
+        /// Gets or sets the value.
+        /// </summary>
+        /// <value>The value.</value>
+        public string? Value { get; set; }
+    }
+
+    /// <summary>
+    /// A naming policy that gives every member the same name.
+    /// </summary>
+    private sealed class FixedNamePolicy : NamingPolicy
+    {
+        /// <summary>The name every member is given.</summary>
+        private readonly string _name;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="FixedNamePolicy" /> class.
+        /// </summary>
+        /// <param name="name">The name every member is given.</param>
+        public FixedNamePolicy(string name)
+        {
+            _name = name;
+        }
+
+        /// <inheritdoc />
+        public override string ConvertName(string name) =>
+            _name;
+    }
+
+    /// <summary>
+    /// A naming policy that ends each name with a lone high surrogate, which no UTF-8 encoding carries.
+    /// </summary>
+    private sealed class LoneSurrogateSuffixPolicy : NamingPolicy
+    {
+        /// <inheritdoc />
+        public override string ConvertName(string name) =>
+            name + "\uD800";
+    }
 }
