@@ -495,4 +495,166 @@ public partial class BencodeSerializerTests
         [ExtensionData]
         public Dictionary<string, BencodeNode?>? Extra { get; set; }
     }
+
+    /// <summary>
+    /// Verifies that a type written in key order, with any of its members omitted - a <see langword="null" /> value,
+    /// or a default one when the options omit defaults - wherever they stand in the key order, writes the bytes a node
+    /// tree holding the members written writes, which the writer sorts when the dictionary closes.
+    /// </summary>
+    /// <param name="omitDefaults">Whether the options omit a value equal to its type's default.</param>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Serialize_WhenMembersAreOmittedAnywhereInKeyOrder_ShouldWriteCanonicalBytes(bool omitDefaults)
+    {
+        var options = new BencodeSerializerOptions
+        {
+            DefaultIgnoreCondition = omitDefaults ? IgnoreCondition.WhenWritingDefault : IgnoreCondition.Never,
+        };
+
+        for (int present = 0; present < 64; present++)
+        {
+            var model = new OmissionOrderModel
+            {
+                Delta = (present & 1) != 0 ? "d" : null,
+                Alpha = (present & 2) != 0 ? "a" : null,
+                Echo = (present & 4) != 0 ? 5 : 0,
+                Charlie = (present & 8) != 0 ? "c" : null,
+                Bravo = (present & 16) != 0 ? 2 : null,
+                Foxtrot = (present & 32) != 0 ? "f" : null,
+            };
+
+            var expected = new BencodeObject();
+            if (model.Delta is not null)
+                expected["Delta"] = model.Delta;
+
+            if (model.Alpha is not null)
+                expected["Alpha"] = model.Alpha;
+
+            if (model.Echo != 0 || !omitDefaults)
+                expected["Echo"] = model.Echo;
+
+            if (model.Charlie is not null)
+                expected["Charlie"] = model.Charlie;
+
+            if (model.Bravo is not null)
+                expected["Bravo"] = model.Bravo.Value;
+
+            if (model.Foxtrot is not null)
+                expected["Foxtrot"] = model.Foxtrot;
+
+            Assert.AreEqual(
+                Encoding.Latin1.GetString(expected.ToByteArray()),
+                Encoding.Latin1.GetString(BencodeSerializer.Serialize(model, options)),
+                $"members present {present}");
+        }
+
+        Assert.IsTrue(GetObjectConverter<OmissionOrderModel>(options).WritesSpeculatively(options));
+    }
+
+    /// <summary>
+    /// Verifies that a type two of whose members are named alike once encoded - names that differ only in their
+    /// unpaired surrogates, which a naming policy gives them - is written in declaration order and fails as the writer
+    /// fails for those keys, naming the key, passing nothing to the destination.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenTwoMembersNamesEncodeAlike_ShouldThrowDuplicateKey()
+    {
+        var options = new BencodeSerializerOptions { PropertyNamingPolicy = new AlikeNamesPolicy() };
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+
+        BencodeSerializationException exception = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            BencodeSerializer.Serialize(buffer, new AlikeNamesModel { Low = 1, High = 2, Other = 3 }, options);
+        });
+
+        string expected = string.Format(System.Globalization.CultureInfo.CurrentCulture, BencodeResourceStrings.Op_Invalid_WriterDuplicateDictionaryKey, "a\uFFFD");
+        Assert.AreEqual(expected, exception.Message);
+        Assert.AreEqual(0, buffer.WrittenCount);
+        Assert.IsFalse(GetObjectConverter<AlikeNamesModel>(options).WritesSpeculatively(options));
+    }
+
+    /// <summary>
+    /// A model whose members, each of which can be omitted, are declared out of key order.
+    /// </summary>
+    private sealed class OmissionOrderModel
+    {
+        /// <summary>
+        /// Gets or sets a string declared first, fourth in key order.
+        /// </summary>
+        /// <value>The string, or <see langword="null" />.</value>
+        public string? Delta { get; set; }
+
+        /// <summary>
+        /// Gets or sets a string first in key order.
+        /// </summary>
+        /// <value>The string, or <see langword="null" />.</value>
+        public string? Alpha { get; set; }
+
+        /// <summary>
+        /// Gets or sets an integer, fifth in key order, omitted at zero when the options omit defaults.
+        /// </summary>
+        /// <value>The integer.</value>
+        public int Echo { get; set; }
+
+        /// <summary>
+        /// Gets or sets a string third in key order.
+        /// </summary>
+        /// <value>The string, or <see langword="null" />.</value>
+        public string? Charlie { get; set; }
+
+        /// <summary>
+        /// Gets or sets a nullable integer second in key order.
+        /// </summary>
+        /// <value>The integer, or <see langword="null" />.</value>
+        public int? Bravo { get; set; }
+
+        /// <summary>
+        /// Gets or sets a string last in key order.
+        /// </summary>
+        /// <value>The string, or <see langword="null" />.</value>
+        public string? Foxtrot { get; set; }
+    }
+
+    /// <summary>
+    /// A model two of whose members <see cref="AlikeNamesPolicy" /> names alike once encoded, each name holding a
+    /// different unpaired surrogate.
+    /// </summary>
+    private sealed class AlikeNamesModel
+    {
+        /// <summary>
+        /// Gets or sets a member the policy names with a high surrogate alone.
+        /// </summary>
+        /// <value>The integer.</value>
+        public int High { get; set; }
+
+        /// <summary>
+        /// Gets or sets a member the policy names with a low surrogate alone.
+        /// </summary>
+        /// <value>The integer.</value>
+        public int Low { get; set; }
+
+        /// <summary>
+        /// Gets or sets a member the policy leaves as it is.
+        /// </summary>
+        /// <value>The integer.</value>
+        public int Other { get; set; }
+    }
+
+    /// <summary>
+    /// Names <see cref="AlikeNamesModel.High" /> and <see cref="AlikeNamesModel.Low" /> <c>a</c> followed by an
+    /// unpaired high and low surrogate, which a custom attribute cannot carry, and leaves every other name as it is.
+    /// </summary>
+    private sealed class AlikeNamesPolicy
+        : NamingPolicy
+    {
+        /// <inheritdoc />
+        public override string ConvertName(string name) =>
+            name switch
+            {
+                nameof(AlikeNamesModel.High) => "a\uD800",
+                nameof(AlikeNamesModel.Low) => "a\uDC00",
+                _ => name,
+            };
+    }
 }

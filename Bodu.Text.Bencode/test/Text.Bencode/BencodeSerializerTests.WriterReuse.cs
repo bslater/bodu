@@ -307,4 +307,82 @@ public partial class BencodeSerializerTests
         public override void Write(Utf8BencodeWriter writer, NestingModel value, BencodeSerializerOptions options) =>
             writer.WriteByteString(BencodeSerializer.Serialize(value.Inner, options));
     }
+
+    /// <summary>
+    /// Verifies that values whose documents range from a few bytes to many kilobytes, written one after another on one
+    /// thread in an order that alternates small and large, are each written as a thread that writes only that value
+    /// writes it.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenDocumentSizesAlternate_ShouldWriteEachAsAThreadOfItsOwnDoes()
+    {
+        int[] sizes = [0, 40, 1, 200, 2, 3000, 0, 12, 600, 5];
+        byte[][] expected = sizes.Select(size => SerializeOnNewThread(CreateSizedReuseModel(size))).ToArray();
+
+        for (int round = 0; round < 3; round++)
+        {
+            for (int i = 0; i < sizes.Length; i++)
+                CollectionAssert.AreEqual(expected[i], BencodeSerializer.Serialize(CreateSizedReuseModel(sizes[i])), $"round {round}, size {sizes[i]}");
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a large value whose write fails part-way, after its dictionaries have grown past a few kilobytes,
+    /// leaves nothing behind for the small and large values written after it on the thread.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenALargeWriteFailedPartWay_ShouldWriteTheNextValuesAsAThreadOfTheirOwnDoes()
+    {
+        ReuseModel small = CreateSizedReuseModel(1);
+        ReuseModel large = CreateSizedReuseModel(400);
+        byte[] smallExpected = SerializeOnNewThread(small);
+        byte[] largeExpected = SerializeOnNewThread(large);
+
+        ReuseModel failing = CreateSizedReuseModel(400);
+        failing.Children![350].Labels = ["x", null];
+        var destination = new ArrayBufferWriter<byte>();
+        _ = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            BencodeSerializer.Serialize(destination, failing);
+        });
+
+        Assert.AreEqual(0, destination.WrittenCount);
+        CollectionAssert.AreEqual(smallExpected, BencodeSerializer.Serialize(small));
+        CollectionAssert.AreEqual(largeExpected, BencodeSerializer.Serialize(large));
+        CollectionAssert.AreEqual(smallExpected, BencodeSerializer.Serialize(small));
+    }
+
+    /// <summary>
+    /// Serializes a value on a thread created for it, whose cache holds no state from an earlier write.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="value">The value.</param>
+    /// <returns>The bytes written.</returns>
+    private static byte[] SerializeOnNewThread<T>(T value)
+    {
+        byte[]? written = null;
+        var thread = new Thread(() => written = BencodeSerializer.Serialize(value));
+        thread.Start();
+        thread.Join();
+        return written!;
+    }
+
+    /// <summary>
+    /// Creates a model with the specified number of children, whose document grows with that number.
+    /// </summary>
+    /// <param name="children">The number of children.</param>
+    /// <returns>The model.</returns>
+    private static ReuseModel CreateSizedReuseModel(int children) =>
+        new()
+        {
+            Name = "sized " + children.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Count = children,
+            Map = new Dictionary<string, int>(StringComparer.Ordinal) { ["z"] = children, ["a"] = 1 },
+            Children = Enumerable.Range(0, children).Select(i => new ReuseModel
+            {
+                Name = "child " + i.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                Count = i,
+                Labels = ["c", i.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+            }).ToList(),
+        };
 }
