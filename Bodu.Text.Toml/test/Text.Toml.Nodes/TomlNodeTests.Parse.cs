@@ -143,6 +143,34 @@ public partial class TomlNodeTests
     }
 
     /// <summary>
+    /// Verifies that a parsed array holds its elements in document order, each with the array as its parent, whatever
+    /// its length, and still takes an element added after the parse.
+    /// </summary>
+    /// <param name="toml">The document, whose array <c>a</c> holds the integers from one up.</param>
+    /// <param name="length">The number of elements in the array.</param>
+    [TestMethod]
+    [DataRow("a = []\n", 0, DisplayName = "empty")]
+    [DataRow("a = [1]\n", 1, DisplayName = "one element")]
+    [DataRow("a = [1, 2, 3, 4]\n", 4, DisplayName = "four elements")]
+    [DataRow("a = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]\n", 17, DisplayName = "seventeen elements")]
+    public void Parse_WhenArrayLengthVaries_ShouldHoldTheElementsInOrder(string toml, int length)
+    {
+        var root = TomlNode.Parse(Encoding.UTF8.GetBytes(toml));
+        TomlArray array = root!.AsObject()["a"]!.AsArray();
+
+        Assert.AreEqual(length, array.Count);
+        for (int i = 0; i < length; i++)
+        {
+            TomlNode element = array[i]!;
+            Assert.AreEqual((long)(i + 1), (long)element, $"The element at {i}.");
+            Assert.AreSame(array, element.Parent, $"The parent of the element at {i}.");
+        }
+
+        array.Add(TomlValue.Create(0L));
+        Assert.AreEqual(length + 1, array.Count);
+    }
+
+    /// <summary>
     /// Verifies that an array of tables parses into a <see cref="TomlArray" /> of <see cref="TomlObject" /> elements
     /// in document order.
     /// </summary>

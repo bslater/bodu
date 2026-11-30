@@ -290,6 +290,21 @@ public sealed class TomlArray
     /// <inheritdoc />
     IEnumerator IEnumerable.GetEnumerator() =>
         GetEnumerator();
+#if TOML
+
+    /// <summary>
+    /// Reserves room for at least the supplied number of elements, which a parse knows before it reads them.
+    /// </summary>
+    /// <param name="capacity">The number of elements the array is to hold.</param>
+    /// <remarks>
+    /// Reserving the elements' room up front spares the backing list the growth it would otherwise go through; it
+    /// changes nothing the array holds or does. It is a method rather than a constructor taking a count because an
+    /// integer converts implicitly to a node, so such a constructor would capture a call that means an array of one
+    /// integer.
+    /// </remarks>
+    internal void EnsureCapacity(int capacity) =>
+        _items.EnsureCapacity(capacity);
+#endif
 
     /// <summary>
     /// Adds the constructor's initial items in order, releasing every item already added when one is rejected.

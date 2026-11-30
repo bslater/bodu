@@ -314,7 +314,9 @@ public abstract class TomlNode
 
             case TomlTokenType.StartArray:
             {
+                // The reader knows how many elements the array has, so the array reserves their room before it reads them.
                 var array = new TomlArray();
+                array.EnsureCapacity(reader.ChildCount);
                 while (reader.Read() && reader.TokenType != TomlTokenType.EndArray)
                     array.Add(ReadFrom(ref reader, options));
 
