@@ -6,6 +6,7 @@
 
 using System.Buffers;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Bodu.Text.Yaml.Serialization;
 
@@ -63,6 +64,14 @@ public ref partial struct Utf8YamlWriter
 
         /// <summary>The number of converter calls in progress through the writer.</summary>
         private int _converterCalls;
+
+        /// <summary>The key awaiting its value in the innermost container, a mapping: its formatted scalar, or the <see cref="YamlEncodedKey" /> it was formatted once as; <see langword="null" /> when no key is pending.</summary>
+        /// <remarks>
+        /// Only the innermost container can have a pending key: a key is written only to it, the container opened as a
+        /// key's value takes the key, and a container closes only when no key of its own is pending. So the key is held
+        /// here, in one field, rather than in the innermost container's frame.
+        /// </remarks>
+        private object? _pendingKey;
 
         /// <summary>
         /// Gets the number of frames currently on the stack.
@@ -135,9 +144,8 @@ public ref partial struct Utf8YamlWriter
         /// </exception>
         internal void WritePropertyName(string name)
         {
-            ref Frame frame = ref RequireMappingForKey();
-            frame.PendingKey = FormatScalar(name);
-            frame.PendingKeyUtf8 = null;
+            RequireMappingForKey();
+            _pendingKey = FormatScalar(name);
         }
 
         /// <summary>
@@ -149,9 +157,8 @@ public ref partial struct Utf8YamlWriter
         /// </exception>
         internal void WritePropertyName(YamlEncodedKey key)
         {
-            ref Frame frame = ref RequireMappingForKey();
-            frame.PendingKey = key.Scalar;
-            frame.PendingKeyUtf8 = key.Utf8;
+            RequireMappingForKey();
+            _pendingKey = key;
         }
 
         /// <summary>
@@ -291,8 +298,7 @@ public ref partial struct Utf8YamlWriter
             bool leadDash = false;
             int leadIndent = 0;
             int entryIndent = 0;
-            string? leadKey = null;
-            byte[]? leadKeyUtf8 = null;
+            object? leadKey = null;
             if (Depth == 0)
             {
                 if (_rootWritten)
@@ -325,10 +331,8 @@ public ref partial struct Utf8YamlWriter
 
                 if (parent.IsMapping)
                 {
-                    leadKey = parent.PendingKey ?? throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterValueWithoutKey);
-                    leadKeyUtf8 = parent.PendingKeyUtf8;
-                    parent.PendingKey = null;
-                    parent.PendingKeyUtf8 = null;
+                    leadKey = _pendingKey ?? throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterValueWithoutKey);
+                    _pendingKey = null;
                 }
                 else
                 {
@@ -349,9 +353,6 @@ public ref partial struct Utf8YamlWriter
             child.LeadIndent = leadIndent;
             child.EntryIndent = entryIndent;
             child.LeadKey = leadKey;
-            child.LeadKeyUtf8 = leadKeyUtf8;
-            child.PendingKey = null;
-            child.PendingKeyUtf8 = null;
             Depth++;
         }
 
@@ -372,15 +373,13 @@ public ref partial struct Utf8YamlWriter
             if (top.IsMapping != isMapping)
                 throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterEndMismatch);
 
-            if (top.PendingKey is not null)
+            if (_pendingKey is not null)
                 throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterPropertyNameWithoutValue);
 
             // The closed frame's key is cleared, so the stack keeps no reference to it.
             Depth--;
-            string? leadKey = top.LeadKey;
-            byte[]? leadKeyUtf8 = top.LeadKeyUtf8;
+            object? leadKey = top.LeadKey;
             top.LeadKey = null;
-            top.LeadKeyUtf8 = null;
             if (top.Started)
                 return;
 
@@ -388,7 +387,7 @@ public ref partial struct Utf8YamlWriter
             LinePrefix prefix = top.IsRoot
                 ? new LinePrefix(PrefixKind.Root, 0, null, null)
                 : leadKey is not null
-                    ? new LinePrefix(FitsImplicitKey(leadKey) ? PrefixKind.ImplicitKey : PrefixKind.ExplicitKey, top.LeadIndent, leadKey, leadKeyUtf8)
+                    ? KeyPrefix(leadKey, top.LeadIndent)
                     : new LinePrefix(PrefixKind.Entry, top.LeadIndent, null, null);
 
             Span<byte> span = _output.GetSpan(prefix.MaxLength + empty.Length + NewLineLength);
@@ -410,15 +409,16 @@ public ref partial struct Utf8YamlWriter
         /// in another has returned its own, this one is left to the garbage collector.
         /// </para>
         /// <para>
-        /// A frame holds a key only while its container is open: closing a container clears its lead key, and a
-        /// container closes only when no key of its own is pending. A frame beyond the open containers was closed, or
-        /// not used since the state was last cleared, so only the frames of the containers a recorded failure left open
-        /// are cleared, and after a write that closed every container, none.
+        /// A frame holds a key only while its container is open, since closing a container clears its lead key. A frame
+        /// beyond the open containers was closed, or not used since the state was last cleared, so only the frames of
+        /// the containers a recorded failure left open are cleared, and after a write that closed every container,
+        /// none.
         /// </para>
         /// </remarks>
         private void Release()
         {
             Array.Clear(_stack, 0, Depth);
+            _pendingKey = null;
             Depth = 0;
             _rootWritten = false;
             _converterCalls = 0;
@@ -428,22 +428,48 @@ public ref partial struct Utf8YamlWriter
         }
 
         /// <summary>
-        /// Resolves the open mapping a key may be written to.
+        /// Validates that a key may be written: the innermost open container is a mapping with no key pending.
         /// </summary>
-        /// <returns>A reference to the innermost open mapping's frame.</returns>
         /// <exception cref="InvalidOperationException">
         /// The current container is not a mapping, or a key is already pending.
         /// </exception>
-        private ref Frame RequireMappingForKey()
+        private void RequireMappingForKey()
         {
             if (Depth == 0 || !_stack[Depth - 1].IsMapping)
                 throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterPropertyNameOutsideMapping);
 
-            ref Frame frame = ref _stack[Depth - 1];
-            if (frame.PendingKey is not null)
+            if (_pendingKey is not null)
                 throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterPropertyNamePending);
+        }
 
-            return ref frame;
+        /// <summary>
+        /// Builds the prefix of a line that begins with a key: an implicit key when its written form fits one, an
+        /// explicit key otherwise.
+        /// </summary>
+        /// <param name="key">
+        /// The key: its formatted scalar, or the <see cref="YamlEncodedKey" /> it was formatted once as.
+        /// </param>
+        /// <param name="indent">The number of indentation spaces.</param>
+        /// <returns>The line prefix.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static LinePrefix KeyPrefix(object key, int indent)
+        {
+            // A key is held only as a formatted scalar or as the encoded key it was formatted once as, so anything that
+            // is not the latter is the former.
+            string scalar;
+            byte[]? utf8;
+            if (key is YamlEncodedKey encoded)
+            {
+                scalar = encoded.Scalar;
+                utf8 = encoded.Utf8;
+            }
+            else
+            {
+                scalar = Unsafe.As<string>(key);
+                utf8 = null;
+            }
+
+            return new LinePrefix(FitsImplicitKey(scalar) ? PrefixKind.ImplicitKey : PrefixKind.ExplicitKey, indent, scalar, utf8);
         }
 
         /// <summary>
@@ -473,11 +499,9 @@ public ref partial struct Utf8YamlWriter
             if (!frame.IsMapping)
                 return new LinePrefix(PrefixKind.Entry, frame.EntryIndent, null, null);
 
-            string key = frame.PendingKey ?? throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterValueWithoutKey);
-            byte[]? keyUtf8 = frame.PendingKeyUtf8;
-            frame.PendingKey = null;
-            frame.PendingKeyUtf8 = null;
-            return new LinePrefix(FitsImplicitKey(key) ? PrefixKind.ImplicitKey : PrefixKind.ExplicitKey, frame.EntryIndent, key, keyUtf8);
+            object key = _pendingKey ?? throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterValueWithoutKey);
+            _pendingKey = null;
+            return KeyPrefix(key, frame.EntryIndent);
         }
 
         /// <summary>
@@ -527,8 +551,8 @@ public ref partial struct Utf8YamlWriter
             if (frame.IsRoot)
                 return;
 
-            if (frame.LeadKey is not null)
-                WriteLead(new LinePrefix(FitsImplicitKey(frame.LeadKey) ? PrefixKind.ImplicitKey : PrefixKind.ExplicitKey, frame.LeadIndent, frame.LeadKey, frame.LeadKeyUtf8));
+            if (frame.LeadKey is { } leadKey)
+                WriteLead(KeyPrefix(leadKey, frame.LeadIndent));
             else if (frame.LeadDash)
                 WriteLead(new LinePrefix(PrefixKind.Entry, frame.LeadIndent, null, null));
         }
