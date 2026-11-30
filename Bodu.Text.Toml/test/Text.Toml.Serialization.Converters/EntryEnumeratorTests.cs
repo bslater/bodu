@@ -31,6 +31,7 @@ public sealed class EntryEnumeratorTests
         ["empty dictionary", new Dictionary<string, int>()],
         ["dictionary with removals", WithRemovals()],
         ["derived dictionary", new DerivedDictionary { ["z"] = 26 }],
+        ["reversing dictionary", new ReversingDictionary { ["first"] = 1, ["second"] = 2, ["third"] = 3 }],
         ["sorted dictionary", new SortedDictionary<string, int> { ["y"] = 25, ["x"] = 24 }],
         ["read-only dictionary", new ReadOnlyDictionary<string, int>(new Dictionary<string, int> { ["k"] = 11 })],
         ["entry list", new List<KeyValuePair<string, int>> { new("p", 16), new("p", 17) }],
@@ -116,5 +117,17 @@ public sealed class EntryEnumeratorTests
     private sealed class DerivedDictionary
         : Dictionary<string, int>
     {
+    }
+
+    /// <summary>
+    /// A dictionary derived from <see cref="Dictionary{TKey, TValue}" /> that reimplements its enumeration, yielding its
+    /// entries in reverse, which only the interface reaches.
+    /// </summary>
+    private sealed class ReversingDictionary
+        : Dictionary<string, int>, IEnumerable<KeyValuePair<string, int>>
+    {
+        /// <inheritdoc />
+        IEnumerator<KeyValuePair<string, int>> IEnumerable<KeyValuePair<string, int>>.GetEnumerator() =>
+            this.ToList().AsEnumerable().Reverse().GetEnumerator();
     }
 }

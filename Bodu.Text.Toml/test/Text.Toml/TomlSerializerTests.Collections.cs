@@ -939,6 +939,22 @@ public partial class TomlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a list member, and a sequence member, holding a list derived from
+    /// <see cref="System.Collections.Generic.List{T}" /> that reimplements its enumeration are written in the order
+    /// that enumeration yields rather than the list's own order.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenListMemberHoldsDerivedListReimplementingEnumeration_ShouldWriteItsEnumeration()
+    {
+        var list = new ReversingIntList { 1, 2, 3 };
+        var model = new ReversingListHostModel { List = list, Sequence = list };
+
+        string text = TomlSerializer.Serialize(model);
+
+        Assert.AreEqual("List = [3, 2, 1]\nSequence = [3, 2, 1]\n", text);
+    }
+
+    /// <summary>
     /// A model with a rectangular array member.
     /// </summary>
     private sealed class RectangularArrayModel
@@ -1006,5 +1022,35 @@ public partial class TomlSerializerTests
         /// <inheritdoc />
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() =>
             Enumerable.Empty<int>().GetEnumerator();
+    }
+
+    /// <summary>
+    /// A model with a list member and a sequence member.
+    /// </summary>
+    private sealed class ReversingListHostModel
+    {
+        /// <summary>
+        /// Gets or sets the list.
+        /// </summary>
+        /// <value>The list; <see langword="null" /> by default.</value>
+        public List<int>? List { get; set; }
+
+        /// <summary>
+        /// Gets or sets the sequence.
+        /// </summary>
+        /// <value>The sequence; <see langword="null" /> by default.</value>
+        public IEnumerable<int>? Sequence { get; set; }
+    }
+
+    /// <summary>
+    /// A list derived from <see cref="System.Collections.Generic.List{T}" /> that reimplements its enumeration,
+    /// yielding its elements in reverse, which only the interface reaches.
+    /// </summary>
+    private sealed class ReversingIntList
+        : List<int>, IEnumerable<int>
+    {
+        /// <inheritdoc />
+        IEnumerator<int> IEnumerable<int>.GetEnumerator() =>
+            this.AsEnumerable().Reverse().GetEnumerator();
     }
 }

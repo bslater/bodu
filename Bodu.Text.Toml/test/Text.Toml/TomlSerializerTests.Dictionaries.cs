@@ -570,6 +570,22 @@ public partial class TomlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a dictionary member, and a dictionary interface member, holding a dictionary derived from
+    /// <see cref="System.Collections.Generic.Dictionary{TKey, TValue}" /> that reimplements its enumeration are written
+    /// in the order that enumeration yields rather than the dictionary's own order.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenDictionaryMemberHoldsDerivedDictionaryReimplementingEnumeration_ShouldWriteItsEnumeration()
+    {
+        var dictionary = new ReversingDictionary { ["z"] = 1, ["a"] = 2, ["m"] = 3 };
+        var model = new ReversingDictionaryHostModel { Dictionary = dictionary, Interface = dictionary };
+
+        string text = TomlSerializer.Serialize(model);
+
+        Assert.AreEqual("[Dictionary]\nm = 3\na = 2\nz = 1\n\n[Interface]\nm = 3\na = 2\nz = 1\n", text);
+    }
+
+    /// <summary>
     /// A model with a string-keyed dictionary member.
     /// </summary>
     private sealed class DictionaryModel
@@ -958,5 +974,31 @@ public partial class TomlSerializerTests
     private abstract class AbstractMap
         : Dictionary<string, int>
     {
+    }
+
+    /// <summary>
+    /// A model with a dictionary member and a dictionary interface member.
+    /// </summary>
+    private sealed class ReversingDictionaryHostModel
+    {
+        /// <summary>Gets or sets the dictionary.</summary>
+        /// <value>The dictionary; <see langword="null" /> by default.</value>
+        public Dictionary<string, int>? Dictionary { get; set; }
+
+        /// <summary>Gets or sets the dictionary, typed as an interface.</summary>
+        /// <value>The dictionary; <see langword="null" /> by default.</value>
+        public IDictionary<string, int>? Interface { get; set; }
+    }
+
+    /// <summary>
+    /// A dictionary derived from <see cref="System.Collections.Generic.Dictionary{TKey, TValue}" /> that reimplements
+    /// its enumeration, yielding its entries in reverse, which only the interface reaches.
+    /// </summary>
+    private sealed class ReversingDictionary
+        : Dictionary<string, int>, IEnumerable<KeyValuePair<string, int>>
+    {
+        /// <inheritdoc />
+        IEnumerator<KeyValuePair<string, int>> IEnumerable<KeyValuePair<string, int>>.GetEnumerator() =>
+            this.ToList().AsEnumerable().Reverse().GetEnumerator();
     }
 }

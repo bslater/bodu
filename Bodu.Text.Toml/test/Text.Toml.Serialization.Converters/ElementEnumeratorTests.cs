@@ -31,6 +31,7 @@ public sealed class ElementEnumeratorTests
         ["int list", new List<int> { 3, 1, 2 }],
         ["empty int list", new List<int>()],
         ["derived int list", new DerivedList<int> { 7, 8 }],
+        ["reversing int list", new ReversingList<int> { 1, 2, 3 }],
         ["int set", new HashSet<int> { 5, 4 }],
         ["int queue", new Queue<int>([9, 8, 7])],
         ["int collection", new Collection<int> { 1, 2 }],
@@ -131,5 +132,18 @@ public sealed class ElementEnumeratorTests
     private sealed class DerivedList<T>
         : List<T>
     {
+    }
+
+    /// <summary>
+    /// A list derived from <see cref="List{T}" /> that reimplements its enumeration, yielding its elements in reverse,
+    /// which only the interface reaches.
+    /// </summary>
+    /// <typeparam name="T">The element type.</typeparam>
+    private sealed class ReversingList<T>
+        : List<T>, IEnumerable<T>
+    {
+        /// <inheritdoc />
+        IEnumerator<T> IEnumerable<T>.GetEnumerator() =>
+            this.AsEnumerable().Reverse().GetEnumerator();
     }
 }
