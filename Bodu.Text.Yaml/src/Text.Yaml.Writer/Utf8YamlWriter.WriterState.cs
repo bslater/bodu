@@ -244,14 +244,18 @@ public ref partial struct Utf8YamlWriter
         /// </exception>
         /// <remarks>
         /// Each character of the text is one byte of UTF-8, so the text is narrowed into the line rather than encoded,
-        /// through a span sized as it is for the encoding.
+        /// through a span sized as it is for the encoding. A destination that returns a shorter span than it was asked
+        /// for, which the narrowing reports rather than throws, has the text encoded into it, so that it fails as the
+        /// encoder fails it.
         /// </remarks>
         private void EmitAsciiScalar(scoped ReadOnlySpan<char> text)
         {
             LinePrefix prefix = BeginScalar();
             Span<byte> span = _output.GetSpan(prefix.MaxLength + Encoding.UTF8.GetMaxByteCount(text.Length) + NewLineLength);
             int written = prefix.WriteTo(span, _crLf);
-            _ = Ascii.FromUtf16(text, span[written..], out int length);
+            if (Ascii.FromUtf16(text, span[written..], out int length) != OperationStatus.Done)
+                length = Encoding.UTF8.GetBytes(text, span[written..]);
+
             written += length;
             written += WriteNewLine(span[written..]);
             _output.Advance(written);
@@ -270,13 +274,20 @@ public ref partial struct Utf8YamlWriter
         /// <exception cref="InvalidOperationException">
         /// The document root has already been written, or the current container is a mapping with no pending key.
         /// </exception>
+        /// <remarks>
+        /// A destination that returns a shorter span than it was asked for has the literal's characters encoded into
+        /// it, so that it fails as the encoder fails it, rather than as a copy of the bytes would.
+        /// </remarks>
         internal void EmitScalar(scoped ReadOnlySpan<byte> utf8, int length)
         {
             LinePrefix prefix = BeginScalar();
             Span<byte> span = _output.GetSpan(prefix.MaxLength + Encoding.UTF8.GetMaxByteCount(length) + NewLineLength);
             int written = prefix.WriteTo(span, _crLf);
-            utf8.CopyTo(span[written..]);
-            written += utf8.Length;
+            if (utf8.TryCopyTo(span[written..]))
+                written += utf8.Length;
+            else
+                written += Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(utf8), span[written..]);
+
             written += WriteNewLine(span[written..]);
             _output.Advance(written);
         }
