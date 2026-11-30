@@ -27,6 +27,9 @@ public ref partial struct Utf8YamlWriter
     /// <summary>The printable ASCII characters, U+0020 to U+007E: a string of only these holds no surrogate and no control character, so only a colon or a number sign of the characters <see cref="s_plainBreakers" /> holds can be among them.</summary>
     private static readonly SearchValues<char> s_printableAscii = SearchValues.Create(BuildPrintableAscii());
 
+    /// <summary>The printable ASCII characters other than the colon and the number sign: a string of only these holds none of the characters <see cref="s_plainBreakers" /> holds.</summary>
+    private static readonly SearchValues<char> s_plainAscii = SearchValues.Create(BuildPrintableAscii().Replace(":", string.Empty, StringComparison.Ordinal).Replace("#", string.Empty, StringComparison.Ordinal));
+
     /// <summary>The characters of every integer and floating-point form of either schema: the digits, the signs, the decimal point, the digit-group separator, the hexadecimal digits in both cases, the letters of the radix prefixes, and those of the infinity and not-a-number spellings.</summary>
     private static readonly SearchValues<char> s_numericFormCharacters = SearchValues.Create("0123456789+-._abcdefABCDEFxoinIN");
 
@@ -50,7 +53,7 @@ public ref partial struct Utf8YamlWriter
     /// </remarks>
     internal static bool TryFormatStringScalar(string value, [NotNullWhen(true)] out string? scalar)
     {
-        if (!TryClassify(value, out bool plain))
+        if (!TryClassify(value, out bool plain, out _))
         {
             scalar = null;
             return false;
@@ -104,7 +107,7 @@ public ref partial struct Utf8YamlWriter
     /// <exception cref="ArgumentException"><paramref name="value" /> contains an unpaired surrogate.</exception>
     private static string FormatScalar(string value)
     {
-        if (!TryClassify(value, out bool plain))
+        if (!TryClassify(value, out bool plain, out _))
             ThrowUnpairedSurrogate(value);
 
         return plain ? value : DoubleQuote(value);
@@ -118,24 +121,42 @@ public ref partial struct Utf8YamlWriter
     /// When this method returns <see langword="true" />, whether the string is written as a plain scalar rather than a
     /// double-quoted one.
     /// </param>
+    /// <param name="printableAscii">
+    /// When this method returns <see langword="true" />, whether every character of the string is printable ASCII, so
+    /// that each is one byte of UTF-8.
+    /// </param>
     /// <returns>
     /// <see langword="true" /> when the string holds no unpaired surrogate; otherwise <see langword="false" />, when
     /// the string cannot be encoded as valid UTF-8.
     /// </returns>
     /// <remarks>
-    /// Most strings are printable ASCII, which one vectorized search establishes: such a string holds no surrogate and
-    /// no control character, so it is decided by <see cref="IsPlainSafePrintableAscii" /> without the searches for
-    /// either. Any other string is checked for an unpaired surrogate and decided by <see cref="IsPlainSafe" />, which
-    /// gives the same answer for a printable ASCII string.
+    /// Most strings are printable ASCII without a colon or a number sign, which one vectorized search establishes: such
+    /// a string holds no surrogate and none of the characters that rule out a plain scalar wherever they are, so it is
+    /// decided by <see cref="IsPlainSafePrintableAscii" /> without searching for them. A printable ASCII string that
+    /// holds a colon or a number sign is decided the same way, once the rest of it has been searched, and is searched
+    /// for the two where they rule a plain scalar out. Any other string is checked for an unpaired surrogate and
+    /// decided by <see cref="IsPlainSafe" />, which gives the same answer for a printable ASCII string.
     /// </remarks>
-    private static bool TryClassify(scoped ReadOnlySpan<char> value, out bool plain)
+    private static bool TryClassify(scoped ReadOnlySpan<char> value, out bool plain, out bool printableAscii)
     {
-        if (value.IndexOfAnyExcept(s_printableAscii) < 0)
+        // The search stops at the first character that is not printable ASCII or is a colon or a number sign, which
+        // only a string holding one needs searched for again.
+        int stop = value.IndexOfAnyExcept(s_plainAscii);
+        if (stop < 0)
         {
-            plain = IsPlainSafePrintableAscii(value);
+            plain = IsPlainSafePrintableAscii(value, hasColonOrNumberSign: false);
+            printableAscii = true;
             return true;
         }
 
+        if (value[stop] is ':' or '#' && value[(stop + 1)..].IndexOfAnyExcept(s_printableAscii) < 0)
+        {
+            plain = IsPlainSafePrintableAscii(value, hasColonOrNumberSign: true);
+            printableAscii = true;
+            return true;
+        }
+
+        printableAscii = false;
         if (HasUnpairedSurrogate(value))
         {
             plain = false;
@@ -241,14 +262,15 @@ public ref partial struct Utf8YamlWriter
     /// meaning, as <see cref="IsPlainSafe" /> determines it.
     /// </summary>
     /// <param name="value">The string value, every character of which is in the range U+0020 to U+007E.</param>
+    /// <param name="hasColonOrNumberSign">Whether the string holds a colon or a number sign.</param>
     /// <returns><see langword="true" /> when plain emission is safe.</returns>
     /// <remarks>
     /// Of the printable ASCII characters only the space is white space, so only a space at either end is; a string that
     /// is, or begins with, the document start marker begins with a hyphen, which the indicators rule out; and of the
-    /// characters <see cref="HasPlainBreaker" /> searches for, only a colon and a number sign can be present. The
-    /// remaining tests are those of <see cref="IsPlainSafe" />.
+    /// characters <see cref="HasPlainBreaker" /> searches for, only a colon and a number sign can be present, so the
+    /// string is searched for them only when it holds one. The remaining tests are those of <see cref="IsPlainSafe" />.
     /// </remarks>
-    private static bool IsPlainSafePrintableAscii(scoped ReadOnlySpan<char> value)
+    private static bool IsPlainSafePrintableAscii(scoped ReadOnlySpan<char> value, bool hasColonOrNumberSign)
     {
         if (value.Length == 0)
             return false;
@@ -266,7 +288,7 @@ public ref partial struct Utf8YamlWriter
         if (first == '.' && (value is "..." || value.StartsWith("... ", StringComparison.Ordinal)))
             return false;
 
-        if (value.IndexOfAny(':', '#') >= 0 && HasPlainBreaker(value))
+        if (hasColonOrNumberSign && HasPlainBreaker(value))
             return false;
 
         if (value is "<<" || IsSexagesimal(value))

@@ -98,6 +98,37 @@ public partial class Utf8YamlWriterTests
     }
 
     /// <summary>
+    /// Verifies that writing a string whose unpaired surrogate follows printable ASCII, a colon or a number sign throws
+    /// <see cref="ArgumentException" /> naming the <c>value</c> parameter before anything of the line is written.
+    /// </summary>
+    /// <param name="before">The printable text before the surrogate.</param>
+    /// <param name="surrogate">The unpaired surrogate.</param>
+    /// <param name="after">The text after the surrogate.</param>
+    [TestMethod]
+    [DataRow("ab", 0xD800, "")]
+    [DataRow("a:", 0xD800, "")]
+    [DataRow("a: ", 0xDC00, "b")]
+    [DataRow("a#", 0xD800, "")]
+    [DataRow("a #b", 0xDFFF, "")]
+    [DataRow("\u00E9:", 0xD800, "")]
+    public void WriteString_WhenUnpairedSurrogateFollowsPrintableAscii_ShouldThrowArgumentException(string before, int surrogate, string after)
+    {
+        string value = before + (char)surrogate + after;
+        var buffer = new ArrayBufferWriter<byte>();
+
+        ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            var writer = new Utf8YamlWriter(buffer);
+            writer.WriteStartMapping();
+            writer.WritePropertyName("k");
+            writer.WriteString(value);
+        });
+
+        Assert.AreEqual("value", exception.ParamName);
+        Assert.AreEqual(0, buffer.WrittenCount);
+    }
+
+    /// <summary>
     /// Verifies that a non-printable control character is emitted as a hex escape within a double-quoted scalar.
     /// </summary>
     [TestMethod]
@@ -276,6 +307,16 @@ public partial class Utf8YamlWriterTests
     [DataRow("1:30")]
     [DataRow("1:30:a")]
     [DataRow("http://example.com/a#b")]
+    [DataRow("a:\u0080")]
+    [DataRow("a:\u00E9 b")]
+    [DataRow("a#\u001F")]
+    [DataRow("a #\u007F")]
+    [DataRow("a: \uD83D\uDE00")]
+    [DataRow("\u00E9:a")]
+    [DataRow("\u00E9 #a")]
+    [DataRow("a:b\u0085")]
+    [DataRow("a#b:c d")]
+    [DataRow("a#b: c")]
     public void WriteString_WhenPrintableAsciiBoundary_ShouldWriteReferenceScalar(string value)
     {
         AssertWritesReferenceScalar(value);

@@ -30,6 +30,36 @@ public partial class Utf8YamlWriterTests
     }
 
     /// <summary>
+    /// Verifies that writing a key whose unpaired surrogate follows printable ASCII, a colon or a number sign throws
+    /// <see cref="ArgumentException" /> naming the <c>value</c> parameter, and writes nothing.
+    /// </summary>
+    /// <param name="before">The printable text before the surrogate.</param>
+    /// <param name="surrogate">The unpaired surrogate.</param>
+    /// <param name="after">The text after the surrogate.</param>
+    [TestMethod]
+    [DataRow("ab", 0xD800, "")]
+    [DataRow("a:", 0xD800, "")]
+    [DataRow("a: ", 0xDC00, "b")]
+    [DataRow("a#", 0xD800, "")]
+    [DataRow("a #b", 0xDFFF, "")]
+    [DataRow("\u00E9:", 0xD800, "")]
+    public void WritePropertyName_WhenUnpairedSurrogateFollowsPrintableAscii_ShouldThrowArgumentException(string before, int surrogate, string after)
+    {
+        string key = before + (char)surrogate + after;
+        var buffer = new ArrayBufferWriter<byte>();
+
+        ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            var writer = new Utf8YamlWriter(buffer);
+            writer.WriteStartMapping();
+            writer.WritePropertyName(key);
+        });
+
+        Assert.AreEqual("value", exception.ParamName);
+        Assert.AreEqual(0, buffer.WrittenCount);
+    }
+
+    /// <summary>
     /// Verifies that a key whose written form is longer than the 1024 characters an implicit key may hold is written as
     /// an explicit key, with the value indicator on the next line.
     /// </summary>

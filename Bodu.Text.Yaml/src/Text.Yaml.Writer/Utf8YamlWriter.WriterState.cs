@@ -164,13 +164,15 @@ public ref partial struct Utf8YamlWriter
         /// </exception>
         internal void WriteString(scoped ReadOnlySpan<char> value)
         {
-            if (!TryClassify(value, out bool plain))
+            if (!TryClassify(value, out bool plain, out bool printableAscii))
                 ThrowUnpairedSurrogate(value);
 
-            if (plain)
-                EmitScalar(value);
-            else
+            if (!plain)
                 EmitQuoted(value);
+            else if (printableAscii)
+                EmitAsciiScalar(value);
+            else
+                EmitScalar(value);
         }
 
         /// <summary>
@@ -221,6 +223,29 @@ public ref partial struct Utf8YamlWriter
             Span<byte> span = _output.GetSpan(prefix.MaxLength + Encoding.UTF8.GetMaxByteCount(text.Length) + NewLineLength);
             int written = prefix.WriteTo(span, _crLf);
             written += Encoding.UTF8.GetBytes(text, span[written..]);
+            written += WriteNewLine(span[written..]);
+            _output.Advance(written);
+        }
+
+        /// <summary>
+        /// Emits a scalar of printable ASCII characters at the current value position, prefixing the mapping key or
+        /// sequence dash, as <see cref="EmitScalar(ReadOnlySpan{char})" /> emits it.
+        /// </summary>
+        /// <param name="text">The scalar literal, every character of which is in the range U+0020 to U+007E.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The document root has already been written, or the current container is a mapping with no pending key.
+        /// </exception>
+        /// <remarks>
+        /// Each character of the text is one byte of UTF-8, so the text is narrowed into the line rather than encoded,
+        /// through a span sized as it is for the encoding.
+        /// </remarks>
+        private void EmitAsciiScalar(scoped ReadOnlySpan<char> text)
+        {
+            LinePrefix prefix = BeginScalar();
+            Span<byte> span = _output.GetSpan(prefix.MaxLength + Encoding.UTF8.GetMaxByteCount(text.Length) + NewLineLength);
+            int written = prefix.WriteTo(span, _crLf);
+            _ = Ascii.FromUtf16(text, span[written..], out int length);
+            written += length;
             written += WriteNewLine(span[written..]);
             _output.Advance(written);
         }
