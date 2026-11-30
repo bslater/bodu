@@ -42,7 +42,8 @@ public sealed partial class TomlDocumentReaderTests
         var lexer = new Utf8TomlReader(source);
         _ = lexer.Read();
         _ = lexer.Read();
-        TomlReaderRow[] scalar = [TomlDocumentBuilder.CreateScalarRow(ref lexer)];
+        var scalar = new TomlReaderRow[1];
+        TomlDocumentBuilder.CreateScalarRow(ref lexer, out scalar[0]);
         var positioned = new TomlDocumentReader(scalar, source);
         positioned.PositionOnScalar();
 
@@ -67,7 +68,9 @@ public sealed partial class TomlDocumentReaderTests
         var lexer = new Utf8TomlReader(source);
         _ = lexer.Read();
         _ = lexer.Read();
-        var reader = new TomlDocumentReader([TomlDocumentBuilder.CreateScalarRow(ref lexer)], source);
+        var scalar = new TomlReaderRow[1];
+        TomlDocumentBuilder.CreateScalarRow(ref lexer, out scalar[0]);
+        var reader = new TomlDocumentReader(scalar, source);
 
         Assert.AreEqual(TomlTokenType.None, reader.TokenType);
         reader.PositionOnScalar();
@@ -96,7 +99,7 @@ public sealed partial class TomlDocumentReaderTests
             if (lexer.TokenType == TomlTokenType.Key)
                 continue;
 
-            scalar[0] = TomlDocumentBuilder.CreateScalarRow(ref lexer);
+            TomlDocumentBuilder.CreateScalarRow(ref lexer, out scalar[0]);
             reader.PositionOnScalar();
             values.Add(DescribeScalar(ref reader));
         }

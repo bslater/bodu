@@ -6,6 +6,7 @@
 
 using System.Buffers;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Bodu.Text.Toml.Reader;
@@ -608,79 +609,88 @@ internal sealed partial class TomlDocumentBuilder
             }
 
             default:
-                return AddRow(CreateScalarRow(ref lexer));
+                return AddScalarRow(ref lexer);
         }
     }
 
     /// <summary>
-    /// Creates the row the store holds for the scalar whose token is current: its kind, its token type, its packed
-    /// value, and where it begins.
+    /// Creates the row the store holds for the scalar whose token is current - its kind, its token type, its packed
+    /// value, and where it begins - in the supplied location.
     /// </summary>
     /// <param name="lexer">The lexer positioned on a scalar token.</param>
-    /// <returns>The scalar's row, linked to no parent and named by no key.</returns>
+    /// <param name="row">The location that receives the scalar's row, linked to no parent and named by no key.</param>
     /// <exception cref="InvalidOperationException">
     /// Thrown when the current token is not a scalar, which reads as a local time.
     /// </exception>
     /// <remarks>
+    /// <para>
     /// This is the one place a scalar token becomes a row, so a row the serializer creates to read a value without
     /// building the store holds exactly what the store's row for the same token would.
+    /// </para>
+    /// <para>
+    /// The row is written where it is kept rather than returned, and the method is inlined into its callers, so that
+    /// the build writes each scalar's row straight into the store, without a call or a copy of the row.
+    /// </para>
     /// </remarks>
-    internal static TomlReaderRow CreateScalarRow(ref Utf8TomlReader lexer)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void CreateScalarRow(ref Utf8TomlReader lexer, out TomlReaderRow row)
     {
+        long bits;
+        short offsetMinutes = 0;
         switch (lexer.TokenType)
         {
             case TomlTokenType.String:
-                return ScalarRow(TomlTokenType.String, lexer.TokenStartIndex, bits: TomlReaderRow.PackStringSpan(lexer.ValueStart, lexer.ValueLength, lexer.HasEscapes));
+                bits = TomlReaderRow.PackStringSpan(lexer.ValueStart, lexer.ValueLength, lexer.HasEscapes);
+                break;
 
             case TomlTokenType.Integer:
-                return ScalarRow(TomlTokenType.Integer, lexer.TokenStartIndex, bits: lexer.GetInt64());
+                bits = lexer.GetInt64();
+                break;
 
             case TomlTokenType.Float:
-                return ScalarRow(TomlTokenType.Float, lexer.TokenStartIndex, bits: BitConverter.DoubleToInt64Bits(lexer.GetDouble()));
+                bits = BitConverter.DoubleToInt64Bits(lexer.GetDouble());
+                break;
 
             case TomlTokenType.Boolean:
-                return ScalarRow(TomlTokenType.Boolean, lexer.TokenStartIndex, bits: lexer.GetBoolean() ? 1L : 0L);
+                bits = lexer.GetBoolean() ? 1L : 0L;
+                break;
 
             case TomlTokenType.OffsetDateTime:
             {
                 DateTimeOffset dateTimeOffset = lexer.GetDateTimeOffset();
-                return ScalarRow(TomlTokenType.OffsetDateTime, lexer.TokenStartIndex, bits: dateTimeOffset.Ticks, offsetMinutes: (short)(dateTimeOffset.Offset.Ticks / TimeSpan.TicksPerMinute));
+                bits = dateTimeOffset.Ticks;
+                offsetMinutes = (short)(dateTimeOffset.Offset.Ticks / TimeSpan.TicksPerMinute);
+                break;
             }
 
             case TomlTokenType.LocalDateTime:
-                return ScalarRow(TomlTokenType.LocalDateTime, lexer.TokenStartIndex, bits: lexer.GetDateTime().Ticks);
+                bits = lexer.GetDateTime().Ticks;
+                break;
 
             case TomlTokenType.LocalDate:
-                return ScalarRow(TomlTokenType.LocalDate, lexer.TokenStartIndex, bits: lexer.GetDateOnly().DayNumber);
+                bits = lexer.GetDateOnly().DayNumber;
+                break;
 
             case TomlTokenType.LocalTime:
             default:
-                return ScalarRow(TomlTokenType.LocalTime, lexer.TokenStartIndex, bits: lexer.GetTimeOnly().Ticks);
+                // Any other token is read as a local time, which throws, so a row made here is always a scalar's.
+                bits = lexer.GetTimeOnly().Ticks;
+                break;
         }
-    }
 
-    /// <summary>
-    /// Creates a scalar row.
-    /// </summary>
-    /// <param name="tokenType">The token type that classifies the scalar.</param>
-    /// <param name="offset">The source byte offset at which the scalar begins.</param>
-    /// <param name="bits">The packed payload: a value-type scalar's value, or a string scalar's content span.</param>
-    /// <param name="offsetMinutes">The UTC offset in whole minutes for an offset date-time; otherwise zero.</param>
-    /// <returns>The scalar's row.</returns>
-    /// <remarks>
-    /// A scalar's payload shares its bytes with a container's child links, so only the scalar's own fields are set, and
-    /// every other field is zero.
-    /// </remarks>
-    private static TomlReaderRow ScalarRow(TomlTokenType tokenType, int offset, long bits, short offsetMinutes = 0) =>
-        new()
+        // A scalar's payload shares its bytes with a container's child links, so only the scalar's own fields are set,
+        // and every other field is zero. The row is assigned whole, so nothing a previous user of a rented store left
+        // in the location survives.
+        row = new TomlReaderRow
         {
             Kind = TomlReaderNodeKind.Scalar,
-            TokenType = tokenType,
+            TokenType = lexer.TokenType,
             ScalarBits = bits,
             ScalarOffsetMinutes = offsetMinutes,
-            Offset = offset,
+            Offset = lexer.TokenStartIndex,
             NextSibling = -1,
         };
+    }
 
     /// <summary>
     /// Records entry into a nested array or inline table and enforces the maximum nesting depth.
@@ -942,6 +952,31 @@ internal sealed partial class TomlDocumentBuilder
             LastChild = -1,
             NextSibling = -1,
         });
+    }
+
+    /// <summary>
+    /// Appends the row of the scalar whose token is current to the store, growing the rented buffer when it is full.
+    /// </summary>
+    /// <param name="lexer">The lexer positioned on a scalar token.</param>
+    /// <returns>The index of the appended row.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the current token is not a scalar, which reads as a local time.
+    /// </exception>
+    /// <remarks>
+    /// The row is written whole, by <see cref="CreateScalarRow" />, so that nothing a previous user of the rented
+    /// buffer left in it survives; the store counts it only once it is written.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int AddScalarRow(ref Utf8TomlReader lexer)
+    {
+        if (_rowCount == _rows.Length)
+            EnsureRowCapacity(_rowCount + 1);
+
+        CreateScalarRow(ref lexer, out _rows[_rowCount]);
+        if (_keyStrings is { } keyStrings)
+            keyStrings[_rowCount] = null;
+
+        return _rowCount++;
     }
 
     /// <summary>

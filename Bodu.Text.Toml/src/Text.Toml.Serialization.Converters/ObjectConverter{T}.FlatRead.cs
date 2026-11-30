@@ -274,7 +274,7 @@ internal sealed partial class ObjectConverter<T>
                 if (buffer.IsPresent(property.SlotIndex))
                     return false;
 
-                scalar[0] = TomlDocumentBuilder.CreateScalarRow(ref lexer);
+                TomlDocumentBuilder.CreateScalarRow(ref lexer, out scalar[0]);
                 reader.PositionOnScalar();
                 property.ReadValue(ref reader, options, buffer);
                 buffer.SetPresent(property.SlotIndex);

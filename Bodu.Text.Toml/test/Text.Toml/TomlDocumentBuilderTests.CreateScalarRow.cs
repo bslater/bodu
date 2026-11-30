@@ -49,7 +49,7 @@ public sealed partial class TomlDocumentBuilderTests
         var lexer = new Utf8TomlReader(source);
         _ = lexer.Read();
         _ = lexer.Read();
-        TomlReaderRow created = TomlDocumentBuilder.CreateScalarRow(ref lexer);
+        TomlDocumentBuilder.CreateScalarRow(ref lexer, out TomlReaderRow created);
 
         var builder = new TomlDocumentBuilder(TomlSpecVersion.V1_0, TomlLimits.AbsoluteMaxDepth);
         builder.Build(source, decodeKeys: false, recordKeyOffsets: false);
@@ -80,7 +80,49 @@ public sealed partial class TomlDocumentBuilderTests
             var lexer = new Utf8TomlReader("key = [1]\n"u8);
             _ = lexer.Read();
             _ = lexer.Read();
-            _ = TomlDocumentBuilder.CreateScalarRow(ref lexer);
+            TomlDocumentBuilder.CreateScalarRow(ref lexer, out _);
         });
+    }
+
+    /// <summary>
+    /// Verifies that the row is written whole over a location that holds another row, as a rented store's locations
+    /// do, so that nothing of the earlier row survives.
+    /// </summary>
+    [TestMethod]
+    public void CreateScalarRow_WhenLocationHoldsAnotherRow_ShouldOverwriteItWhole()
+    {
+        var lexer = new Utf8TomlReader("key = 7\n"u8);
+        _ = lexer.Read();
+        _ = lexer.Read();
+        var rows = new TomlReaderRow[1];
+        rows[0] = new TomlReaderRow
+        {
+            KeyStart = 11,
+            KeyLength = 13,
+            FirstChild = 17,
+            LastChild = 19,
+            Offset = 23,
+            NextSibling = 29,
+            ChildCount = 31,
+            Kind = TomlReaderNodeKind.Table,
+            Flags = (TomlReaderRowFlags)0xFF,
+            Depth = 37,
+            TokenType = TomlTokenType.StartTable,
+        };
+
+        TomlDocumentBuilder.CreateScalarRow(ref lexer, out rows[0]);
+
+        TomlReaderRow row = rows[0];
+        Assert.AreEqual(TomlReaderNodeKind.Scalar, row.Kind);
+        Assert.AreEqual(TomlTokenType.Integer, row.TokenType);
+        Assert.AreEqual(7L, row.ScalarBits);
+        Assert.AreEqual(0, row.ScalarOffsetMinutes);
+        Assert.AreEqual(0, row.ChildCount, "The bytes the offset in minutes shares with the child count.");
+        Assert.AreEqual(6, row.Offset);
+        Assert.AreEqual(-1, row.NextSibling);
+        Assert.AreEqual(0, row.KeyStart);
+        Assert.AreEqual(0, row.KeyLength);
+        Assert.AreEqual((TomlReaderRowFlags)0, row.Flags);
+        Assert.AreEqual(0, row.Depth);
     }
 }
