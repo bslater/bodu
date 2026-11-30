@@ -8,11 +8,12 @@ namespace Bodu.Text.Toml.Serialization;
 
 /// <summary>
 /// Verifies the write stack the TOML and YAML serializers share: its references in progress, held in an array and,
-/// past <see cref="TomlWriteStack.ReferenceScanLimit" />, in a set as well; its path; and its reuse across writes on a
-/// thread.
+/// past <see cref="TomlWriteStack.ReferenceScanLimit" />, in a set as well; TOML's path, built as a failed write
+/// unwinds; and its reuse across writes on a thread.
 /// </summary>
 /// <remarks>
-/// YAML compiles the same source as <c>YamlWriteStack</c>, so these tests cover it too.
+/// YAML compiles the same source as <c>YamlWriteStack</c>, so these tests cover its references in progress and its
+/// reuse too. YAML keeps its path another way, which its own tests cover.
 /// </remarks>
 [TestClass]
 public sealed partial class TomlWriteStackTests

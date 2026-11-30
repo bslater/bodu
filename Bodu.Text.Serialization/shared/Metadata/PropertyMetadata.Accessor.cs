@@ -116,9 +116,6 @@ internal sealed partial class PropertyMetadata
                 _converter.Write(writer, value, options);
                 return true;
             }
-#else
-            writer.WritePropertyName(property.WireName);
-#endif
 
             FormatWriteStack? state = writer.WriteStack;
             state?.PushPath(property.WireName);
@@ -127,6 +124,15 @@ internal sealed partial class PropertyMetadata
             // A recorded failure keeps the path it captured; the caller stops the write.
             if (state is not { HasFailure: true })
                 state?.PopPath();
+#else
+            writer.WritePropertyName(property.WireName);
+            _converter.Write(writer, value, options);
+
+            // A failure recorded while the value was written takes the member's name onto its path as the write
+            // unwinds; the caller then stops the write.
+            if (writer.WriteStack is { HasFailure: true } state)
+                state.PrependPath(property.WireName);
+#endif
 #endif
 
             return true;

@@ -10,22 +10,22 @@ namespace Bodu.Text.Toml.Serialization;
 
 /// <summary>
 /// Verifies that <see cref="TomlWriteStack.Return" /> clears a stack whose write failed, so the next write starts with
-/// no path, no reference in progress and no failure, and keeps none of the last write's values alive.
+/// no reference in progress and no failure, its path among them, and keeps none of the last write's values alive.
 /// </summary>
 public sealed partial class TomlWriteStackTests
 {
     /// <summary>
-    /// Verifies that a stack returned with a path, references in progress past the scan limit and a recorded failure
-    /// is taken again with none of them.
+    /// Verifies that a stack returned with references in progress past the scan limit and a recorded failure with a
+    /// path is taken again with none of them.
     /// </summary>
     [TestMethod]
-    public void Return_WhenTheWriteFailed_ShouldClearThePathReferencesAndFailure()
+    public void Return_WhenTheWriteFailed_ShouldClearTheReferencesAndFailure()
     {
         TomlWriteStack stack = TomlWriteStack.Rent();
-        stack.PushPath("a");
-        stack.PushPath(3);
         object[] references = Enter(stack, TomlWriteStack.ReferenceScanLimit + 4);
         stack.SetFailure("failed");
+        stack.PrependPath(3);
+        stack.PrependPath("a");
         TomlWriteStack.Return(stack);
 
         TomlWriteStack reused = TomlWriteStack.Rent();
@@ -45,7 +45,8 @@ public sealed partial class TomlWriteStackTests
     }
 
     /// <summary>
-    /// Verifies that the references and path segments a failed write left are collectible once the stack is returned.
+    /// Verifies that the references a failed write left, and the key its failure's path holds, are collectible once
+    /// the stack is returned.
     /// </summary>
     [TestMethod]
     public void Return_WhenTheStackHeldValues_ShouldNotKeepThemAlive()
@@ -61,8 +62,8 @@ public sealed partial class TomlWriteStackTests
     }
 
     /// <summary>
-    /// Fails a write that holds references in progress, before and past the scan limit, and a key path segment, returns
-    /// its stack, and returns weak references to the values.
+    /// Fails a write that holds references in progress, before and past the scan limit, with a key in its failure's
+    /// path, returns its stack, and returns weak references to the values.
     /// </summary>
     /// <returns>The weak references.</returns>
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -70,9 +71,9 @@ public sealed partial class TomlWriteStackTests
     {
         TomlWriteStack stack = TomlWriteStack.Rent();
         string segment = new('s', 8);
-        stack.PushPath(segment);
         object[] references = Enter(stack, TomlWriteStack.ReferenceScanLimit + 3);
         stack.SetFailure("failed");
+        stack.PrependPath(segment);
         TomlWriteStack.Return(stack);
 
         return [new WeakReference(segment), new WeakReference(references[0]), new WeakReference(references[^1])];

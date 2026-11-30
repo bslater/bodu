@@ -214,8 +214,9 @@ internal sealed partial class PropertyMetadata
     /// <see langword="true" /> when the member was written; <see langword="false" /> when it was omitted.
     /// </returns>
     /// <remarks>
-    /// Each format other than Bencode pushes the member's wire name onto the write path while its value is written, and
-    /// leaves it there when the value records a failure, which the caller then stops the write for.
+    /// YAML pushes the member's wire name onto the write path while its value is written, and leaves it there when the
+    /// value records a failure; TOML prepends the wire name to the path of a failure the value records, once the value
+    /// returns. Either way the caller then stops the write.
     /// </remarks>
     internal bool WriteMember(FormatWriter writer, object owner, FormatOptions options) =>
         _accessor.WriteMember(this, writer, owner, options);

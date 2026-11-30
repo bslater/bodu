@@ -5,7 +5,9 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Globalization;
+#if YAML
 using System.Runtime.CompilerServices;
+#endif
 
 #if TOML
 namespace Bodu.Text.Toml.Serialization;
@@ -14,9 +16,9 @@ namespace Bodu.Text.Yaml.Serialization;
 #endif
 
 /// <summary>
-/// Carries the serializer's traversal state across the recursive converter calls of a single write: the path to the
-/// value currently being written, the reference instances in progress (for cycle detection), and the first failure
-/// recorded while writing.
+/// Carries the serializer's traversal state across the recursive converter calls of a single write: the reference
+/// instances in progress (for cycle detection), the first failure recorded while writing, and the path to the value at
+/// which it was recorded.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -32,17 +34,27 @@ namespace Bodu.Text.Yaml.Serialization;
 /// converters that re-dispatch without opening a container do not consume a level.
 /// </para>
 /// <para>
-/// The path and the references in progress are kept in arrays that a write reuses, so writing a value allocates nothing
-/// for them once they have grown to the depth of the graph. A reference is checked against the references in progress
-/// by comparing it with each of the first <see cref="ReferenceScanLimit" /> in turn, which for the shallow graphs most
-/// writes produce costs less than hashing it; the references beyond that depth are also kept in a set, so a deep graph
-/// checks each in constant time. Either way a reference is reported as a cycle exactly when it is already in progress.
+/// YAML keeps the path in an array: each container level pushes its segment, a member or container key or a sequence
+/// index, before it writes the value under it, and pops the segment once the value is written, so a failure captures
+/// the path from the segments in place when it is recorded. TOML builds the path only once a failure has been recorded,
+/// as the write unwinds: each level whose value recorded the failure prepends its segment to the failure's path when
+/// the value returns, before returning in turn, so a write that succeeds builds no path at all. Both give the same
+/// path, because a level writes a value only while no failure is recorded and stops as soon as one is: the levels that
+/// see a failure when their value returns are exactly the levels whose segment is in place when it is recorded.
+/// </para>
+/// <para>
+/// The references in progress, and YAML's path, are kept in arrays that a write reuses, so writing a value allocates
+/// nothing for them once they have grown to the depth of the graph. A reference is checked against the references in
+/// progress by comparing it with each of the first <see cref="ReferenceScanLimit" /> in turn, which for the shallow
+/// graphs most writes produce costs less than hashing it; the references beyond that depth are also kept in a set, so a
+/// deep graph checks each in constant time. Either way a reference is reported as a cycle exactly when it is already in
+/// progress.
 /// </para>
 /// <para>
 /// <see cref="Rent" /> and <see cref="Return" /> reuse one instance per thread across writes, and a write that starts
 /// while another on the same thread holds it, such as a converter that serializes another value, gets a new one.
-/// <see cref="Return" /> clears every reference the instance holds, the path, the references in progress and the
-/// recorded failure, whether or not the write completed, so a reused instance neither carries state into the next write
+/// <see cref="Return" /> clears every reference the instance holds, the references in progress, the recorded failure
+/// and YAML's path, whether or not the write completed, so a reused instance neither carries state into the next write
 /// nor keeps the values of the last one alive.
 /// </para>
 /// <para>
@@ -58,7 +70,7 @@ internal sealed class YamlWriteStack
     /// <summary>The number of references in progress compared one by one when checking for a cycle; the references beyond them are also kept in <see cref="_deepReferences" />.</summary>
     internal const int ReferenceScanLimit = 16;
 
-    /// <summary>The number of path segments, and of references in progress, a new instance has room for before its arrays grow.</summary>
+    /// <summary>The number of references in progress, and of YAML's path segments, a new instance has room for before its arrays grow.</summary>
     private const int InitialCapacity = 8;
 
     /// <summary>The instance kept for reuse by the writes on this thread, or <see langword="null" /> while a write holds it or none has been returned.</summary>
@@ -70,11 +82,13 @@ internal sealed class YamlWriteStack
     private static YamlWriteStack? s_cached;
 #endif
 
+#if YAML
     /// <summary>The path segments for every open container level, innermost last, in its first <see cref="_pathCount" /> entries. Each entry is a member or container key, or a sequence index formatted only if a failure is recorded.</summary>
     private PathSegment[] _path = new PathSegment[InitialCapacity];
 
     /// <summary>The number of entries of <see cref="_path" /> in use.</summary>
     private int _pathCount;
+#endif
 
     /// <summary>The reference instances currently being written, outermost first, in the first <see cref="_referenceCount" /> entries; every other entry is <see langword="null" />.</summary>
     private object?[] _references = new object?[InitialCapacity];
@@ -159,6 +173,30 @@ internal sealed class YamlWriteStack
         (_keySets ??= new Stack<HashSet<string>>()).Push(set);
     }
 
+#if TOML
+    /// <summary>
+    /// Prepends a member or container key to the path of the recorded failure, as the level that wrote the value in
+    /// which the failure was recorded returns.
+    /// </summary>
+    /// <param name="segment">The member or container key.</param>
+    /// <remarks>
+    /// The levels return innermost first, so the path joins their segments from the document root down to the value at
+    /// which the failure was recorded, as <see cref="FormatSerializationException.CombinePath" /> joins them.
+    /// </remarks>
+    internal void PrependPath(string segment)
+    {
+        FormatSerializationException failure = _failure!;
+        failure.Path = FormatSerializationException.CombinePath(segment, failure.Path);
+    }
+
+    /// <summary>
+    /// Prepends a sequence index, in its <c>[i]</c> form, to the path of the recorded failure, as the sequence whose
+    /// element recorded the failure returns.
+    /// </summary>
+    /// <param name="index">The zero-based sequence index.</param>
+    internal void PrependPath(int index) =>
+        PrependPath(string.Create(CultureInfo.InvariantCulture, $"[{index}]"));
+#elif YAML
     /// <summary>
     /// Pushes a path segment for a container the writer is about to descend into.
     /// </summary>
@@ -206,6 +244,7 @@ internal sealed class YamlWriteStack
         _path[index] = default;
         _pathCount = index;
     }
+#endif
 
     /// <summary>
     /// Records that the specified reference-typed value is being written, reporting whether it was already in progress.
@@ -268,6 +307,19 @@ internal sealed class YamlWriteStack
         ExitReferenceOutOfOrder(value);
     }
 
+#if TOML
+    /// <summary>
+    /// Records a failure. Only the first failure is retained.
+    /// </summary>
+    /// <param name="message">The fully formatted, culture-aware failure message.</param>
+    /// <remarks>
+    /// The failure has no path when it is recorded: each level that wrote a value around it prepends its segment as the
+    /// write unwinds, through <see cref="PrependPath(string)" /> and <see cref="PrependPath(int)" />, so the path names
+    /// the value where the failure occurred, and a failure at the document root has none.
+    /// </remarks>
+    internal void SetFailure(string message) =>
+        _failure ??= new FormatSerializationException(message);
+#elif YAML
     /// <summary>
     /// Records a failure, capturing the path to the value currently being written. Only the first failure is retained.
     /// </summary>
@@ -278,6 +330,7 @@ internal sealed class YamlWriteStack
     /// </remarks>
     internal void SetFailure(string message) =>
         _failure ??= new FormatSerializationException(message) { Path = BuildPath() };
+#endif
 
     /// <summary>
     /// Throws the recorded failure, if any. Called once at the root of the write after control has safely returned.
@@ -324,8 +377,8 @@ internal sealed class YamlWriteStack
     }
 
     /// <summary>
-    /// Empties the path, the references in progress and the recorded failure, and drops every reference to a value of
-    /// the last write, so the instance can serve the next write.
+    /// Empties the references in progress, the recorded failure and YAML's path, and drops every reference to a value
+    /// of the last write, so the instance can serve the next write.
     /// </summary>
     /// <remarks>
     /// The emptied key sets are kept for the next write. A key set a dictionary took and never returned, because its
@@ -333,13 +386,15 @@ internal sealed class YamlWriteStack
     /// </remarks>
     private void Clear()
     {
-        // A write that completes has popped every segment and exited every reference, so only a failed one leaves
-        // entries to clear.
+        // A write that completes has exited every reference, and in YAML popped every segment, so only a failed one
+        // leaves entries to clear.
+#if YAML
         if (_pathCount > 0)
         {
             Array.Clear(_path, 0, _pathCount);
             _pathCount = 0;
         }
+#endif
 
         if (_referenceCount > 0)
         {
@@ -351,6 +406,7 @@ internal sealed class YamlWriteStack
         _failure = null;
     }
 
+#if YAML
     /// <summary>
     /// Builds the dotted, index-aware path from the current segment stack using the same join rules as
     /// <see cref="FormatSerializationException.CombinePath" />.
@@ -405,4 +461,5 @@ internal sealed class YamlWriteStack
         internal string Format() =>
             _key ?? string.Create(CultureInfo.InvariantCulture, $"[{_index}]");
     }
+#endif
 }

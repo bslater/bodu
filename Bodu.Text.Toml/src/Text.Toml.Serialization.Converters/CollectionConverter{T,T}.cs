@@ -101,11 +101,14 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
                 if (element is null)
                     throw new TomlSerializationException(TomlResourceStrings.Op_NotSupported_NullCollectionElement);
 
-                state?.PushPath(index);
+                // A failure recorded while the element was written takes the element's index onto its path as the
+                // write unwinds.
                 _elementConverter.Write(writer, element, options);
                 if (state is { HasFailure: true })
+                {
+                    state.PrependPath(index);
                     return;
-                state?.PopPath();
+                }
 
                 index++;
             }

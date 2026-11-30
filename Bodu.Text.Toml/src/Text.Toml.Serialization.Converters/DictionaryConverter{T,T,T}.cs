@@ -112,11 +112,14 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
                 string keyText = FormatKey(entry.Key);
                 writer.WritePropertyName(keyText);
 
-                state?.PushPath(keyText);
+                // A failure recorded while the value was written takes the entry's key onto its path as the write
+                // unwinds.
                 _valueConverter.Write(writer, entry.Value, options);
                 if (state is { HasFailure: true })
+                {
+                    state.PrependPath(keyText);
                     return;
-                state?.PopPath();
+                }
             }
 
             writer.WriteEndTable();
