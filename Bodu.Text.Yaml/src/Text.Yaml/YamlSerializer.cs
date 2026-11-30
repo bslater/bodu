@@ -186,7 +186,7 @@ public static partial class YamlSerializer
             if (value is null)
                 writer.WriteNull();
             else
-                options.GetConverter(inputType).WriteAsObject(writer, value, options);
+                options.GetRootConverter(inputType).WriteAsObject(writer, value, options);
 
             state.ThrowIfFailed();
         }

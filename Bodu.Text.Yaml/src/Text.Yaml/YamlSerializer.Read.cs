@@ -224,7 +224,7 @@ public static partial class YamlSerializer
 
             try
             {
-                return options.GetConverter(returnType).ReadAsObject(ref reader, returnType, options);
+                return options.GetRootConverter(returnType).ReadAsObject(ref reader, returnType, options);
             }
             catch (YamlSerializationException ex)
             {
