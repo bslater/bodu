@@ -235,6 +235,153 @@ public partial class Utf8YamlWriterTests
     }
 
     /// <summary>
+    /// Verifies that strings either side of the printable ASCII range, U+0020 to U+007E, which the writer decides
+    /// without searching for surrogates or controls, and printable ASCII strings holding each character the plain test
+    /// turns on, are written as the replaced formatting wrote them.
+    /// </summary>
+    /// <param name="value">The string to write.</param>
+    [TestMethod]
+    [DataRow("a\u001Fb")]
+    [DataRow("\u001Fab")]
+    [DataRow("ab\u001F")]
+    [DataRow("a b")]
+    [DataRow("a~b")]
+    [DataRow("~ab")]
+    [DataRow("ab~")]
+    [DataRow("a\u007Fb")]
+    [DataRow("ab\u007F")]
+    [DataRow("a\u0080b")]
+    [DataRow("a b")]
+    [DataRow("a ")]
+    [DataRow(" a")]
+    [DataRow("a😀b")]
+    [DataRow("a:b")]
+    [DataRow("a: b")]
+    [DataRow("a:")]
+    [DataRow("a:: b")]
+    [DataRow("a#b")]
+    [DataRow("a #b")]
+    [DataRow("a# b")]
+    [DataRow("#a")]
+    [DataRow("a ")]
+    [DataRow(" a")]
+    [DataRow("...")]
+    [DataRow("... a")]
+    [DataRow("...a")]
+    [DataRow(".a")]
+    [DataRow("--- a")]
+    [DataRow("<<")]
+    [DataRow("<<a")]
+    [DataRow("a<<")]
+    [DataRow("1:30")]
+    [DataRow("1:30:a")]
+    [DataRow("http://example.com/a#b")]
+    public void WriteString_WhenPrintableAsciiBoundary_ShouldWriteReferenceScalar(string value)
+    {
+        AssertWritesReferenceScalar(value);
+    }
+
+    /// <summary>
+    /// Verifies that strings beginning with a digit, a sign or a decimal point and holding a character just inside or
+    /// just outside the characters of every numeric form, which decide whether the scalar must be resolved, are
+    /// written as the replaced formatting wrote them.
+    /// </summary>
+    /// <param name="value">The string to write.</param>
+    [TestMethod]
+    [DataRow("1g")]
+    [DataRow("1G")]
+    [DataRow("1h")]
+    [DataRow("1z")]
+    [DataRow("1T")]
+    [DataRow("1X")]
+    [DataRow("1O")]
+    [DataRow("1B")]
+    [DataRow("1x")]
+    [DataRow("1o")]
+    [DataRow("1i")]
+    [DataRow("1n")]
+    [DataRow("1I")]
+    [DataRow("1N")]
+    [DataRow("1a")]
+    [DataRow("1F")]
+    [DataRow("1_")]
+    [DataRow("1/2")]
+    [DataRow("1,2")]
+    [DataRow("1é")]
+    [DataRow("+.inf")]
+    [DataRow("-.Inf")]
+    [DataRow("+.INF")]
+    [DataRow(".NaN")]
+    [DataRow(".NAN")]
+    [DataRow("-.nan")]
+    [DataRow(".nAn")]
+    [DataRow("0o17")]
+    [DataRow("0O17")]
+    [DataRow("0o18")]
+    [DataRow("-0o17")]
+    [DataRow("0x1F")]
+    [DataRow("0X1F")]
+    [DataRow("0x1g")]
+    [DataRow("-0x1F")]
+    [DataRow("0b101")]
+    [DataRow("0B101")]
+    [DataRow("0b102")]
+    [DataRow("+0b1_0")]
+    [DataRow("1e5")]
+    [DataRow("1E5")]
+    [DataRow("1.5e-3")]
+    [DataRow("1.5f")]
+    [DataRow("1_000.5")]
+    [DataRow("._5")]
+    [DataRow("-_1")]
+    [DataRow("9223372036854775807")]
+    [DataRow("9223372036854775808")]
+    [DataRow("-9223372036854775808")]
+    [DataRow("2024-01-02")]
+    [DataRow("2024-01-02T03:04:05Z")]
+    [DataRow("12345678-1234-1234-1234-123456789012")]
+    [DataRow("1e123456-1234-1234-1234-123456789abc")]
+    [DataRow("0.0.0.0")]
+    [DataRow("1-2")]
+    [DataRow("+")]
+    [DataRow("-")]
+    [DataRow(".")]
+    [DataRow("..")]
+    public void WriteString_WhenNumericFormBoundary_ShouldWriteReferenceScalar(string value)
+    {
+        AssertWritesReferenceScalar(value);
+    }
+
+    /// <summary>
+    /// Verifies that seeded random strings of printable ASCII characters only, drawn from the characters and spellings
+    /// every rule of the plain test turns on, are written as the replaced formatting wrote them.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void WriteString_WhenSeededPrintableAsciiStrings_ShouldWriteReferenceScalars()
+    {
+        var random = new Random(20261130);
+        string[] pieces =
+        [
+            "a", "Z", "n", "y", "t", "f", "o", "N", "Y", "T", "F", "O", "~", "0", "1", "5", "6", "9", "+", "-", ".", "_",
+            ":", "#", " ", "\"", "\\", "'", "<", "?", "!", "&", "*", "%", "@", "`", "|", ">", ",", "[", "]", "{", "}",
+            "e", "E", "x", "X", "b", "B", "g", "G", "i", "I", "inf", "Inf", "nan", "NaN", "ull", "ULL", "es", "ES", "rue",
+            "alse", "ff", "FF", "0x", "0o", "0b", "...", "---", "<<", ":0", ":5", ":59", ":60", "e+", "e-", "2024-01-02",
+            "T12", "Z",
+        ];
+
+        for (int i = 0; i < 40_000; i++)
+        {
+            var text = new System.Text.StringBuilder();
+            int count = random.Next(7);
+            for (int j = 0; j < count; j++)
+                text.Append(pieces[random.Next(pieces.Length)]);
+
+            AssertWritesReferenceScalar(text.ToString());
+        }
+    }
+
+    /// <summary>
     /// Verifies that a double-quoted value written a piece at a time - longer than the 4,096 characters written through
     /// one span - is written as the replaced formatting wrote it, with a surrogate pair or an escape either side of the
     /// boundary.
@@ -258,12 +405,21 @@ public partial class Utf8YamlWriterTests
 
     /// <summary>
     /// Asserts that a string is written as <see cref="YamlScalarReference" /> formats it, as a mapping value, a sequence
-    /// entry and a root scalar, and formatted so by <see cref="Utf8YamlWriter.TryFormatStringScalar" />.
+    /// entry, a root scalar and a mapping key, and formatted so by <see cref="Utf8YamlWriter.TryFormatStringScalar" />.
     /// </summary>
     /// <param name="value">The string.</param>
     private static void AssertWritesReferenceScalar(string value)
     {
         string scalar = YamlScalarReference.Format(value);
+        bool implicitKey = scalar.Count(c => !char.IsLowSurrogate(c)) <= YamlLimits.MaxImplicitKeyLength;
+
+        Assert.AreEqual(implicitKey ? scalar + ": 1\n" : "? " + scalar + "\n: 1\n", Write(w =>
+        {
+            w.WriteStartMapping();
+            w.WritePropertyName(value);
+            w.WriteInteger(1);
+            w.WriteEndMapping();
+        }), value);
 
         Assert.AreEqual("k: " + scalar + "\n", Write(w =>
         {

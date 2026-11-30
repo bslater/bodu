@@ -162,10 +162,12 @@ public ref partial struct Utf8YamlWriter
         /// <exception cref="InvalidOperationException">
         /// The document root has already been written, or the current container is a mapping with no pending key.
         /// </exception>
-        internal void WriteString(string value)
+        internal void WriteString(scoped ReadOnlySpan<char> value)
         {
-            ValidateNoUnpairedSurrogates(value);
-            if (IsPlainSafe(value))
+            if (!TryClassify(value, out bool plain))
+                ThrowUnpairedSurrogate(value);
+
+            if (plain)
                 EmitScalar(value);
             else
                 EmitQuoted(value);
@@ -452,7 +454,7 @@ public ref partial struct Utf8YamlWriter
         /// <exception cref="InvalidOperationException">
         /// The document root has already been written, or the current container is a mapping with no pending key.
         /// </exception>
-        private void EmitQuoted(string value)
+        private void EmitQuoted(scoped ReadOnlySpan<char> value)
         {
             LinePrefix prefix = BeginScalar();
 

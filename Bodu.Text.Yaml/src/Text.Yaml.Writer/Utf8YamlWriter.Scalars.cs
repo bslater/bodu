@@ -24,6 +24,12 @@ public ref partial struct Utf8YamlWriter
     /// <summary>The high and low surrogates, U+D800 to U+DFFF, the characters a string is searched for before its pairs are checked.</summary>
     private static readonly SearchValues<char> s_surrogates = SearchValues.Create(BuildSurrogates());
 
+    /// <summary>The printable ASCII characters, U+0020 to U+007E: a string of only these holds no surrogate and no control character, so only a colon or a number sign of the characters <see cref="s_plainBreakers" /> holds can be among them.</summary>
+    private static readonly SearchValues<char> s_printableAscii = SearchValues.Create(BuildPrintableAscii());
+
+    /// <summary>The characters of every integer and floating-point form of either schema: the digits, the signs, the decimal point, the digit-group separator, the hexadecimal digits in both cases, the letters of the radix prefixes, and those of the infinity and not-a-number spellings.</summary>
+    private static readonly SearchValues<char> s_numericFormCharacters = SearchValues.Create("0123456789+-._abcdefABCDEFxoinIN");
+
     /// <summary>
     /// Attempts to format a string as the scalar <see cref="WriteString(string)" /> writes it as, so that a caller that
     /// writes the same string many times can format it once.
@@ -44,13 +50,13 @@ public ref partial struct Utf8YamlWriter
     /// </remarks>
     internal static bool TryFormatStringScalar(string value, [NotNullWhen(true)] out string? scalar)
     {
-        if (HasUnpairedSurrogate(value))
+        if (!TryClassify(value, out bool plain))
         {
             scalar = null;
             return false;
         }
 
-        scalar = IsPlainSafe(value) ? value : DoubleQuote(value);
+        scalar = plain ? value : DoubleQuote(value);
         return true;
     }
 
@@ -98,20 +104,57 @@ public ref partial struct Utf8YamlWriter
     /// <exception cref="ArgumentException"><paramref name="value" /> contains an unpaired surrogate.</exception>
     private static string FormatScalar(string value)
     {
-        ValidateNoUnpairedSurrogates(value);
-        return IsPlainSafe(value) ? value : DoubleQuote(value);
+        if (!TryClassify(value, out bool plain))
+            ThrowUnpairedSurrogate(value);
+
+        return plain ? value : DoubleQuote(value);
     }
 
     /// <summary>
-    /// Validates that a string contains no unpaired surrogate, which could not be encoded as valid UTF-8.
+    /// Determines whether a string can be written, and whether it is written plain or double-quoted.
     /// </summary>
     /// <param name="value">The string value.</param>
-    /// <exception cref="ArgumentException"><paramref name="value" /> contains an unpaired surrogate.</exception>
-    private static void ValidateNoUnpairedSurrogates(string value)
+    /// <param name="plain">
+    /// When this method returns <see langword="true" />, whether the string is written as a plain scalar rather than a
+    /// double-quoted one.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when the string holds no unpaired surrogate; otherwise <see langword="false" />, when
+    /// the string cannot be encoded as valid UTF-8.
+    /// </returns>
+    /// <remarks>
+    /// Most strings are printable ASCII, which one vectorized search establishes: such a string holds no surrogate and
+    /// no control character, so it is decided by <see cref="IsPlainSafePrintableAscii" /> without the searches for
+    /// either. Any other string is checked for an unpaired surrogate and decided by <see cref="IsPlainSafe" />, which
+    /// gives the same answer for a printable ASCII string.
+    /// </remarks>
+    private static bool TryClassify(scoped ReadOnlySpan<char> value, out bool plain)
     {
+        if (value.IndexOfAnyExcept(s_printableAscii) < 0)
+        {
+            plain = IsPlainSafePrintableAscii(value);
+            return true;
+        }
+
         if (HasUnpairedSurrogate(value))
-            throw new ArgumentException(YamlResourceStrings.Arg_Invalid_YamlUnpairedSurrogate, nameof(value));
+        {
+            plain = false;
+            return false;
+        }
+
+        plain = IsPlainSafe(value);
+        return true;
     }
+
+    /// <summary>
+    /// Throws the exception that reports a string holding an unpaired surrogate, which could not be encoded as valid
+    /// UTF-8.
+    /// </summary>
+    /// <param name="value">The string, whose parameter name the exception reports.</param>
+    /// <exception cref="ArgumentException">Always.</exception>
+    [DoesNotReturn]
+    private static void ThrowUnpairedSurrogate(scoped ReadOnlySpan<char> value) =>
+        throw new ArgumentException(YamlResourceStrings.Arg_Invalid_YamlUnpairedSurrogate, nameof(value));
 
     /// <summary>
     /// Determines whether a string contains an unpaired surrogate, which could not be encoded as valid UTF-8.
@@ -121,12 +164,12 @@ public ref partial struct Utf8YamlWriter
     /// <see langword="true" /> when <paramref name="value" /> holds a high surrogate not followed by a low surrogate,
     /// or a low surrogate not preceded by a high one; otherwise, <see langword="false" />.
     /// </returns>
-    private static bool HasUnpairedSurrogate(string value)
+    private static bool HasUnpairedSurrogate(scoped ReadOnlySpan<char> value)
     {
         // Most strings hold no surrogate at all, which one vectorized search establishes; the pairs are walked from
         // the first surrogate on. The search goes through search values rather than the generic range search, whose
         // unoptimized code for characters, which runs until the method is recompiled, boxes its bounds on every call.
-        int start = value.AsSpan().IndexOfAny(s_surrogates);
+        int start = value.IndexOfAny(s_surrogates);
         if (start < 0)
             return false;
 
@@ -154,7 +197,7 @@ public ref partial struct Utf8YamlWriter
     /// </summary>
     /// <param name="value">The string value.</param>
     /// <returns><see langword="true" /> when plain emission is safe.</returns>
-    private static bool IsPlainSafe(string value)
+    private static bool IsPlainSafe(scoped ReadOnlySpan<char> value)
     {
         if (value.Length == 0)
             return false;
@@ -185,11 +228,50 @@ public ref partial struct Utf8YamlWriter
 
         // Written plain, the merge key would read back as a merge rather than as the string, as a key or a value alike,
         // and a YAML 1.1 reader takes a sexagesimal form such as 1:30 for a number, though Bodu's reader does not.
-        if (value == "<<" || IsSexagesimal(value))
+        if (value is "<<" || IsSexagesimal(value))
             return false;
 
         // A plain scalar that would resolve to a non-string type under either specification version must be quoted to
         // preserve its string value (019 is an integer under YAML 1.2 only, yes a boolean under YAML 1.1 only).
+        return ResolvesAsString(value);
+    }
+
+    /// <summary>
+    /// Determines whether a string of printable ASCII characters can be emitted as a plain scalar without changing its
+    /// meaning, as <see cref="IsPlainSafe" /> determines it.
+    /// </summary>
+    /// <param name="value">The string value, every character of which is in the range U+0020 to U+007E.</param>
+    /// <returns><see langword="true" /> when plain emission is safe.</returns>
+    /// <remarks>
+    /// Of the printable ASCII characters only the space is white space, so only a space at either end is; a string that
+    /// is, or begins with, the document start marker begins with a hyphen, which the indicators rule out; and of the
+    /// characters <see cref="HasPlainBreaker" /> searches for, only a colon and a number sign can be present. The
+    /// remaining tests are those of <see cref="IsPlainSafe" />.
+    /// </remarks>
+    private static bool IsPlainSafePrintableAscii(scoped ReadOnlySpan<char> value)
+    {
+        if (value.Length == 0)
+            return false;
+
+        char first = value[0];
+        if (first is '-' or '?' or ':' or ',' or '[' or ']' or '{' or '}' or '#' or '&' or '*'
+            or '!' or '|' or '>' or '\'' or '"' or '%' or '@' or '`' or ' ')
+        {
+            return false;
+        }
+
+        if (value[^1] == ' ')
+            return false;
+
+        if (first == '.' && (value is "..." || value.StartsWith("... ", StringComparison.Ordinal)))
+            return false;
+
+        if (value.IndexOfAny(':', '#') >= 0 && HasPlainBreaker(value))
+            return false;
+
+        if (value is "<<" || IsSexagesimal(value))
+            return false;
+
         return ResolvesAsString(value);
     }
 
@@ -241,7 +323,7 @@ public ref partial struct Utf8YamlWriter
     /// them; any other scalar is decided by its first character, and a spelling by its text, without encoding it, while
     /// a numeric candidate is resolved as the reader resolves it.
     /// </remarks>
-    private static bool ResolvesAsString(string value) =>
+    private static bool ResolvesAsString(scoped ReadOnlySpan<char> value) =>
         value[0] switch
         {
             (>= '0' and <= '9') or '+' or '-' or '.' => ResolvesAsStringUnderBothSchemas(value),
@@ -257,23 +339,35 @@ public ref partial struct Utf8YamlWriter
     /// </summary>
     /// <param name="value">The scalar's text.</param>
     /// <returns><see langword="true" /> when the text is such a spelling.</returns>
-    private static bool IsNullOrBooleanSpelling(string value) =>
+    private static bool IsNullOrBooleanSpelling(scoped ReadOnlySpan<char> value) =>
         value is "null" or "Null" or "NULL"
             or "true" or "True" or "TRUE" or "false" or "False" or "FALSE"
             or "yes" or "Yes" or "YES" or "on" or "On" or "ON" or "y" or "Y"
             or "no" or "No" or "NO" or "off" or "Off" or "OFF" or "n" or "N";
 
     /// <summary>
-    /// Resolves a plain scalar under both schemas through the reader's resolver, as the reader would read it.
+    /// Resolves a plain scalar that begins with a digit, a sign or a decimal point under both schemas, as the reader
+    /// would read it.
     /// </summary>
     /// <param name="value">The scalar's text.</param>
     /// <returns><see langword="true" /> when both schemas resolve the scalar to a string.</returns>
     /// <remarks>
-    /// The resolver reads UTF-8, so the text is transcoded into a stack or rented buffer instead of a byte array per
-    /// scalar.
+    /// <para>
+    /// Every integer and floating-point form of either schema, as <see cref="YamlScalarResolver.Resolve" /> reads it,
+    /// is spelled with the characters <see cref="s_numericFormCharacters" /> holds, and no null or Boolean spelling
+    /// begins with a digit, a sign or a decimal point, so a scalar holding any other character, such as a date and time
+    /// with its <c>T</c> and colons, resolves to a string under both without being resolved.
+    /// </para>
+    /// <para>
+    /// Any other scalar is resolved through the reader's resolver, which reads UTF-8, so the text is transcoded into a
+    /// stack or rented buffer instead of a byte array per scalar.
+    /// </para>
     /// </remarks>
-    private static bool ResolvesAsStringUnderBothSchemas(string value)
+    private static bool ResolvesAsStringUnderBothSchemas(scoped ReadOnlySpan<char> value)
     {
+        if (value.IndexOfAnyExcept(s_numericFormCharacters) >= 0)
+            return true;
+
         int count = Encoding.UTF8.GetByteCount(value);
         byte[]? rented = count > 256 ? ArrayPool<byte>.Shared.Rent(count) : null;
         Span<byte> bytes = rented is null ? stackalloc byte[256] : rented;
@@ -296,7 +390,7 @@ public ref partial struct Utf8YamlWriter
     /// <see langword="true" /> when the string matches <c>[-+]?[0-9][0-9_]*(:[0-5]?[0-9])+(\.[0-9_]*)?</c>; otherwise
     /// <see langword="false" />.
     /// </returns>
-    private static bool IsSexagesimal(string value)
+    private static bool IsSexagesimal(scoped ReadOnlySpan<char> value)
     {
         int i = 0;
         if (i < value.Length && value[i] is '+' or '-')
@@ -466,6 +560,19 @@ public ref partial struct Utf8YamlWriter
         var characters = new StringBuilder(0xE000 - 0xD800);
         for (int c = 0xD800; c < 0xE000; c++)
             characters.Append((char)c);
+
+        return characters.ToString();
+    }
+
+    /// <summary>
+    /// Builds the characters <see cref="s_printableAscii" /> holds.
+    /// </summary>
+    /// <returns>The characters.</returns>
+    private static string BuildPrintableAscii()
+    {
+        var characters = new StringBuilder(0x7F - 0x20);
+        for (char c = ' '; c < '\x7F'; c++)
+            characters.Append(c);
 
         return characters.ToString();
     }
