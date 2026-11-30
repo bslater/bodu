@@ -481,7 +481,45 @@ public ref partial struct Utf8YamlWriter
         /// <exception cref="InvalidOperationException">
         /// The document root has already been written, or the current container is a mapping with no pending key.
         /// </exception>
+        /// <remarks>
+        /// Most scalars are an entry of a container whose lead is already written: an element of a sequence, or the
+        /// value of a mapping's pending key. Those take their prefix here, where the method is compiled into its
+        /// caller; every other scalar takes it through <see cref="BeginScalarSlow" />, which validates and decides it
+        /// as this method always has.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private LinePrefix BeginScalar()
+        {
+            int depth = Depth;
+            if (depth != 0)
+            {
+                ref Frame frame = ref _stack[depth - 1];
+                if (frame.Started)
+                {
+                    if (!frame.IsMapping)
+                        return new LinePrefix(PrefixKind.Entry, frame.EntryIndent, null, null);
+
+                    if (_pendingKey is { } key)
+                    {
+                        _pendingKey = null;
+                        return KeyPrefix(key, frame.EntryIndent);
+                    }
+                }
+            }
+
+            return BeginScalarSlow();
+        }
+
+        /// <summary>
+        /// Validates that a scalar may be written at the current value position and takes what precedes it on its line,
+        /// for a scalar at the root, the first entry of a container, or a value with no pending key.
+        /// </summary>
+        /// <returns>The scalar's line prefix.</returns>
+        /// <exception cref="InvalidOperationException">
+        /// The document root has already been written, or the current container is a mapping with no pending key.
+        /// </exception>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private LinePrefix BeginScalarSlow()
         {
             if (Depth == 0)
             {

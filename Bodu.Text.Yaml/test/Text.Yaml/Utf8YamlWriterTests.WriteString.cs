@@ -98,6 +98,61 @@ public partial class Utf8YamlWriterTests
     }
 
     /// <summary>
+    /// Verifies that the first and the later entries of mappings and sequences, nested in each other and at the root,
+    /// are each written under their key or dash, the first after its container's lead.
+    /// </summary>
+    [TestMethod]
+    public void WriteString_WhenEntriesFollowTheFirst_ShouldWriteEachUnderItsKeyOrDash()
+    {
+        string yaml = Write(w =>
+        {
+            w.WriteStartMapping();
+            w.WritePropertyName("a");
+            w.WriteString("one");
+            w.WritePropertyName("b");
+            w.WriteString("two");
+            w.WritePropertyName("list");
+            w.WriteStartSequence();
+            w.WriteString("x");
+            w.WriteString("q");
+            w.WriteStartMapping();
+            w.WritePropertyName("k");
+            w.WriteString("v");
+            w.WritePropertyName("l");
+            w.WriteString("w");
+            w.WriteEndMapping();
+            w.WriteString("z");
+            w.WriteEndSequence();
+            w.WritePropertyName("c");
+            w.WriteString("three");
+            w.WriteEndMapping();
+        });
+
+        Assert.AreEqual("a: one\nb: two\nlist:\n  - x\n  - q\n  -\n    k: v\n    l: w\n  - z\nc: three\n", yaml);
+    }
+
+    /// <summary>
+    /// Verifies that writing a value in a mapping whose entries have begun but which has no key pending throws
+    /// <see cref="InvalidOperationException" /> and writes nothing of the line.
+    /// </summary>
+    [TestMethod]
+    public void WriteString_WhenStartedMappingHasNoPendingKey_ShouldThrowInvalidOperationException()
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+        {
+            var writer = new Utf8YamlWriter(buffer);
+            writer.WriteStartMapping();
+            writer.WritePropertyName("a");
+            writer.WriteString("one");
+            writer.WriteString("two");
+        });
+
+        Assert.AreEqual("a: one\n", System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan));
+    }
+
+    /// <summary>
     /// Verifies that writing a string whose unpaired surrogate follows printable ASCII, a colon or a number sign throws
     /// <see cref="ArgumentException" /> naming the <c>value</c> parameter before anything of the line is written.
     /// </summary>
