@@ -25,8 +25,16 @@ internal sealed class DecimalConverter
             : decimal.Parse(ScalarCoercion.ReaderScalarText(ref reader), NumberStyles.Float, CultureInfo.InvariantCulture);
 
     /// <inheritdoc />
-    public override void Write(Utf8YamlWriter writer, decimal value, YamlSerializerOptions options) =>
-        writer.WriteString(value.ToString(CultureInfo.InvariantCulture));
+    /// <remarks>
+    /// The invariant text is formatted on the stack and written without a string.
+    /// </remarks>
+    public override void Write(Utf8YamlWriter writer, decimal value, YamlSerializerOptions options)
+    {
+        // The invariant text is at most 31 characters long: 29 digits, a sign and a decimal point.
+        Span<char> text = stackalloc char[64];
+        _ = value.TryFormat(text, out int length, default, CultureInfo.InvariantCulture);
+        writer.WriteStringValue(text[..length]);
+    }
 
     /// <inheritdoc />
     internal override bool WritesScalar => true;

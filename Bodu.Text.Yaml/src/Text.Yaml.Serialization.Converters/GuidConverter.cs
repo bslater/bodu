@@ -22,8 +22,16 @@ internal sealed class GuidConverter
             : Guid.Parse(ScalarCoercion.ReaderScalarText(ref reader));
 
     /// <inheritdoc />
-    public override void Write(Utf8YamlWriter writer, Guid value, YamlSerializerOptions options) =>
-        writer.WriteString(value.ToString());
+    /// <remarks>
+    /// The hyphenated text is formatted on the stack and written without a string.
+    /// </remarks>
+    public override void Write(Utf8YamlWriter writer, Guid value, YamlSerializerOptions options)
+    {
+        // The hyphenated text is 36 characters long.
+        Span<char> text = stackalloc char[36];
+        _ = value.TryFormat(text, out int length);
+        writer.WriteStringValue(text[..length]);
+    }
 
     /// <inheritdoc />
     internal override bool WritesScalar => true;

@@ -235,6 +235,18 @@ public ref partial struct Utf8YamlWriter
     internal readonly void WriteFormattedString(string scalar) => _state.EmitScalar(scalar);
 
     /// <summary>
+    /// Writes a string scalar value given as its characters, as <see cref="WriteString(string)" /> writes the string
+    /// they spell, so that a value formatted on the stack is written without a string.
+    /// </summary>
+    /// <param name="value">The characters of the string value.</param>
+    /// <exception cref="ArgumentException"><paramref name="value" /> contains an unpaired surrogate.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The document root has already been written, or the current container is a mapping with no pending key.
+    /// </exception>
+    internal readonly void WriteStringValue(scoped ReadOnlySpan<char> value) =>
+        _state.WriteString(value);
+
+    /// <summary>
     /// Writes a string scalar value already formatted, given as the UTF-8 bytes of the scalar literal, as
     /// <see cref="WriteFormattedString(string)" /> writes the literal they encode.
     /// </summary>
