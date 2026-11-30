@@ -124,6 +124,22 @@ public sealed partial class FlatScalarCodecsTests
     }
 
     /// <summary>
+    /// An enumeration whose names differ only in case, so that parsing a name while ignoring case gives the first of
+    /// them, whichever is written.
+    /// </summary>
+    private enum SampleCased
+    {
+        /// <summary>The first spelling.</summary>
+        Alpha = 1,
+
+        /// <summary>The second spelling, of the same letters.</summary>
+        ALPHA = 2,
+
+        /// <summary>A name of other letters.</summary>
+        Beta = 3,
+    }
+
+    /// <summary>
     /// Runs a generic check once for every scalar type under test and gathers what each reports.
     /// </summary>
     /// <param name="check">The name of the generic check method, with one type parameter.</param>
@@ -286,7 +302,7 @@ public sealed partial class FlatScalarCodecsTests
         Type[] types =
         [
             .. InvariantScalarCodec.ScalarTypes.OrderBy(static type => type.FullName, StringComparer.Ordinal),
-            typeof(SampleMood), typeof(SamplePermissions), typeof(SampleWide), typeof(SampleSigned),
+            typeof(SampleMood), typeof(SamplePermissions), typeof(SampleWide), typeof(SampleSigned), typeof(SampleCased),
         ];
 
         return [.. types, .. types.Where(static type => type.IsValueType).Select(static type => typeof(Nullable<>).MakeGenericType(type))];
@@ -311,7 +327,8 @@ public sealed partial class FlatScalarCodecsTests
             "10675199.02:48:05.4775808", "-10675199.02:48:05.4775808", "00000000-0000-0000-0000-000000000000",
             "{00000000-0000-0000-0000-000000000001}", "(00000000-0000-0000-0000-000000000002)", "000000000000000000000000000000ff",
             "{0x00000000,0x0000,0x0000,{0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x03}}", "Calm", "calm", "CALM", " Happy ", "Happy,Sad",
-            "Happy, Sad", "Read, Write", "read,execute", "Max", "max", "Min", "Zero", "1, 2", "Unknown", "-3", "127", "128",
+            "Happy, Sad", "Read, Write", "read,execute", "Max", "max", "Min", "Zero", "1, 2", "Unknown", "Alpha", "ALPHA", "alpha",
+            "aLpHa", "Beta", "Alpha,Beta", "-3", "127", "128",
             "-128", "-129", "255", "256", "32767", "32768", "-32769", "65504", "65519", "65520", "65535", "65536", "2147483647",
             "2147483648", "-2147483649", "4294967295", "4294967296", "9223372036854775807", "9223372036854775808",
             "-9223372036854775809", "18446744073709551615", "18446744073709551616", "170141183460469231731687303715884105727",
