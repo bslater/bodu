@@ -39,6 +39,28 @@ public ref partial struct Utf8BencodeWriter
         _state.WriteStartDictionary(FrameKind.PresortedDictionary);
 
     /// <summary>
+    /// Writes the start of a dictionary whose keys the caller writes as the distinct encoded keys of a type's members,
+    /// any of them left out, in the strictly ascending bytewise order the type's write plan sorted them in, so its
+    /// entries are written straight through and no key is compared with the one before it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the dictionary is opened directly inside a dictionary before a property name has been written, or
+    /// when a complete root value has already been written and
+    /// <see cref="BencodeWriterOptions.AllowMultipleRootValues" /> is not set.
+    /// </exception>
+    /// <exception cref="BencodeSerializationException">
+    /// Thrown when opening the dictionary would exceed the configured maximum nesting depth.
+    /// </exception>
+    /// <remarks>
+    /// The dictionary is otherwise the one <see cref="WriteStartPresortedDictionary" /> starts. Its caller writes only
+    /// keys it has shown to ascend strictly, in the order it sorted them by the comparison
+    /// <see cref="WriteStartPresortedDictionary" /> checks each key with, so that check would find every key after the
+    /// one before it and change nothing.
+    /// </remarks>
+    internal readonly void WriteStartKeyOrderedDictionary() =>
+        _state.WriteStartDictionary(FrameKind.KeyOrderedDictionary);
+
+    /// <summary>
     /// Writes the name of the dictionary key whose value follows from its encoding, made once.
     /// </summary>
     /// <param name="key">The key's length prefix and bytes.</param>

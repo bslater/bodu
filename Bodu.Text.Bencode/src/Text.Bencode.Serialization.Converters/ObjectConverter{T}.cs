@@ -277,6 +277,11 @@ internal sealed partial class ObjectConverter<T>
     /// <returns>
     /// <see langword="true" /> when the dictionary was written; <see langword="false" /> when the write stopped.
     /// </returns>
+    /// <remarks>
+    /// The plan writes in key order only when its members' encoded keys are distinct, and it sorted them by the
+    /// bytewise comparison a presorted dictionary checks each key with, so the keys written, those of the members not
+    /// omitted, ascend strictly: the dictionary is opened as one whose keys need no check.
+    /// </remarks>
     private static bool WriteInKeyOrder(Utf8BencodeWriter writer, WritePlan plan, T value, BencodeSerializerOptions options)
     {
         BencodeWriteStack state = writer.WriteStack;
@@ -284,7 +289,7 @@ internal sealed partial class ObjectConverter<T>
         // Every member is read without running code of the caller's, so one box serves every read of a value type.
         object owner = value!;
 
-        writer.WriteStartPresortedDictionary();
+        writer.WriteStartKeyOrderedDictionary();
         foreach (PropertyMetadata property in plan.KeyOrder)
         {
             if (property.WriteMember(writer, owner, options) && state.HasFailure)

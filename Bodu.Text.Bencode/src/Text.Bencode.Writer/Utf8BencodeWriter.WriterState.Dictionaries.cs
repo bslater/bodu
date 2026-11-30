@@ -19,8 +19,9 @@ public ref partial struct Utf8BencodeWriter
         /// Writes the start of a dictionary of the given kind.
         /// </summary>
         /// <param name="kind">
-        /// <see cref="FrameKind.Dictionary" /> for a dictionary sorted on close, or
-        /// <see cref="FrameKind.PresortedDictionary" /> for one whose keys arrive in order.
+        /// <see cref="FrameKind.Dictionary" /> for a dictionary sorted on close,
+        /// <see cref="FrameKind.PresortedDictionary" /> for one whose keys arrive in order, or
+        /// <see cref="FrameKind.KeyOrderedDictionary" /> for one whose keys a type's write plan supplies in order.
         /// </param>
         /// <exception cref="InvalidOperationException">
         /// Thrown when the dictionary is opened directly inside a dictionary before a property name has been written,
@@ -75,17 +76,18 @@ public ref partial struct Utf8BencodeWriter
             Depth--;
             _dictionaryDepth--;
 
-            if (frame.Kind == FrameKind.PresortedDictionary)
-            {
-                if (frame.DuplicateKeyContent >= 0)
-                    throw DuplicateKey(frame.ContentStart, frame.DuplicateKeyContent, frame.DuplicateKeyLength);
-            }
-            else
+            // A dictionary whose keys arrived in order recorded no entries to sort; a key-ordered one, whose keys are
+            // not checked, records no repeated key either.
+            if (frame.Kind == FrameKind.Dictionary)
             {
                 int count = _entryCount - frame.EntryBase;
                 _entryCount = frame.EntryBase;
                 if (count > 1 && !SortEntries(frame.EntryBase, frame.ContentStart, count))
                     return;
+            }
+            else if (frame.DuplicateKeyContent >= 0)
+            {
+                throw DuplicateKey(frame.ContentStart, frame.DuplicateKeyContent, frame.DuplicateKeyLength);
             }
 
             GetBufferSpan(1)[0] = (byte)'e';

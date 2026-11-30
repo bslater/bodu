@@ -28,5 +28,12 @@ public ref partial struct Utf8BencodeWriter
         /// through; each key is checked against the one before it.
         /// </summary>
         PresortedDictionary,
+
+        /// <summary>
+        /// A dictionary whose writer supplies the distinct keys of a type's members, or some of them, in the strictly
+        /// ascending bytewise order the type's write plan sorted them in, so its entries are written straight through
+        /// and no key needs checking against the one before it.
+        /// </summary>
+        KeyOrderedDictionary,
     }
 }
