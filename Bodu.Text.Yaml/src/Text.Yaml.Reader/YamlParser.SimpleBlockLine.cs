@@ -1,0 +1,41 @@
+﻿// ---------------------------------------------------------------------------------------------------------------
+// <copyright file="YamlParser.SimpleBlockLine.cs" company="Bodu Pty. Ltd.">
+// Copyright (c) Bodu Pty. Ltd. All rights reserved.
+// </copyright>
+// ---------------------------------------------------------------------------------------------------------------
+
+namespace Bodu.Text.Yaml.Reader;
+
+internal sealed partial class YamlParser
+{
+    /// <summary>
+    /// What a line of a document read in the simple block form holds, read from its bytes alone: whether it is blank, a
+    /// mapping entry, a sequence item, or not in the simple block form, and where its key and value lie.
+    /// </summary>
+    private struct SimpleBlockLine
+    {
+        /// <summary>The line's kind: one of the <c>SimpleLine</c> constants.</summary>
+        public int Kind;
+
+        /// <summary>The byte offset of the line's first byte that is not a space.</summary>
+        public int Start;
+
+        /// <summary>The byte offset of the line feed that ends the line, or the source length.</summary>
+        public int End;
+
+        /// <summary>The byte offset of an entry's key, or of the key of the mapping an item begins.</summary>
+        public int KeyStart;
+
+        /// <summary>The byte offset just past the key's last byte that is not a space.</summary>
+        public int KeyEnd;
+
+        /// <summary>The byte offset of the value's first byte, an entry's or a scalar item's, or <see cref="End" /> when the value is on the lines that follow.</summary>
+        public int ValueStart;
+
+        /// <summary>The byte offset just past the value's last byte that is not a space.</summary>
+        public int ValueEnd;
+
+        /// <summary>Indicates whether an item's content is a mapping entry, which begins a mapping as the item.</summary>
+        public bool MappingItem;
+    }
+}

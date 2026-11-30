@@ -155,6 +155,18 @@ internal sealed partial class YamlReaderStore
     }
 
     /// <summary>
+    /// Gets the number of names of anchors, tags and aliases the store holds.
+    /// </summary>
+    /// <value>The name count.</value>
+    internal int NameCount => _nameCount;
+
+    /// <summary>
+    /// Gets the number of nodes the store records an anchor or a tag for.
+    /// </summary>
+    /// <value>The count of node property entries.</value>
+    internal int PropertyCount => _propertyCount;
+
+    /// <summary>
     /// Gets a value indicating whether a document views the store, so that it is never released.
     /// </summary>
     /// <value><see langword="true" /> when the store is shared; otherwise <see langword="false" />.</value>
@@ -269,6 +281,27 @@ internal sealed partial class YamlReaderStore
     /// </summary>
     internal void ClearRows() =>
         _rowCount = 0;
+
+    /// <summary>
+    /// Moves the rows to a larger buffer, as <see cref="AddRow" /> does when it fills one, for a caller that writes the
+    /// rows to the buffer itself.
+    /// </summary>
+    /// <param name="count">The number of rows the caller has written, which the larger buffer receives.</param>
+    /// <returns>The larger row buffer.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal YamlReaderRow[] GrowRowBuffer(int count)
+    {
+        _rowCount = count;
+        GrowRows();
+        return _rows;
+    }
+
+    /// <summary>
+    /// Sets the number of rows in use, for a caller that wrote the rows to the buffer itself.
+    /// </summary>
+    /// <param name="count">The number of rows in use, at most the length of <see cref="Rows" />.</param>
+    internal void SetRowCount(int count) =>
+        _rowCount = count;
 
     /// <summary>
     /// Copies the rows in use to a new array of exactly their number.

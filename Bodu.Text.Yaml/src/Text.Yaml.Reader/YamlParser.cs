@@ -116,6 +116,10 @@ internal sealed partial class YamlParser
     /// <param name="duplicateKeyBehavior">The policy applied to duplicate mapping keys.</param>
     /// <param name="mergeKeyBehavior">The policy applied to the merge key.</param>
     /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
+    /// <remarks>
+    /// A document in the simple block form is read in one pass over its lines (see <see cref="TryParseSimpleBlock" />);
+    /// any other document, including every document that is not valid YAML, is read by the general parse.
+    /// </remarks>
     internal static void ParseDocument(
         YamlReaderStore store,
         YamlSpecVersion version,
@@ -127,7 +131,77 @@ internal sealed partial class YamlParser
         try
         {
             parser.Begin(store, version, maxDepth, duplicateKeyBehavior, mergeKeyBehavior);
+            if (!parser.TryParseSimpleBlock())
+                parser.Parse();
+        }
+        finally
+        {
+            parser.End();
+            s_cached = parser;
+        }
+    }
+
+    /// <summary>
+    /// Parses the first document of a store's source by the general parse alone, as <see cref="ParseDocument" /> parses
+    /// a document that is not in the simple block form, so that the reading of that form can be held to it.
+    /// </summary>
+    /// <param name="store">
+    /// The store whose source is parsed and into which the rows and decoded text are written.
+    /// </param>
+    /// <param name="version">The specification version whose resolution rules apply.</param>
+    /// <param name="maxDepth">The maximum container nesting depth permitted.</param>
+    /// <param name="duplicateKeyBehavior">The policy applied to duplicate mapping keys.</param>
+    /// <param name="mergeKeyBehavior">The policy applied to the merge key.</param>
+    /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
+    internal static void ParseGeneralDocument(
+        YamlReaderStore store,
+        YamlSpecVersion version,
+        int maxDepth,
+        YamlDuplicateKeyBehavior duplicateKeyBehavior,
+        YamlMergeKeyBehavior mergeKeyBehavior)
+    {
+        YamlParser parser = Rent();
+        try
+        {
+            parser.Begin(store, version, maxDepth, duplicateKeyBehavior, mergeKeyBehavior);
             parser.Parse();
+        }
+        finally
+        {
+            parser.End();
+            s_cached = parser;
+        }
+    }
+
+    /// <summary>
+    /// Reads the first document of a store's source in one pass when it is in the simple block form, as
+    /// <see cref="ParseDocument" /> reads it, and leaves it unread otherwise, so that the reading of that form can be
+    /// held to the general parse.
+    /// </summary>
+    /// <param name="store">The store whose source is read and into which the rows are written.</param>
+    /// <param name="version">The specification version whose resolution rules apply.</param>
+    /// <param name="maxDepth">The maximum container nesting depth permitted.</param>
+    /// <param name="duplicateKeyBehavior">The policy applied to duplicate mapping keys.</param>
+    /// <param name="mergeKeyBehavior">The policy applied to the merge key.</param>
+    /// <returns>
+    /// <see langword="true" /> when the document was read; <see langword="false" /> when it is not in the simple block
+    /// form, with the store's rows emptied.
+    /// </returns>
+    /// <exception cref="YamlFormatException">
+    /// The composition of a document read in the simple block form fails, as it fails for the general parse.
+    /// </exception>
+    internal static bool TryParseSimpleBlockDocument(
+        YamlReaderStore store,
+        YamlSpecVersion version,
+        int maxDepth,
+        YamlDuplicateKeyBehavior duplicateKeyBehavior,
+        YamlMergeKeyBehavior mergeKeyBehavior)
+    {
+        YamlParser parser = Rent();
+        try
+        {
+            parser.Begin(store, version, maxDepth, duplicateKeyBehavior, mergeKeyBehavior);
+            return parser.TryParseSimpleBlock();
         }
         finally
         {

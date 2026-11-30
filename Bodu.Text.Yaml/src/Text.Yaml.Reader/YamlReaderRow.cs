@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Runtime.CompilerServices;
+
 namespace Bodu.Text.Yaml.Reader;
 
 /// <summary>
@@ -175,6 +177,64 @@ internal struct YamlReaderRow
                 _ => 0,
             },
         };
+
+    /// <summary>
+    /// Makes the row a plain scalar as the parser makes one for a scalar on one line, writing every field: its value,
+    /// the length of its source text when it resolved to a value other than a string, and the key that names it.
+    /// </summary>
+    /// <param name="offset">The byte offset in the source at which the scalar begins.</param>
+    /// <param name="kind">The value kind the scalar resolved to.</param>
+    /// <param name="bits">
+    /// The packed payload: the text span of a string (see <see cref="PackTextSpan" />), or the value of any other kind.
+    /// </param>
+    /// <param name="sourceLength">
+    /// The byte length of the scalar's source text when it resolved to a value other than a string; otherwise zero.
+    /// </param>
+    /// <param name="keyStart">The byte offset in the source of the key that names the scalar, or zero for none.</param>
+    /// <param name="keyLength">The byte length of the key, or <c>-1</c> when no key names the scalar.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void SetPlainScalar(int offset, YamlValueKind kind, long bits, int sourceLength, int keyStart, int keyLength)
+    {
+        ScalarBits = bits;
+        Kind = YamlReaderNodeKind.Scalar;
+        Flags = YamlReaderRowFlags.None;
+        _valueKind = (byte)kind;
+        _scalarStyle = (byte)YamlScalarStyle.Plain;
+        Offset = offset;
+        SourceLength = sourceLength;
+        FirstChild = -1;
+        NextSibling = -1;
+        KeyStart = keyStart;
+        KeyLength = keyLength;
+        Properties = 0;
+    }
+
+    /// <summary>
+    /// Makes the row a sequence or mapping as the parser makes one, before any child is added, writing every field,
+    /// with the key that names it.
+    /// </summary>
+    /// <param name="kind">The container kind.</param>
+    /// <param name="offset">The byte offset in the source at which the container begins.</param>
+    /// <param name="keyStart">
+    /// The byte offset in the source of the key that names the container, or zero for none.
+    /// </param>
+    /// <param name="keyLength">The byte length of the key, or <c>-1</c> when no key names the container.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void SetContainer(YamlReaderNodeKind kind, int offset, int keyStart, int keyLength)
+    {
+        ScalarBits = HighHalf;
+        Kind = kind;
+        Flags = YamlReaderRowFlags.None;
+        _valueKind = 0;
+        _scalarStyle = (byte)YamlScalarStyle.Any;
+        Offset = offset;
+        SourceLength = 0;
+        FirstChild = -1;
+        NextSibling = -1;
+        KeyStart = keyStart;
+        KeyLength = keyLength;
+        Properties = 0;
+    }
 
     /// <summary>
     /// Reads the scalar payload as a 64-bit integer.
