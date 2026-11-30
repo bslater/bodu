@@ -303,6 +303,58 @@ public partial class Utf8DotEnvReaderTests
     }
 
     /// <summary>
+    /// Verifies that a final block reports, token for token, what the full grammar reports for every entry at the edges
+    /// of the form a final block reads in one pass: keys that begin with <c>e</c> or are the <c>export</c> word, values
+    /// that open with a quote, with each whitespace character or with a byte beyond ASCII, that end with whitespace or a
+    /// byte beyond ASCII, that hold a <c>#</c>, or are empty, under every line ending and at the end of the input.
+    /// </summary>
+    /// <remarks>
+    /// The full grammar's transcript is that of a block that is not the last, which holds every line of the input, each
+    /// with its line ending, and is never read in one pass.
+    /// </remarks>
+    [TestMethod]
+    public void Read_WhenAFinalBlockHoldsEntriesAtTheEdgesOfTheSimplestForm_ShouldReadThemAsTheFullGrammarDoes()
+    {
+        string[] keys = ["a", "e", "E", "exp", "export", "exporter", "_e", "KEY_1"];
+        string[] values =
+        [
+            string.Empty, "v", "\"q\"", "'q'", " v", "\tv", "\vv", "\fv", "v ", "v\t", "v\v", "v\f", "\u00A0v", "v\u00A0",
+            "\u3000v", "v\u3000", "\u00E9", "a\u00E9b", "#", "#a", "a#b", "a #b", "a\t#b", "=v", "v=w", "a b", "0", "-1.5e3",
+        ];
+        string[] lineEndings = ["\n", "\r\n", "\r"];
+        DotEnvReaderOptions[] options =
+        [
+            default,
+            new DotEnvReaderOptions { DisallowExportPrefix = true },
+            new DotEnvReaderOptions { DisallowInlineComments = true },
+        ];
+        var failures = new List<string>();
+
+        foreach (DotEnvReaderOptions option in options)
+        {
+            foreach (string key in keys)
+            {
+                foreach (string value in values)
+                {
+                    foreach (string lineEnding in lineEndings)
+                    {
+                        foreach (string separator in new[] { "=", " =", "= " })
+                        {
+                            byte[] input = Encoding.UTF8.GetBytes(key + separator + value + lineEnding + "NEXT=1" + lineEnding);
+                            List<string> expected = DotEnvReaderTranscript.ReadInBlocks(input, option, [input.Length]);
+                            List<string> actual = DotEnvReaderTranscript.ReadWhole(input, option);
+                            if (!expected.SequenceEqual(actual))
+                                failures.Add($"[{Encoding.UTF8.GetString(input).Replace("\r", "\\r").Replace("\n", "\\n")}]: [{string.Join(" | ", actual)}], expected [{string.Join(" | ", expected)}]");
+                        }
+                    }
+                }
+            }
+        }
+
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures.Take(10)));
+    }
+
+    /// <summary>
     /// Verifies that with inline comments disallowed, a <c>#</c> after the whitespace that follows <c>=</c> stays part
     /// of the value.
     /// </summary>

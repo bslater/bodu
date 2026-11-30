@@ -57,9 +57,6 @@ public ref struct Utf8DotEnvReader
     /// <summary>The bytes at which the scan of a double-quoted value stops: a quote, a backslash, a CR and a LF.</summary>
     private static readonly SearchValues<byte> s_doubleQuotedStops = SearchValues.Create("\"\\\r\n"u8);
 
-    /// <summary>The bytes that may continue a key: the ASCII letters and digits and <c>_</c>, <c>[A-Za-z0-9_]</c>.</summary>
-    private static readonly SearchValues<byte> s_keyContinue = SearchValues.Create("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz"u8);
-
     /// <summary>The source bytes being read.</summary>
     private readonly ReadOnlySpan<byte> _data;
 
@@ -557,6 +554,10 @@ public ref struct Utf8DotEnvReader
                 continue;
             }
 
+            // An entry in the form the writer writes is read in one pass; any other is read by the full grammar.
+            if (_isFinalBlock && TryReadSimpleEntry())
+                return true;
+
             int entryStart = _position;
             int entryLine = _line;
             if (TryReadEntry())
@@ -567,6 +568,79 @@ public ref struct Utf8DotEnvReader
             _line = entryLine;
             return false;
         }
+    }
+
+    /// <summary>
+    /// Reads, in one pass, an entry of the final block that has the simplest form: a key with no <c>export</c> prefix
+    /// and no whitespace around its <c>=</c>, then an unquoted value with no <c>#</c> and no whitespace at either end,
+    /// emitting the property name and staging the string value for the next <see cref="Read" />.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true" /> when the entry had the simplest form and was read; <see langword="false" /> when it did
+    /// not, and nothing was changed, so that <see cref="TryReadEntry" /> reads it.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The cursor rests on a byte that is not whitespace, a line ending or <c>#</c>. An entry of this form reads, in
+    /// <see cref="TryReadEntry" />, to the same tokens, lines and position: a key that begins with <c>e</c> may be the
+    /// prefix, so it is left to the full grammar, as is a value that opens with a quote, any whitespace after the
+    /// <c>=</c> or at the value's end, which the full grammar skips or trims, and any <c>#</c>, which may start a
+    /// comment. A byte beyond ASCII at either end of the value may begin or end a whitespace character, so it is also
+    /// left to the full grammar; one within the value is read as it is.
+    /// </para>
+    /// <para>
+    /// Only the final block is read this way, so that no entry the block cuts short is read.
+    /// </para>
+    /// </remarks>
+    private bool TryReadSimpleEntry()
+    {
+        ReadOnlySpan<byte> data = _data;
+        int keyStart = _position;
+        byte first = data[keyStart];
+        if (!IsKeyStart(first) || (first == (byte)'e' && _options.AllowExportPrefix))
+            return false;
+
+        int keyEnd = KeyEnd(data, keyStart + 1);
+        if ((uint)keyEnd >= (uint)data.Length || data[keyEnd] != (byte)'=')
+            return false;
+
+        int valueStart = keyEnd + 1;
+        int lineEnd = valueStart;
+        if (valueStart < data.Length)
+        {
+            if (data[valueStart] is (byte)'"' or (byte)'\'' || IsAsciiWhitespace(data[valueStart]) || data[valueStart] >= 0x80)
+                return false;
+
+            int stop = data[valueStart..].IndexOfAny((byte)'\r', (byte)'\n', (byte)'#');
+            lineEnd = stop < 0 ? data.Length : valueStart + stop;
+            if (lineEnd < data.Length && data[lineEnd] == (byte)'#')
+                return false;
+
+            byte last = data[lineEnd - 1];
+            if (IsAsciiWhitespace(last) || last >= 0x80)
+                return false;
+        }
+
+        int entryLine = _line;
+        _position = lineEnd;
+        SkipLineEnding();
+
+        _valueSource = null;
+        _valueStart = keyStart;
+        _valueLength = keyEnd - keyStart;
+        _decoded = null;
+        _currentIsExport = false;
+        _tokenType = DotEnvTokenType.PropertyName;
+        _tokenLine = entryLine;
+
+        _pendingString = true;
+        _pendingSource = null;
+        _pendingValueStart = valueStart;
+        _pendingValueLength = lineEnd - valueStart;
+        _pendingDecoded = null;
+        _pendingExport = false;
+        _pendingLine = entryLine;
+        return true;
     }
 
     /// <summary>
@@ -583,8 +657,10 @@ public ref struct Utf8DotEnvReader
         int entryLine = _line;
         bool isExport = false;
 
-        // Optionally strip an "export " prefix (the word followed by at least one whitespace character).
-        if (_options.AllowExportPrefix)
+        // Optionally strip an "export " prefix (the word followed by at least one whitespace character). The caller has
+        // found a byte at the cursor, and an entry whose first byte is not 'e' neither starts with the word nor is cut
+        // short within it.
+        if (_options.AllowExportPrefix && _data[_position] == (byte)'e')
         {
             ReadOnlySpan<byte> rest = _data[_position..];
             if (rest.Length > 6 && rest.StartsWith("export"u8))
@@ -625,9 +701,9 @@ public ref struct Utf8DotEnvReader
             throw KeyError(DescribeCharacterAt(_position), entryLine);
         }
 
+        // A key is short, so its bytes are tested one at a time rather than with a vectorized search set up per key.
         int keyStart = _position;
-        int keyRest = _data[(_position + 1)..].IndexOfAnyExcept(s_keyContinue);
-        _position = keyRest < 0 ? _data.Length : _position + 1 + keyRest;
+        _position = KeyEnd(_data, _position + 1);
 
         int keyLength = _position - keyStart;
 
@@ -650,11 +726,10 @@ public ref struct Utf8DotEnvReader
         if (!SkipWhitespace())
             return false;
 
+        // The value leaves the cursor at the end of its line, past any trailing comment.
         if (!TryReadValue(entryLine, out int rawStart, out int rawLength, out string? decoded))
             return false;
 
-        // Consume a trailing comment, if there is one, then the line terminator.
-        SkipToEndOfLine();
         if (!_isFinalBlock && (_position >= _data.Length || EndsWithPendingCarriageReturn(_position)))
             return false;
 
@@ -689,8 +764,9 @@ public ref struct Utf8DotEnvReader
     /// The decoded value when escape processing applied; otherwise <see langword="null" />.
     /// </param>
     /// <returns>
-    /// <see langword="true" /> when the value was read; <see langword="false" /> when the block, which is not the last,
-    /// ends before the value, or the whitespace after its closing quote, does.
+    /// <see langword="true" /> when the value was read, and the cursor rests at the end of its line, past any trailing
+    /// comment; <see langword="false" /> when the block, which is not the last, ends before the value, or the
+    /// whitespace after its closing quote, does.
     /// </returns>
     /// <exception cref="DotEnvFormatException">
     /// Thrown when a quoted value is unterminated, or when text other than whitespace and a comment follows its closing
@@ -708,11 +784,25 @@ public ref struct Utf8DotEnvReader
             return false;
         }
 
+        // A quoted value may be followed by a comment, which is passed over to the end of the line; an unquoted value
+        // ends at the end of its line already.
         if (_position < _data.Length && _data[_position] == (byte)'"')
-            return TryReadDoubleQuoted(startLine, out rawStart, out rawLength, out decoded) && TrySkipAfterClosingQuote();
+        {
+            if (!TryReadDoubleQuoted(startLine, out rawStart, out rawLength, out decoded) || !TrySkipAfterClosingQuote())
+                return false;
+
+            SkipToEndOfLine();
+            return true;
+        }
 
         if (_position < _data.Length && _data[_position] == (byte)'\'')
-            return TryReadSingleQuoted(startLine, out rawStart, out rawLength) && TrySkipAfterClosingQuote();
+        {
+            if (!TryReadSingleQuoted(startLine, out rawStart, out rawLength) || !TrySkipAfterClosingQuote())
+                return false;
+
+            SkipToEndOfLine();
+            return true;
+        }
 
         return TryReadUnquoted(out rawStart, out rawLength);
     }
@@ -924,12 +1014,55 @@ public ref struct Utf8DotEnvReader
     /// <param name="rawStart">The source start of the trimmed value.</param>
     /// <param name="rawLength">The source length of the trimmed value.</param>
     /// <returns>
-    /// <see langword="true" /> when the value was read; <see langword="false" /> when the block, which is not the last,
-    /// ends before the line does.
+    /// <see langword="true" /> when the value was read, and the cursor rests at the end of its line;
+    /// <see langword="false" /> when the block, which is not the last, ends before the line does.
     /// </returns>
+    /// <remarks>
+    /// With inline comments allowed, one scan finds the end of the line and each <c>#</c> before it, rather than one
+    /// scan for the end of the line and another for the <c>#</c> within it.
+    /// </remarks>
     private bool TryReadUnquoted(out int rawStart, out int rawLength)
     {
-        int lineEnd = Utf8LineCursor.EndOfLine(_data, _position);
+        int start = _position;
+        int lineEnd;
+        int end = -1;
+
+        // Honour an inline comment: a '#' preceded by whitespace, including the whitespace after '=', ends the value,
+        // and the line then ends at its line ending as before.
+        if (_options.AllowInlineComments)
+        {
+            int from = start;
+            while (true)
+            {
+                int found = _data[from..].IndexOfAny((byte)'\r', (byte)'\n', (byte)'#');
+                if (found < 0)
+                {
+                    lineEnd = _data.Length;
+                    break;
+                }
+
+                int stop = from + found;
+                if (_data[stop] != (byte)'#')
+                {
+                    lineEnd = stop;
+                    break;
+                }
+
+                if (WhitespaceLengthBefore(stop, 0) > 0)
+                {
+                    end = stop;
+                    lineEnd = Utf8LineCursor.EndOfLine(_data, stop + 1);
+                    break;
+                }
+
+                from = stop + 1;
+            }
+        }
+        else
+        {
+            lineEnd = Utf8LineCursor.EndOfLine(_data, start);
+        }
+
         if (lineEnd >= _data.Length && !_isFinalBlock)
         {
             rawStart = 0;
@@ -937,26 +1070,8 @@ public ref struct Utf8DotEnvReader
             return false;
         }
 
-        int start = _position;
-        int end = lineEnd;
-
-        // Honour an inline comment: a '#' preceded by whitespace, including the whitespace after '=', ends the value.
-        if (_options.AllowInlineComments)
-        {
-            int from = start;
-            int hash;
-            while ((hash = _data[from..end].IndexOf((byte)'#')) >= 0)
-            {
-                int i = from + hash;
-                if (WhitespaceLengthBefore(i, 0) > 0)
-                {
-                    end = i;
-                    break;
-                }
-
-                from = i + 1;
-            }
-        }
+        if (end < 0)
+            end = lineEnd;
 
         // Trim trailing whitespace.
         int length;
@@ -976,6 +1091,20 @@ public ref struct Utf8DotEnvReader
     /// <returns><see langword="true" /> when the byte begins a key.</returns>
     private static bool IsKeyStart(byte b) =>
         b is >= (byte)'A' and <= (byte)'Z' or >= (byte)'a' and <= (byte)'z' or (byte)'_';
+
+    /// <summary>
+    /// Finds the end of a key: the first byte, from a position on, that cannot continue a key, <c>[A-Za-z0-9_]</c>.
+    /// </summary>
+    /// <param name="data">The source bytes.</param>
+    /// <param name="position">The position of the byte after the key's first.</param>
+    /// <returns>The position of the first byte that cannot continue the key, or the length of the source.</returns>
+    private static int KeyEnd(ReadOnlySpan<byte> data, int position)
+    {
+        while ((uint)position < (uint)data.Length && (char.IsAsciiLetterOrDigit((char)data[position]) || data[position] == (byte)'_'))
+            position++;
+
+        return position;
+    }
 
     /// <summary>
     /// Determines whether an ASCII byte is whitespace other than a line break: a space, tab, vertical tab or form feed.
