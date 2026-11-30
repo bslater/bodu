@@ -196,7 +196,13 @@ public ref partial struct Utf8YamlWriter
     /// <exception cref="InvalidOperationException">
     /// The document root has already been written, or the current container is a mapping with no pending key.
     /// </exception>
-    public void WriteBoolean(bool value) => _state.EmitScalar(value ? "true" : "false");
+    public void WriteBoolean(bool value)
+    {
+        if (value)
+            _state.EmitScalar("true"u8, 4);
+        else
+            _state.EmitScalar("false"u8, 5);
+    }
 
     /// <summary>
     /// Writes a null scalar value.
@@ -204,7 +210,7 @@ public ref partial struct Utf8YamlWriter
     /// <exception cref="InvalidOperationException">
     /// The document root has already been written, or the current container is a mapping with no pending key.
     /// </exception>
-    public void WriteNull() => _state.EmitScalar("null");
+    public void WriteNull() => _state.EmitScalar("null"u8, 4);
 
     /// <summary>
     /// Writes a mapping key formatted once by <see cref="YamlEncodedKey.TryCreate(string)" />, as
@@ -227,6 +233,24 @@ public ref partial struct Utf8YamlWriter
     /// The document root has already been written, or the current container is a mapping with no pending key.
     /// </exception>
     internal readonly void WriteFormattedString(string scalar) => _state.EmitScalar(scalar);
+
+    /// <summary>
+    /// Writes a string scalar value already formatted, given as the UTF-8 bytes of the scalar literal, as
+    /// <see cref="WriteFormattedString(string)" /> writes the literal they encode.
+    /// </summary>
+    /// <param name="utf8Scalar">
+    /// The UTF-8 bytes of the scalar literal: a string's own text when <see cref="WriteString(string)" /> writes it
+    /// plain, or the form <see cref="TryFormatStringScalar(string, out string?)" /> gives it.
+    /// </param>
+    /// <param name="scalarLength">
+    /// The literal's length in UTF-16 code units, from which the span the line is written through is sized, as it is
+    /// for the literal's characters.
+    /// </param>
+    /// <exception cref="InvalidOperationException">
+    /// The document root has already been written, or the current container is a mapping with no pending key.
+    /// </exception>
+    internal readonly void WriteFormattedString(scoped ReadOnlySpan<byte> utf8Scalar, int scalarLength) =>
+        _state.EmitScalar(utf8Scalar, scalarLength);
 
     /// <summary>
     /// Records that a converter has begun writing through this writer.

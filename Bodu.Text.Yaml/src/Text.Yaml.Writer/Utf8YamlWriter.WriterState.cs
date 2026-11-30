@@ -224,6 +224,30 @@ public ref partial struct Utf8YamlWriter
         }
 
         /// <summary>
+        /// Emits an already-formatted scalar, given as its UTF-8 bytes, at the current value position, prefixing the
+        /// mapping key or sequence dash, as <see cref="EmitScalar(ReadOnlySpan{char})" /> emits the scalar's
+        /// characters.
+        /// </summary>
+        /// <param name="utf8">The UTF-8 bytes of the scalar literal.</param>
+        /// <param name="length">
+        /// The literal's length in UTF-16 code units, from which the span is sized as it is for the literal's
+        /// characters, so the destination is asked for the same span either way.
+        /// </param>
+        /// <exception cref="InvalidOperationException">
+        /// The document root has already been written, or the current container is a mapping with no pending key.
+        /// </exception>
+        internal void EmitScalar(scoped ReadOnlySpan<byte> utf8, int length)
+        {
+            LinePrefix prefix = BeginScalar();
+            Span<byte> span = _output.GetSpan(prefix.MaxLength + Encoding.UTF8.GetMaxByteCount(length) + NewLineLength);
+            int written = prefix.WriteTo(span, _crLf);
+            utf8.CopyTo(span[written..]);
+            written += utf8.Length;
+            written += WriteNewLine(span[written..]);
+            _output.Advance(written);
+        }
+
+        /// <summary>
         /// Begins a block container as the current value, deferring its lead until the first entry.
         /// </summary>
         /// <param name="isMapping">Whether the container is a mapping.</param>
