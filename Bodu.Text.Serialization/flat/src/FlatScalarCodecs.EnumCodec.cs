@@ -7,6 +7,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text;
 
 namespace Bodu.Text.Serialization;
 
@@ -33,15 +34,43 @@ internal static partial class FlatScalarCodecs
         /// <summary>The most values whose text is kept in the dictionary.</summary>
         private const int MaxLargeValues = 256;
 
+        /// <summary>The most names an enumeration has for its names to be matched on their bytes; a longer list is left to the parser, which a scan of it would not beat.</summary>
+        private const int MaxReadNames = 32;
+
         /// <summary>The text of each value whose bits are below <see cref="SmallValueCount" />, once it has been written.</summary>
         private readonly string?[] _small = new string?[SmallValueCount];
 
         /// <summary>The text of the other values written, up to <see cref="MaxLargeValues" /> of them.</summary>
         private readonly ConcurrentDictionary<TEnum, string> _large = new();
 
+        /// <summary>The UTF-8 text of each name of the enumeration, with the value parsing that name gives, once a value has been read; empty for an enumeration of more than <see cref="MaxReadNames" /> names.</summary>
+        private (byte[] Name, TEnum Value)[]? _names;
+
         /// <inheritdoc />
         internal override bool TryParse(ReadOnlySpan<char> text, InvariantScalarCodec.Policy policy, out TEnum value) =>
             Enum.TryParse(text, ignoreCase: true, out value);
+
+        /// <inheritdoc />
+        /// <remarks>
+        /// Text that is exactly the UTF-8 of one of the enumeration's names, the text the codec writes for a defined
+        /// value, is read as the value <see cref="Enum.TryParse{TEnum}(ReadOnlySpan{char}, bool, out TEnum)" /> gives
+        /// that name when it ignores case, kept for each name the first time a value is read; any other text is decoded
+        /// first, as the base codec decodes it.
+        /// </remarks>
+        internal override bool TryParseUtf8(ReadOnlySpan<byte> utf8, InvariantScalarCodec.Policy policy, out TEnum value)
+        {
+            (byte[] Name, TEnum Value)[] names = Volatile.Read(ref _names) ?? CreateNames();
+            foreach ((byte[] name, TEnum named) in names)
+            {
+                if (utf8.SequenceEqual(name))
+                {
+                    value = named;
+                    return true;
+                }
+            }
+
+            return base.TryParseUtf8(utf8, policy, out value);
+        }
 
         /// <inheritdoc />
         internal override FlatFormatResult Format(TEnum value, InvariantScalarCodec.Policy policy, Span<byte> utf8, out int bytesWritten, out string? text)
@@ -49,6 +78,37 @@ internal static partial class FlatScalarCodecs
             bytesWritten = 0;
             text = GetText(value);
             return FlatFormatResult.String;
+        }
+
+        /// <summary>
+        /// Makes and keeps the UTF-8 text of each name of the enumeration, with the value parsing that name gives, so
+        /// that a name read again is matched on its bytes.
+        /// </summary>
+        /// <returns>
+        /// The names and their values, in the order <see cref="Enum.GetNames{TEnum}" /> gives them; none for an
+        /// enumeration of more than <see cref="MaxReadNames" /> names, whose text is always parsed.
+        /// </returns>
+        /// <remarks>
+        /// Each value is the one the parse that ignores case gives the name, which for an enumeration with two names
+        /// that differ only in case is the first of them, as it is when the name is parsed. A race between two threads
+        /// makes the same names twice, and either copy is kept.
+        /// </remarks>
+        private (byte[] Name, TEnum Value)[] CreateNames()
+        {
+            string[] names = Enum.GetNames<TEnum>();
+            var read = new List<(byte[] Name, TEnum Value)>(names.Length <= MaxReadNames ? names.Length : 0);
+            if (names.Length <= MaxReadNames)
+            {
+                foreach (string name in names)
+                {
+                    if (Enum.TryParse(name.AsSpan(), ignoreCase: true, out TEnum value))
+                        read.Add((Encoding.UTF8.GetBytes(name), value));
+                }
+            }
+
+            (byte[] Name, TEnum Value)[] created = [.. read];
+            Volatile.Write(ref _names, created);
+            return created;
         }
 
         /// <summary>

@@ -19,6 +19,29 @@ internal static partial class FlatScalarCodecs
             bool.TryParse(text, out value);
 
         /// <inheritdoc />
+        /// <remarks>
+        /// The text the codec writes, <c>true</c> or <c>false</c>, is read from its bytes, to the value
+        /// <see cref="bool.TryParse(ReadOnlySpan{char}, out bool)" /> gives it; any other text is decoded first, as the
+        /// base codec decodes it.
+        /// </remarks>
+        internal override bool TryParseUtf8(ReadOnlySpan<byte> utf8, InvariantScalarCodec.Policy policy, out bool value)
+        {
+            if (utf8.SequenceEqual("true"u8))
+            {
+                value = true;
+                return true;
+            }
+
+            if (utf8.SequenceEqual("false"u8))
+            {
+                value = false;
+                return true;
+            }
+
+            return base.TryParseUtf8(utf8, policy, out value);
+        }
+
+        /// <inheritdoc />
         internal override FlatFormatResult Format(bool value, InvariantScalarCodec.Policy policy, Span<byte> utf8, out int bytesWritten, out string? text)
         {
             ReadOnlySpan<byte> literal = value ? "true"u8 : "false"u8;
