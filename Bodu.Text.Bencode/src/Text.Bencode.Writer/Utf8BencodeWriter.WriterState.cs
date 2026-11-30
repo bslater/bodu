@@ -19,18 +19,20 @@ public ref partial struct Utf8BencodeWriter
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The bytes of every open dictionary accumulate in one buffer, the dictionary buffer, rented from
-    /// <see cref="ArrayPool{T}.Shared" />: a nested dictionary's bytes follow the key that holds it, so when a
-    /// dictionary's keys arrive in order its bytes are already final, and when they do not it is reordered in place on
-    /// close. The outermost dictionary passes its bytes to the destination when it closes, so no byte of a dictionary
-    /// reaches the destination before the dictionary is known to be canonical. Bytes outside every dictionary - root
-    /// scalars and the lists that hold no dictionary around them - are written to the destination as they come.
+    /// The bytes of every open dictionary accumulate in one buffer, the dictionary buffer: an array the state keeps
+    /// between documents while they are small, and one rented from <see cref="ArrayPool{T}.Shared" /> while they are
+    /// not. A nested dictionary's bytes follow the key that holds it, so when a dictionary's keys arrive in order its
+    /// bytes are already final, and when they do not it is reordered in place on close. The outermost dictionary passes
+    /// its bytes to the destination when it closes, so no byte of a dictionary reaches the destination before the
+    /// dictionary is known to be canonical. Bytes outside every dictionary - root scalars and the lists that hold no
+    /// dictionary around them - are written to the destination as they come.
     /// </para>
     /// <para>
     /// A state is taken from a per-thread cache when a writer is created, and the serializer's write state hands it
     /// back once the serializer's write has ended, when no copy of the writer can remain. A writer created directly
     /// keeps its state, which the garbage collector reclaims with it. Returning the state clears its references to the
-    /// destination and the write state, and gives the dictionary buffer back to the pool.
+    /// destination and the write state, and gives a rented dictionary buffer back to the pool; the state keeps the
+    /// array it keeps between documents, as the pool keeps the arrays given back to it, without clearing it.
     /// </para>
     /// </remarks>
     internal sealed partial class WriterState
@@ -46,6 +48,9 @@ public ref partial struct Utf8BencodeWriter
 
         /// <summary>The smallest dictionary buffer a state rents.</summary>
         private const int MinimumBufferLength = 512;
+
+        /// <summary>The length of the dictionary buffer a state keeps between documents, which holds the dictionaries of most documents of a few members without renting one.</summary>
+        private const int RetainedBufferLength = 2048;
 
         /// <summary>The most bytes an integer token takes: <c>i</c>, a sign and twenty digits, and <c>e</c>.</summary>
         private const int MaxIntegerTokenLength = 23;
@@ -63,8 +68,11 @@ public ref partial struct Utf8BencodeWriter
         /// <summary>The recorded entries of the open dictionaries that are sorted on close, each dictionary's entries following those of the dictionary that holds it.</summary>
         private Entry[] _entries = new Entry[InitialEntryCapacity];
 
-        /// <summary>The dictionary buffer, or an empty array while none is rented.</summary>
+        /// <summary>The dictionary buffer, or an empty array while there is none: <see cref="_retainedBuffer" />, or an array rented from the pool.</summary>
         private byte[] _buffer = [];
+
+        /// <summary>The dictionary buffer the state keeps between documents, or <see langword="null" /> until a document first needs one no longer than <see cref="RetainedBufferLength" />.</summary>
+        private byte[]? _retainedBuffer;
 
         /// <summary>The scratch buffer a dictionary sorted on close is copied into while its entries are reordered, or an empty array while none is rented.</summary>
         private byte[] _scratch = [];
@@ -300,26 +308,33 @@ public ref partial struct Utf8BencodeWriter
         }
 
         /// <summary>
-        /// Rents a dictionary buffer that holds the current bytes and the requested number more, returning the outgrown
-        /// buffer to the pool.
+        /// Takes a dictionary buffer that holds the current bytes and the requested number more: the buffer the state
+        /// keeps, for a document's first dictionary bytes when it is long enough, and otherwise one rented from the
+        /// pool, returning a rented buffer it outgrows to the pool.
         /// </summary>
         /// <param name="sizeHint">The number of bytes about to be written.</param>
         private void GrowBuffer(int sizeHint)
         {
             int required = checked(_position + sizeHint);
-            byte[] larger = ArrayPool<byte>.Shared.Rent(Math.Max(required, Math.Max(_buffer.Length * 2, _bufferLengthHint)));
+            int length = Math.Max(required, Math.Max(_buffer.Length * 2, _bufferLengthHint));
+            byte[] larger = _buffer.Length == 0 && length <= RetainedBufferLength
+                ? _retainedBuffer ??= new byte[RetainedBufferLength]
+                : ArrayPool<byte>.Shared.Rent(length);
+
             if (_buffer.Length != 0)
             {
                 _buffer.AsSpan(0, _position).CopyTo(larger);
-                ArrayPool<byte>.Shared.Return(_buffer);
+                if (!ReferenceEquals(_buffer, _retainedBuffer))
+                    ArrayPool<byte>.Shared.Return(_buffer);
             }
 
             _buffer = larger;
         }
 
         /// <summary>
-        /// Gives the dictionary and scratch buffers back to the pool once no dictionary is open, remembering the most
-        /// the dictionary buffer held as the length the next one is rented at.
+        /// Gives the dictionary and scratch buffers back once no dictionary is open, a rented one to the pool and the
+        /// one the state keeps to the state, remembering the most the dictionary buffer held as the length the next one
+        /// is taken at.
         /// </summary>
         private void ReturnBuffers()
         {
@@ -327,7 +342,9 @@ public ref partial struct Utf8BencodeWriter
             {
                 _bufferLengthHint = Math.Max(MinimumBufferLength, _highWater);
                 _highWater = 0;
-                ArrayPool<byte>.Shared.Return(_buffer);
+                if (!ReferenceEquals(_buffer, _retainedBuffer))
+                    ArrayPool<byte>.Shared.Return(_buffer);
+
                 _buffer = [];
             }
 

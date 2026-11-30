@@ -327,6 +327,65 @@ public partial class BencodeSerializerTests
     }
 
     /// <summary>
+    /// Verifies that dictionaries whose bytes come to each length either side of the dictionary buffer the writer keeps
+    /// between documents, two kilobytes, written in turn on one thread as they grow and shrink, so that each starts in
+    /// the buffer kept or in one rented and some outgrow it, are each written as a thread of their own writes them.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenDictionaryBytesCrossTheKeptBufferLength_ShouldWriteEachAsAThreadOfItsOwnDoes()
+    {
+        // The dictionary d1:a<n>:<n bytes>e takes ten bytes more than n, as n has four digits here.
+        int[] lengths = [.. Enumerable.Range(2030, 40), .. Enumerable.Range(2030, 40).Reverse(), 1100, 2048, 5000, 2047, 1010, 2049, 2048];
+        Dictionary<string, string>[] values = [.. lengths.Select(length => new Dictionary<string, string>(StringComparer.Ordinal) { ["a"] = new string('x', length - 10) })];
+        byte[][] expected = [.. values.Select(SerializeOnNewThread)];
+
+        for (int i = 0; i < values.Length; i++)
+        {
+            byte[] written = BencodeSerializer.Serialize(values[i]);
+
+            Assert.AreEqual(lengths[i], written.Length, $"value {i}");
+            CollectionAssert.AreEqual(expected[i], written, $"value {i}, {lengths[i]} bytes");
+        }
+    }
+
+    /// <summary>
+    /// Verifies that the arrays the shared pool hands out after a thread's writes, of every length a dictionary buffer
+    /// takes, are not written by the writes that follow, so no buffer a write keeps is one it gave back to the pool.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenArraysAreRentedBetweenWrites_ShouldNotWriteIntoThem()
+    {
+        ReuseModel small = CreateSizedReuseModel(1);
+        ReuseModel large = CreateSizedReuseModel(200);
+        byte[] smallExpected = SerializeOnNewThread(small);
+        byte[] largeExpected = SerializeOnNewThread(large);
+        int[] lengths = [512, 1024, 2048, 4096, 8192, 16384, 32768];
+
+        foreach (ReuseModel model in (ReuseModel[])[small, large, small, small, large, large, small])
+        {
+            _ = BencodeSerializer.Serialize(model);
+
+            byte[][] rented = [.. lengths.Select(length => ArrayPool<byte>.Shared.Rent(length))];
+            try
+            {
+                foreach (byte[] array in rented)
+                    array.AsSpan().Fill(0xA5);
+
+                CollectionAssert.AreEqual(smallExpected, BencodeSerializer.Serialize(small));
+                CollectionAssert.AreEqual(largeExpected, BencodeSerializer.Serialize(large));
+
+                for (int i = 0; i < rented.Length; i++)
+                    Assert.AreEqual(-1, rented[i].AsSpan().IndexOfAnyExcept((byte)0xA5), $"The array rented at {lengths[i]} bytes was written.");
+            }
+            finally
+            {
+                foreach (byte[] array in rented)
+                    ArrayPool<byte>.Shared.Return(array);
+            }
+        }
+    }
+
+    /// <summary>
     /// Verifies that a large value whose write fails part-way, after its dictionaries have grown past a few kilobytes,
     /// leaves nothing behind for the small and large values written after it on the thread.
     /// </summary>
