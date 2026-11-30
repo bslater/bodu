@@ -4,7 +4,9 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Globalization;
+using System.Text;
 using Bodu.Text.Serialization;
 using Bodu.Text.Yaml.Document;
 using Bodu.Text.Yaml.Reader;
@@ -459,6 +461,55 @@ public partial class YamlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that serializing a value written as one plain scalar to a destination whose span is shorter than the
+    /// serializer asked for throws the <see cref="ArgumentException" /> the UTF-8 encoder throws for a buffer too
+    /// small, and commits nothing, for a string, a character, a <see cref="Guid" />, a <see cref="TimeSpan" />, dates,
+    /// an enumeration member, Booleans and null.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenDestinationSpanIsShorterThanRequested_ShouldThrowTheEncodersArgumentException()
+    {
+        var expected = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            _ = Encoding.UTF8.GetBytes("x", Span<byte>.Empty);
+        });
+
+        AssertShortDestinationFailsAsTheEncoderDoes("hello world", expected);
+        AssertShortDestinationFailsAsTheEncoderDoes('x', expected);
+        AssertShortDestinationFailsAsTheEncoderDoes(new Guid("0f8fad5b-d9cb-469f-a165-70867728950e"), expected);
+        AssertShortDestinationFailsAsTheEncoderDoes(new TimeSpan(1, 2, 3, 4), expected);
+        AssertShortDestinationFailsAsTheEncoderDoes(new DateTime(2026, 11, 30, 23, 15, 0, DateTimeKind.Utc), expected);
+        AssertShortDestinationFailsAsTheEncoderDoes(new DateTimeOffset(2026, 11, 30, 23, 15, 0, TimeSpan.FromHours(10)), expected);
+        AssertShortDestinationFailsAsTheEncoderDoes(Status.Archived, expected);
+        AssertShortDestinationFailsAsTheEncoderDoes(true, expected);
+        AssertShortDestinationFailsAsTheEncoderDoes(false, expected);
+        AssertShortDestinationFailsAsTheEncoderDoes<string?>(null, expected);
+    }
+
+    /// <summary>
+    /// Asserts that serializing a value to a destination that returns an empty span whatever size is asked for throws
+    /// an exception with the message and parameter name of the one the UTF-8 encoder throws when its destination is too
+    /// small, and commits nothing.
+    /// </summary>
+    /// <typeparam name="T">The value's type.</typeparam>
+    /// <param name="value">The value.</param>
+    /// <param name="expected">The exception the encoder throws for a destination too small.</param>
+    private static void AssertShortDestinationFailsAsTheEncoderDoes<T>(T value, ArgumentException expected)
+    {
+        var destination = new ShortSpanBufferWriter();
+        string label = value?.ToString() ?? "null";
+
+        var ex = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            YamlSerializer.Serialize(destination, value);
+        });
+
+        Assert.AreEqual(expected.Message, ex.Message, label);
+        Assert.AreEqual(expected.ParamName, ex.ParamName, label);
+        Assert.AreEqual(0, destination.Committed, label);
+    }
+
+    /// <summary>
     /// Asserts that a value is written as the string scalar <see cref="YamlScalarReference" /> formats its text as, at
     /// the root, as a member, as a nullable member and as both elements of a sequence.
     /// </summary>
@@ -514,5 +565,29 @@ public partial class YamlSerializerTests
         /// <summary>Gets or sets the item, declared as the base type.</summary>
         /// <value>The item.</value>
         public DeclaredBaseModel? Item { get; set; }
+    }
+
+    /// <summary>
+    /// A destination that breaks the <see cref="IBufferWriter{T}" /> contract by returning an empty span whatever size
+    /// is asked for, and counts the bytes committed to it.
+    /// </summary>
+    private sealed class ShortSpanBufferWriter
+        : IBufferWriter<byte>
+    {
+        /// <summary>Gets the number of bytes committed.</summary>
+        /// <value>The sum of the counts passed to <see cref="Advance" />.</value>
+        public int Committed { get; private set; }
+
+        /// <inheritdoc />
+        public void Advance(int count) =>
+            Committed += count;
+
+        /// <inheritdoc />
+        public Memory<byte> GetMemory(int sizeHint = 0) =>
+            Memory<byte>.Empty;
+
+        /// <inheritdoc />
+        public Span<byte> GetSpan(int sizeHint = 0) =>
+            Span<byte>.Empty;
     }
 }
