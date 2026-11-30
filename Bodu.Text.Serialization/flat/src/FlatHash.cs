@@ -68,6 +68,57 @@ internal static class FlatHash
     }
 
     /// <summary>
+    /// Hashes text, with case, as <see cref="Ascii(ReadOnlySpan{byte}, bool)" /> hashes it, testing as it reads the
+    /// text whether every byte is ASCII.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="hash">
+    /// When this method returns <see langword="true" />, the hash <see cref="Ascii(ReadOnlySpan{byte}, bool)" /> gives
+    /// the text when it does not ignore case; otherwise meaningless.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when every byte of the text is ASCII; otherwise <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// The bytes the hash mixes in are the text's bytes, every one of them at least once, so the high bit of any of
+    /// them shows in the union of the words mixed in.
+    /// </remarks>
+    internal static bool TryAscii(ReadOnlySpan<byte> text, out int hash)
+    {
+        const ulong HighBits = 0x8080808080808080;
+        ulong mixed = (ulong)text.Length * LengthPrime;
+        ulong union = 0;
+
+        if (text.Length >= sizeof(ulong))
+        {
+            int offset = 0;
+            for (; offset + sizeof(ulong) <= text.Length; offset += sizeof(ulong))
+            {
+                ulong word = BinaryPrimitives.ReadUInt64LittleEndian(text[offset..]);
+                union |= word;
+                mixed = Mix(mixed, word);
+            }
+
+            if (offset < text.Length)
+            {
+                ulong word = BinaryPrimitives.ReadUInt64LittleEndian(text[^sizeof(ulong)..]);
+                union |= word;
+                mixed = Mix(mixed, word);
+            }
+        }
+        else
+        {
+            for (int i = 0; i < text.Length; i++)
+                union |= (ulong)text[i] << (i * 8);
+
+            mixed = Mix(mixed, union);
+        }
+
+        hash = (int)(mixed ^ (mixed >> 32));
+        return (union & HighBits) == 0;
+    }
+
+    /// <summary>
     /// Mixes eight bytes into a hash.
     /// </summary>
     /// <param name="hash">The hash so far.</param>

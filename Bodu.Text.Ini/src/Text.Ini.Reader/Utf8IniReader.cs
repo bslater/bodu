@@ -506,7 +506,9 @@ public ref struct Utf8IniReader
         int entryLine = _line;
         int keyStart = _position;
 
-        _position = Utf8LineCursor.EndOfLineOr(_data, _position, (byte)'=');
+        // A key is short, so the '=' after it is looked for a byte at a time rather than with a vectorized search set up
+        // per entry; the scan stops, as that search does, at the first '=', CR or LF, or at the end of the source.
+        _position = KeyEnd(_data, _position);
 
         if (_position >= _data.Length || _data[_position] != (byte)'=')
             throw Error(string.Format(CultureInfo.CurrentCulture, IniResourceStrings.Format_Invalid_IniMissingAssignment, entryLine), entryLine);
@@ -535,6 +537,20 @@ public ref struct Utf8IniReader
         _pendingRawLength = valueLength;
         _pendingLine = entryLine;
         _pendingStart = trimmedValueStart;
+    }
+
+    /// <summary>
+    /// Finds the end of the key of an entry: the first <c>=</c>, CR or LF at or after a position.
+    /// </summary>
+    /// <param name="data">The source bytes.</param>
+    /// <param name="position">The position of the key's first byte.</param>
+    /// <returns>The position of the first <c>=</c>, CR or LF, or the length of the source when there is none.</returns>
+    private static int KeyEnd(ReadOnlySpan<byte> data, int position)
+    {
+        while ((uint)position < (uint)data.Length && data[position] is not ((byte)'=' or (byte)'\r' or (byte)'\n'))
+            position++;
+
+        return position;
     }
 
     /// <summary>

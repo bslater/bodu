@@ -43,24 +43,15 @@ internal ref partial struct IniEntryTable
     /// <summary>The most sections whose storage a thread keeps for its next table; a larger table's is let go.</summary>
     private const int MaxKeptSections = 256;
 
-    /// <summary>The entry storage the last table the thread disposed left for the next, or <see langword="null" /> while a table holds it.</summary>
+    /// <summary>The storage the last table the thread disposed left for the next, or <see langword="null" /> while a table holds it.</summary>
     [ThreadStatic]
-    private static Entry[]? s_keptEntries;
-
-    /// <summary>The section storage the last table the thread disposed left for the next, or <see langword="null" /> while a table holds it.</summary>
-    [ThreadStatic]
-    private static Section[]? s_keptSections;
-
-    /// <summary>The entry buckets the last table the thread disposed left for the next, or <see langword="null" /> while a table holds them.</summary>
-    [ThreadStatic]
-    private static int[]? s_keptEntryBuckets;
-
-    /// <summary>The section buckets the last table the thread disposed left for the next, or <see langword="null" /> while a table holds them.</summary>
-    [ThreadStatic]
-    private static int[]? s_keptSectionBuckets;
+    private static Storage? s_kept;
 
     /// <summary>The source bytes the ranges index.</summary>
     private readonly ReadOnlySpan<byte> _source;
+
+    /// <summary>The holder the table leaves its storage in for the next table its thread creates.</summary>
+    private readonly Storage _storage;
 
     /// <summary>The entries, in the order their keys first appeared, each linked to the next of its section.</summary>
     private Entry[] _entries;
@@ -98,15 +89,15 @@ internal ref partial struct IniEntryTable
     /// </remarks>
     internal IniEntryTable(ReadOnlySpan<byte> source)
     {
+        Storage? kept = s_kept;
+        s_kept = null;
+
         _source = source;
-        _entries = s_keptEntries ?? new Entry[16];
-        _sections = s_keptSections ?? new Section[4];
-        int[] entryBuckets = s_keptEntryBuckets ?? new int[32];
-        int[] sectionBuckets = s_keptSectionBuckets ?? new int[8];
-        s_keptEntries = null;
-        s_keptSections = null;
-        s_keptEntryBuckets = null;
-        s_keptSectionBuckets = null;
+        _storage = kept ?? new Storage();
+        _entries = _storage.Entries ?? new Entry[16];
+        _sections = _storage.Sections ?? new Section[4];
+        int[] entryBuckets = _storage.EntryBuckets ?? new int[32];
+        int[] sectionBuckets = _storage.SectionBuckets ?? new int[8];
 
         // A table starts with the fewest buckets, whatever the storage left behind holds, and empties only those.
         _entryBuckets = entryBuckets;
@@ -253,17 +244,11 @@ internal ref partial struct IniEntryTable
     /// </remarks>
     internal void Dispose()
     {
-        if (_entries.Length <= MaxKeptEntries)
-            s_keptEntries = _entries;
-
-        if (_sections.Length <= MaxKeptSections)
-            s_keptSections = _sections;
-
-        if (_entryBuckets.Length <= MaxKeptEntries * 2)
-            s_keptEntryBuckets = _entryBuckets;
-
-        if (_sectionBuckets.Length <= MaxKeptSections * 2)
-            s_keptSectionBuckets = _sectionBuckets;
+        _storage.Entries = _entries.Length <= MaxKeptEntries ? _entries : null;
+        _storage.Sections = _sections.Length <= MaxKeptSections ? _sections : null;
+        _storage.EntryBuckets = _entryBuckets.Length <= MaxKeptEntries * 2 ? _entryBuckets : null;
+        _storage.SectionBuckets = _sectionBuckets.Length <= MaxKeptSections * 2 ? _sectionBuckets : null;
+        s_kept = _storage;
 
         _entries = [];
         _sections = [];
@@ -294,9 +279,10 @@ internal ref partial struct IniEntryTable
     /// <returns>The hash.</returns>
     private static int Hash(ReadOnlySpan<byte> text, out bool isAscii)
     {
-        isAscii = Ascii.IsValid(text);
+        // The hash of ASCII text is found as the text is tested, in one pass over its bytes.
+        isAscii = FlatHash.TryAscii(text, out int asciiHash);
         if (isAscii)
-            return FlatHash.Ascii(text, ignoreCase: false);
+            return asciiHash;
 
         uint hash = 2166136261;
         char[]? rented = null;
