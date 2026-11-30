@@ -17,6 +17,9 @@ internal sealed partial class YamlParser
         /// <summary>The line's kind: one of the <c>SimpleLine</c> constants.</summary>
         public int Kind;
 
+        /// <summary>The byte offset at which the line begins.</summary>
+        public int LineStart;
+
         /// <summary>The byte offset of the line's first byte that is not a space.</summary>
         public int Start;
 

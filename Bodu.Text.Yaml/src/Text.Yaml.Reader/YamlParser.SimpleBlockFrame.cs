@@ -9,17 +9,11 @@ namespace Bodu.Text.Yaml.Reader;
 internal sealed partial class YamlParser
 {
     /// <summary>
-    /// An open sequence or mapping of a document read in the simple block form: its row, the column of its entries, the
-    /// children linked to it so far, and, for a mapping, where its keys begin on the key stack.
+    /// The children of an open sequence or mapping of a document read in the simple block form, linked to it so far,
+    /// and, for a mapping, where its keys begin on the key stack and how they are found.
     /// </summary>
     private struct SimpleBlockFrame
     {
-        /// <summary>The row index of the container.</summary>
-        public int Row;
-
-        /// <summary>The column at which each key of the mapping, or each dash of the sequence, begins.</summary>
-        public int Indent;
-
         /// <summary>The row index of the first child, or <c>-1</c> while the container has none.</summary>
         public int FirstChild;
 
@@ -37,8 +31,5 @@ internal sealed partial class YamlParser
 
         /// <summary>The open-addressed table of a mapping too large to scan, holding one more than the stack index of each key, or <see langword="null" /> while the keys are scanned.</summary>
         public int[]? Table;
-
-        /// <summary>Indicates whether the container is a mapping rather than a sequence.</summary>
-        public bool IsMapping;
     }
 }

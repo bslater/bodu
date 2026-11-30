@@ -52,6 +52,7 @@ internal sealed partial class YamlParser
         while (start < length && source[start] == (byte)' ')
             start++;
 
+        line.LineStart = lineStart;
         line.Start = start;
         line.MappingItem = false;
         if (start == length || source[start] == (byte)'\n')
@@ -196,6 +197,7 @@ internal sealed partial class YamlParser
         ulong nonSpaces = ~spaces;
         int start = BitOperations.TrailingZeroCount(nonSpaces);
         line.End = lineStart + end;
+        line.LineStart = lineStart;
         line.Start = lineStart + start;
         line.MappingItem = false;
         if (start == end)
