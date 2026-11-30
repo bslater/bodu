@@ -148,11 +148,11 @@ internal sealed partial class ObjectConverter<T>
         ThrowHelper.ThrowIfNull(options);
 
         // Dispatch on the runtime type so a derived instance held by a base-typed member serializes its own members,
-        // mirroring the runtime-first converter resolution of the former write walker.
-        Type runtimeType = value!.GetType();
-        if (runtimeType != typeof(T))
+        // mirroring the runtime-first converter resolution of the former write walker. The runtime type is compared
+        // with T as the object's type handle, and taken as a type only when it differs.
+        if (value!.GetType() != typeof(T))
         {
-            options.GetConverter(runtimeType).WriteAsObject(writer, value, options);
+            options.GetConverter(value.GetType()).WriteAsObject(writer, value, options);
             return;
         }
 
@@ -190,10 +190,13 @@ internal sealed partial class ObjectConverter<T>
             if (state is { HasFailure: true })
                 return;
 
-            WriteExtensionData(writer, cached, value!, options);
+            if (metadata.ExtensionData is not null)
+            {
+                WriteExtensionData(writer, cached, value!, options);
 
-            if (state is { HasFailure: true })
-                return;
+                if (state is { HasFailure: true })
+                    return;
+            }
 
             writer.WriteEndMapping();
 
