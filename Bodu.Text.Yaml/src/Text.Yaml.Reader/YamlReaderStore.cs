@@ -513,18 +513,7 @@ internal sealed partial class YamlReaderStore
         if (_pooled)
             return;
 
-        YamlReaderRow[] rows = _rows;
-        if (_rowsRented || rows.Length - _rowCount > rows.Length >> UnusedRowShift)
-        {
-            YamlReaderRow[] exact = GC.AllocateUninitializedArray<YamlReaderRow>(_rowCount);
-            rows.AsSpan(0, _rowCount).CopyTo(exact);
-            _rows = exact;
-            if (_rowsRented)
-                ArrayPool<YamlReaderRow>.Shared.Return(rows);
-
-            _rowsRented = false;
-        }
-
+        TrimRows();
         byte[] text = _text;
         if (text.Length > 0)
         {
@@ -536,10 +525,39 @@ internal sealed partial class YamlReaderStore
     }
 
     /// <summary>
+    /// Moves the rows of an unpooled store from a rented buffer to an array of exactly their number, returning the
+    /// rented buffer to the shared pool, and moves rows allocated for the store only when more than a quarter of their
+    /// buffer is unused.
+    /// </summary>
+    private void TrimRows()
+    {
+        YamlReaderRow[] rows = _rows;
+        if (_rowsRented || rows.Length - _rowCount > rows.Length >> UnusedRowShift)
+        {
+            YamlReaderRow[] exact = GC.AllocateUninitializedArray<YamlReaderRow>(_rowCount);
+            rows.AsSpan(0, _rowCount).CopyTo(exact);
+            _rows = exact;
+            if (_rowsRented)
+                ArrayPool<YamlReaderRow>.Shared.Return(rows);
+
+            _rowsRented = false;
+        }
+    }
+
+    /// <summary>
     /// Marks the store as viewed by a document, so that it is never released and its buffers stay with the document.
     /// </summary>
-    internal void MarkShared() =>
+    /// <remarks>
+    /// A reader's store that gave its rows up to a later reader reads its source again first, so that the document
+    /// views rows of its own.
+    /// </remarks>
+    internal void MarkShared()
+    {
+        if (_rowsGivenUp)
+            _ = ReadRowsAgain();
+
         _shared = true;
+    }
 
     /// <summary>
     /// Returns the rented buffers of a pooled store to the shared pools and empties the store, so that a later parse
@@ -620,16 +638,21 @@ internal sealed partial class YamlReaderStore
     /// source bytes, for a document written in flow style on few lines. A buffer shorter than
     /// <see cref="AllocatedRowBufferLength" /> rows is left to be rented as the parse needs it. The rows of a document
     /// that outgrows the buffer move to rented buffers, as a pooled store's do, and the buffer is left to the garbage
-    /// collector.
+    /// collector. A new reader's store takes, rather than allocates, the buffer of the thread's previous reader when
+    /// that buffer fits the estimate (see <see cref="TakeReaderRows" />).
     /// </remarks>
-    internal void ReserveRows()
+    /// <param name="takeEarlierReaderRows">
+    /// Whether the store may take the row buffer of the thread's previous reader, as a new reader's store may.
+    /// </param>
+    private void ReserveRows(bool takeEarlierReaderRows)
     {
         long lines = _source.AsSpan(0, _sourceLength).Count((byte)'\n') + 1L;
         long estimate = Math.Max(lines + (lines >> 3), _sourceLength / SourceBytesPerRow);
         if (estimate < AllocatedRowBufferLength)
             return;
 
-        _rows = GC.AllocateUninitializedArray<YamlReaderRow>((int)Math.Min(estimate, Array.MaxLength));
+        _rows = (takeEarlierReaderRows ? TakeReaderRows(estimate) : null)
+            ?? GC.AllocateUninitializedArray<YamlReaderRow>((int)Math.Min(estimate, Array.MaxLength));
         _rowsRented = false;
     }
 

@@ -209,8 +209,9 @@ public partial class Utf8YamlReaderTests
     }
 
     /// <summary>
-    /// Builds a sequence of mappings, each item six lines or more, in the simple block form or with quoted scalars,
-    /// anchors, aliases and tags.
+    /// Builds a sequence of mappings, each item seven lines or more, in the simple block form or with quoted scalars,
+    /// anchors, aliases and tags, written so that the rows of documents of the same number of items fit the same
+    /// buffer.
     /// </summary>
     /// <param name="items">The number of items.</param>
     /// <param name="seed">The value that varies the document's scalars.</param>
@@ -232,7 +233,8 @@ public partial class Utf8YamlReaderTests
             yaml.Append("  active: ").Append(i % 3 == 0 ? "true" : "false").Append('\n');
             if (rich)
             {
-                yaml.Append("  tags: &t").Append(n).Append(" [a, 'b c', !!str ").Append(n).Append("]\n");
+                yaml.Append("  tags: &t").Append(n).Append('\n');
+                yaml.Append("    - a\n    - 'b c'\n    - !!str ").Append(n).Append('\n');
                 yaml.Append("  again: *t").Append(n).Append('\n');
             }
             else

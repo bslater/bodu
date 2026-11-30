@@ -13,8 +13,9 @@ namespace Bodu.Text.Yaml;
 /// <summary>
 /// Verifies the public <see cref="Utf8YamlReader" /> constructors, which parse a copy of the source into rows the
 /// reader owns: a large document's rows are written into a buffer allocated for them, sized by the lines of the source,
-/// and kept when little of it is unused; a small document's rows, and those of a document that outgrows that buffer,
-/// are written into rented buffers and moved to an array of exactly their number.
+/// and kept when little of it is unused, or taken from the reader made before it on the same thread when that reader's
+/// buffer fits; a small document's rows, and those of a document that outgrows that buffer, are written into rented
+/// buffers and moved to an array of exactly their number.
 /// </summary>
 public partial class Utf8YamlReaderTests
 {
@@ -78,6 +79,84 @@ public partial class Utf8YamlReaderTests
         {
             Assert.AreEqual(rows, length);
         }
+    }
+
+    /// <summary>
+    /// Verifies that a reader takes the row buffer allocated for the reader made before it on the same thread when the
+    /// buffer fits its document, and that the earlier reader, read again, reads its rows into a buffer of its own.
+    /// </summary>
+    [TestMethod]
+    public void Ctor_WhenThePreviousReaderOnTheThreadHoldsARowBufferThatFits_ShouldTakeIt()
+    {
+        byte[] first = BuildSequence(20000, flow: false);
+        byte[] second = BuildSequence(20000, flow: false);
+
+        var firstReader = new Utf8YamlReader(first);
+        YamlReaderRow[] rows = firstReader.Rows;
+        var secondReader = new Utf8YamlReader(second);
+
+        Assert.AreSame(rows, secondReader.Rows);
+        Assert.AreNotSame(rows, firstReader.Rows);
+        Assert.IsTrue(firstReader.Read());
+        Assert.AreEqual(YamlTokenType.StartSequence, firstReader.TokenType);
+    }
+
+    /// <summary>
+    /// Verifies that a reader takes the row buffer of the reader made before it on the same thread for the documents the
+    /// successive-reader tests read, so that those tests read the earlier reader's source again.
+    /// </summary>
+    /// <param name="rich">Whether the documents hold quoted scalars, anchors, aliases and tags.</param>
+    [TestMethod]
+    [DataRow(false, DisplayName = "documents in the simple block form")]
+    [DataRow(true, DisplayName = "documents with quoted scalars, anchors, aliases and tags")]
+    public void Ctor_WhenThePreviousReaderReadASuccessiveReaderDocument_ShouldTakeItsRows(bool rich)
+    {
+        byte[] first = BuildSuccessiveDocument(SuccessiveReaderItems, 1, rich);
+        byte[] second = BuildSuccessiveDocument(SuccessiveReaderItems, 2, rich);
+
+        var firstReader = new Utf8YamlReader(first);
+        YamlReaderRow[] rows = firstReader.Rows;
+        var secondReader = new Utf8YamlReader(second);
+
+        Assert.AreSame(rows, secondReader.Rows);
+    }
+
+    /// <summary>
+    /// Verifies that a reader does not take the row buffer of the reader made before it on the same thread when a
+    /// document views that reader's store.
+    /// </summary>
+    [TestMethod]
+    public void Ctor_WhenADocumentViewsThePreviousReadersStore_ShouldNotTakeItsRows()
+    {
+        byte[] first = BuildSequence(20000, flow: false);
+        byte[] second = BuildSequence(20000, flow: false);
+
+        var firstReader = new Utf8YamlReader(first);
+        YamlReaderRow[] rows = firstReader.Rows;
+        Assert.IsTrue(firstReader.Read());
+        Document.YamlDocument document = Document.YamlDocument.ParseValue(ref firstReader);
+        var secondReader = new Utf8YamlReader(second);
+
+        Assert.AreNotSame(rows, secondReader.Rows);
+        Assert.AreEqual(20000, document.RootElement.GetSequenceLength());
+    }
+
+    /// <summary>
+    /// Verifies that a reader leaves the row buffer of the reader made before it on the same thread when the buffer
+    /// holds more than an eighth more rows than its own document is estimated to need.
+    /// </summary>
+    [TestMethod]
+    public void Ctor_WhenThePreviousReadersRowBufferIsTooLong_ShouldLeaveIt()
+    {
+        byte[] first = BuildSequence(23000, flow: false);
+        byte[] second = BuildSequence(20000, flow: false);
+
+        var firstReader = new Utf8YamlReader(first);
+        YamlReaderRow[] rows = firstReader.Rows;
+        var secondReader = new Utf8YamlReader(second);
+
+        Assert.AreNotSame(rows, secondReader.Rows);
+        Assert.AreSame(rows, firstReader.Rows);
     }
 
     /// <summary>

@@ -37,9 +37,6 @@ public ref struct Utf8YamlReader
     /// <summary>The parse store: the rows, the source their offsets and texts refer to, and the decoded text.</summary>
     private readonly YamlReaderStore _store;
 
-    /// <summary>The flat node store produced by the parser, with the root at index zero; the store's row buffer.</summary>
-    private readonly YamlReaderRow[] _rows;
-
     /// <summary>The container traversal stack; one frame per open mapping or sequence.</summary>
     private Frame[] _stack;
 
@@ -73,19 +70,17 @@ public ref struct Utf8YamlReader
     /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
     /// <remarks>
     /// The reader parses a copy of the source into a store it owns, which the garbage collector reclaims with it, so
-    /// the reader needs no disposal.
+    /// the reader needs no disposal. A large document's row buffer may pass to the next reader made on the same thread;
+    /// should this reader be read after that, it reads its copy of the source again (see
+    /// <see cref="YamlReaderStore.ReaderRows" />).
     /// </remarks>
     public Utf8YamlReader(ReadOnlySpan<byte> utf8Yaml, YamlReaderOptions options)
     {
-        var store = new YamlReaderStore(pooled: false);
-        byte[] buffer = GC.AllocateUninitializedArray<byte>(utf8Yaml.Length);
-        utf8Yaml.CopyTo(buffer);
-        store.SetSource(buffer, buffer.Length);
-        store.ReserveRows();
+        YamlReaderStore store = YamlReaderStore.CreateForReader(utf8Yaml, options);
         YamlParser.ParseDocument(store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
         store.TrimToSize();
+        YamlReaderStore.KeepReaderRows(store);
         _store = store;
-        _rows = store.Rows;
         _stack = store.TakeFrames();
         _depth = 0;
         _started = false;
@@ -107,7 +102,6 @@ public ref struct Utf8YamlReader
     {
         YamlParser.ParseDocument(store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
         _store = store;
-        _rows = store.Rows;
         _stack = store.TakeFrames();
         _depth = 0;
         _started = false;
@@ -140,7 +134,7 @@ public ref struct Utf8YamlReader
     /// <value>
     /// The flat node store, with the document root at index zero; the buffer may be longer than the rows.
     /// </value>
-    internal readonly YamlReaderRow[] Rows => _rows;
+    internal readonly YamlReaderRow[] Rows => _store.ReaderRows;
 
     /// <summary>
     /// Gets the frame buffer the reader traverses containers with, which a reused store keeps for its next reader.
@@ -153,7 +147,7 @@ public ref struct Utf8YamlReader
     /// that a node built from it can be given room for them.
     /// </summary>
     /// <value>The container's child count; zero for a scalar.</value>
-    internal readonly int CurrentChildCount => _rows[_currentRow].ChildCount;
+    internal readonly int CurrentChildCount => _store.ReaderRows[_currentRow].ChildCount;
 
     /// <summary>
     /// Gets the row index of the node the cursor is positioned on.
@@ -171,8 +165,8 @@ public ref struct Utf8YamlReader
     /// </value>
     internal readonly bool IsPlainUntaggedScalar =>
         _currentRow >= 0
-        && _rows[_currentRow] is { Kind: YamlReaderNodeKind.Scalar, ScalarStyle: YamlScalarStyle.Plain }
-        && _store.TagOf(ref _rows[_currentRow]) == 0;
+        && _store.ReaderRows[_currentRow] is { Kind: YamlReaderNodeKind.Scalar, ScalarStyle: YamlScalarStyle.Plain }
+        && _store.TagOf(ref _store.ReaderRows[_currentRow]) == 0;
 
     /// <summary>
     /// Records the source position of the current token on a binding failure that carries none.
@@ -188,7 +182,7 @@ public ref struct Utf8YamlReader
         if (exception.Offset is not null || _store is null || _currentRow < 0)
             return;
 
-        int offset = _rows[_currentRow].Offset;
+        int offset = _store.ReaderRows[_currentRow].Offset;
         (int line, int column) = YamlParser.GetLineAndColumn(_store.Source, _store.SourceLength, offset);
         exception.Offset = offset;
         exception.LineNumber = line;
@@ -203,10 +197,12 @@ public ref struct Utf8YamlReader
     /// </returns>
     public bool Read()
     {
+        // The rows are fetched once for the read, which touches no row after another reader could take them.
+        YamlReaderRow[] rows = _store.ReaderRows;
         if (!_started)
         {
             _started = true;
-            return BeginNode(0);
+            return BeginNode(rows, 0);
         }
 
         while (_depth > 0)
@@ -217,10 +213,10 @@ public ref struct Utf8YamlReader
                 if (frame.AwaitingValue)
                 {
                     frame.AwaitingValue = false;
-                    return BeginNode(frame.Current);
+                    return BeginNode(rows, frame.Current);
                 }
 
-                int next = frame.Current < 0 ? FirstChild(frame.Container) : NextSibling(frame.Current);
+                int next = frame.Current < 0 ? rows[frame.Container].FirstChild : rows[frame.Current].NextSibling;
                 if (next < 0)
                 {
                     _tokenType = YamlTokenType.EndMapping;
@@ -237,7 +233,7 @@ public ref struct Utf8YamlReader
             }
             else
             {
-                int next = frame.Current < 0 ? FirstChild(frame.Container) : NextSibling(frame.Current);
+                int next = frame.Current < 0 ? rows[frame.Container].FirstChild : rows[frame.Current].NextSibling;
                 if (next < 0)
                 {
                     _tokenType = YamlTokenType.EndSequence;
@@ -247,7 +243,7 @@ public ref struct Utf8YamlReader
                 }
 
                 frame.Current = next;
-                return BeginNode(next);
+                return BeginNode(rows, next);
             }
         }
 
@@ -293,10 +289,10 @@ public ref struct Utf8YamlReader
     public readonly string GetString()
     {
         if (_tokenType == YamlTokenType.PropertyName)
-            return _store.GetKeyString(_rows[_currentRow].GetKey());
+            return _store.GetKeyString(_store.ReaderRows[_currentRow].GetKey());
 
         if (_tokenType == YamlTokenType.String)
-            return _store.GetString(_rows[_currentRow].GetText());
+            return _store.GetString(_store.ReaderRows[_currentRow].GetText());
 
         throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_YamlReaderValueType);
     }
@@ -311,7 +307,7 @@ public ref struct Utf8YamlReader
         if (_tokenType != YamlTokenType.Integer)
             throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_YamlReaderValueType);
 
-        return _rows[_currentRow].AsInt64();
+        return _store.ReaderRows[_currentRow].AsInt64();
     }
 
     /// <summary>
@@ -322,10 +318,11 @@ public ref struct Utf8YamlReader
     public readonly double GetDouble()
     {
         // Before the first token there is no current row: the read fails as the row list it replaced failed.
+        YamlReaderRow[] rows = _store.ReaderRows;
         if ((uint)_currentRow >= (uint)_store.RowCount)
             YamlParser.ThrowRowIndexOutOfRange(_currentRow);
 
-        ref readonly YamlReaderRow r = ref _rows[_currentRow];
+        ref readonly YamlReaderRow r = ref rows[_currentRow];
         return _tokenType switch
         {
             YamlTokenType.Float => r.AsDouble(),
@@ -344,7 +341,7 @@ public ref struct Utf8YamlReader
         if (_tokenType != YamlTokenType.Boolean)
             throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_YamlReaderValueType);
 
-        return _rows[_currentRow].AsBoolean();
+        return _store.ReaderRows[_currentRow].AsBoolean();
     }
 
     /// <summary>
@@ -354,13 +351,13 @@ public ref struct Utf8YamlReader
     /// <returns><see langword="true" /> when the current property name matches.</returns>
     public readonly bool ValueTextEquals(ReadOnlySpan<byte> utf8Text)
     {
-        if (_tokenType != YamlTokenType.PropertyName || !_rows[_currentRow].HasKey)
+        if (_tokenType != YamlTokenType.PropertyName || !_store.ReaderRows[_currentRow].HasKey)
             return false;
 
         // The key's bytes are valid UTF-8, so text that is valid UTF-8 decodes to the key exactly when its bytes are the
         // key's. Only text that is not valid UTF-8, whose invalid sequences decode to replacement characters, is compared
         // as decoded characters.
-        YamlText key = _rows[_currentRow].GetKey();
+        YamlText key = _store.ReaderRows[_currentRow].GetKey();
         if (_store.GetSpan(key).SequenceEqual(utf8Text))
             return true;
 
@@ -400,7 +397,7 @@ public ref struct Utf8YamlReader
             return false;
         }
 
-        utf8 = _store.GetSpan(_rows[_currentRow].GetKey());
+        utf8 = _store.GetSpan(_store.ReaderRows[_currentRow].GetKey());
         return true;
     }
 
@@ -439,19 +436,20 @@ public ref struct Utf8YamlReader
             return false;
         }
 
-        utf8 = _store.GetSpan(_rows[_currentRow].GetText());
+        utf8 = _store.GetSpan(_store.ReaderRows[_currentRow].GetText());
         return true;
     }
 
     /// <summary>
     /// Begins emitting a node, producing a scalar token directly or a container-start token with a pushed frame.
     /// </summary>
+    /// <param name="rows">The store's rows.</param>
     /// <param name="row">The row index of the node to begin.</param>
     /// <returns>Always <see langword="true" />.</returns>
-    private bool BeginNode(int row)
+    private bool BeginNode(YamlReaderRow[] rows, int row)
     {
-        int index = Resolve(row);
-        ref readonly YamlReaderRow r = ref _rows[index];
+        int index = Resolve(rows, row);
+        ref readonly YamlReaderRow r = ref rows[index];
         _currentRow = index;
 
         switch (r.Kind)
@@ -482,27 +480,14 @@ public ref struct Utf8YamlReader
     /// <summary>
     /// Resolves an alias row to its target when available.
     /// </summary>
+    /// <param name="rows">The store's rows.</param>
     /// <param name="index">The row index.</param>
     /// <returns>The resolved row index.</returns>
-    private readonly int Resolve(int index)
+    private static int Resolve(YamlReaderRow[] rows, int index)
     {
-        ref readonly YamlReaderRow r = ref _rows[index];
+        ref readonly YamlReaderRow r = ref rows[index];
         return r.Kind == YamlReaderNodeKind.Alias && r.AliasTarget >= 0 ? r.AliasTarget : index;
     }
-
-    /// <summary>
-    /// Gets the first child row index of a container.
-    /// </summary>
-    /// <param name="index">The container row index.</param>
-    /// <returns>The first child row index, or <c>-1</c>.</returns>
-    private readonly int FirstChild(int index) => _rows[index].FirstChild;
-
-    /// <summary>
-    /// Gets the next sibling row index of a node.
-    /// </summary>
-    /// <param name="index">The node row index.</param>
-    /// <returns>The next sibling row index, or <c>-1</c>.</returns>
-    private readonly int NextSibling(int index) => _rows[index].NextSibling;
 
     /// <summary>
     /// Pushes a traversal frame for a container, growing the stack as needed.
