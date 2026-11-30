@@ -379,13 +379,21 @@ public ref partial struct Utf8YamlWriter
         /// used it has ended.
         /// </summary>
         /// <remarks>
+        /// <para>
         /// The references to the destination, the write state and the frames' keys are cleared so the cached state
         /// keeps none of them alive. When the thread already keeps a state, as it does after a serializer call nested
         /// in another has returned its own, this one is left to the garbage collector.
+        /// </para>
+        /// <para>
+        /// A frame holds a key only while its container is open: closing a container clears its lead key, and a
+        /// container closes only when no key of its own is pending. A frame beyond the open containers was closed, or
+        /// not used since the state was last cleared, so only the frames of the containers a recorded failure left open
+        /// are cleared, and after a write that closed every container, none.
+        /// </para>
         /// </remarks>
         private void Release()
         {
-            Array.Clear(_stack);
+            Array.Clear(_stack, 0, Depth);
             Depth = 0;
             _rootWritten = false;
             _converterCalls = 0;

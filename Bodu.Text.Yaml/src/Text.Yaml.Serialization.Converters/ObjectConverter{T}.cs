@@ -31,6 +31,12 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 internal sealed partial class ObjectConverter<T>
     : YamlConverter<T>, IPopulatingConverter
 {
+    /// <summary>Whether <typeparamref name="T" /> implements <see cref="IOnSerializing" />, which an instance written as exactly <typeparamref name="T" /> does exactly when its type does.</summary>
+    private readonly bool _notifiesSerializing = typeof(IOnSerializing).IsAssignableFrom(typeof(T));
+
+    /// <summary>Whether <typeparamref name="T" /> implements <see cref="IOnSerialized" />, which an instance written as exactly <typeparamref name="T" /> does exactly when its type does.</summary>
+    private readonly bool _notifiesSerialized = typeof(IOnSerialized).IsAssignableFrom(typeof(T));
+
     /// <summary>
     /// Checks that the reader is on a mapping that can be read as a <typeparamref name="T" />, before its members are
     /// read.
@@ -164,7 +170,10 @@ internal sealed partial class ObjectConverter<T>
 
         try
         {
-            (value as IOnSerializing)?.OnSerializing();
+            // The runtime type is T, so the instance implements a callback interface exactly when T does, which is
+            // known once rather than tested on every instance.
+            if (_notifiesSerializing)
+                ((IOnSerializing)value!).OnSerializing();
 
             WriteMetadata cached = GetWriteMetadata(options);
             TypeMetadata metadata = cached.Metadata;
@@ -188,7 +197,8 @@ internal sealed partial class ObjectConverter<T>
 
             writer.WriteEndMapping();
 
-            (value as IOnSerialized)?.OnSerialized();
+            if (_notifiesSerialized)
+                ((IOnSerialized)value!).OnSerialized();
         }
         finally
         {
