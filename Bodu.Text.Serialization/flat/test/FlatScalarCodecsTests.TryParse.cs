@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Globalization;
+
 namespace Bodu.Text.Serialization;
 
 public sealed partial class FlatScalarCodecsTests
@@ -16,6 +18,24 @@ public sealed partial class FlatScalarCodecsTests
     public void TryParse_WhenTextIsAnEdgeCase_ShouldParseAsInvariantScalarCodecParses()
     {
         List<string> failures = CheckEveryType(nameof(CheckParse), [s_edgeTexts]);
+
+        Assert.IsEmpty(failures, Summarize(failures));
+    }
+
+    /// <summary>
+    /// Verifies that the codecs of <see cref="DateTime" /> and <see cref="DateTimeOffset" />, and of their nullable
+    /// forms, under both policies, parse each date text from a span and from a string exactly as the invariant culture's
+    /// lenient parser parses it with <see cref="DateTimeStyles.RoundtripKind" />, ticks, kind and offset included, and
+    /// decline each text that parser rejects.
+    /// </summary>
+    [TestMethod]
+    public void TryParse_WhenTextIsADate_ShouldParseAsTheLenientParserParses()
+    {
+        List<string> failures =
+        [
+            .. CheckParseOfDates<DateTime>(), .. CheckParseOfDates<DateTime?>(),
+            .. CheckParseOfDates<DateTimeOffset>(), .. CheckParseOfDates<DateTimeOffset?>(),
+        ];
 
         Assert.IsEmpty(failures, Summarize(failures));
     }
@@ -122,6 +142,36 @@ public sealed partial class FlatScalarCodecsTests
             return $"{typeof(T)} {policy} {Show(text)}: the codec parses {ShowValue(value)}, the string codec {ShowValue(expected)}";
 
         return null;
+    }
+
+    /// <summary>
+    /// Checks that a date codec parses each date text, from a span and from a string, exactly as the lenient parser
+    /// parses it, and declines each text that parser rejects.
+    /// </summary>
+    /// <typeparam name="T">
+    /// The scalar type of the codec: <see cref="DateTime" />, <see cref="DateTimeOffset" />, or a nullable form of one.
+    /// </typeparam>
+    /// <returns>A description of each disagreement.</returns>
+    private static List<string> CheckParseOfDates<T>()
+    {
+        FlatScalarCodec<T> codec = GetCodec<T>();
+        var failures = new List<string>();
+        foreach (InvariantScalarCodec.Policy policy in s_policies)
+        {
+            foreach (string text in s_dateTexts)
+            {
+                bool expectedParsed = TryParseDate(text, typeof(T), out object? expected);
+                bool parsed = codec.TryParse(text.AsSpan(), policy, out T value);
+                bool parsedString = codec.TryParse(text, policy, out T stringValue);
+                if (parsed != expectedParsed || parsedString != expectedParsed
+                    || (expectedParsed && (!AreSame(expected, value) || !AreSame(expected, stringValue))))
+                {
+                    failures.Add($"{typeof(T)} {policy} {Show(text)}: the span gives {parsed} {ShowValue(value)}, the string {parsedString} {ShowValue(stringValue)}, the lenient parser {expectedParsed} {ShowValue(expected)}");
+                }
+            }
+        }
+
+        return failures;
     }
 
     /// <summary>

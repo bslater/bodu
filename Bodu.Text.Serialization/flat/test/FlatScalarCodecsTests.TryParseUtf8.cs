@@ -37,6 +37,24 @@ public sealed partial class FlatScalarCodecsTests
     }
 
     /// <summary>
+    /// Verifies that the codecs of <see cref="DateTime" /> and <see cref="DateTimeOffset" />, and of their nullable
+    /// forms, under both policies, parse the UTF-8 encoding of each date text exactly as the invariant culture's lenient
+    /// parser parses the text with <see cref="System.Globalization.DateTimeStyles.RoundtripKind" />, ticks, kind and
+    /// offset included, and decline each text that parser rejects.
+    /// </summary>
+    [TestMethod]
+    public void TryParseUtf8_WhenTextIsADate_ShouldParseAsTheLenientParserParses()
+    {
+        List<string> failures =
+        [
+            .. CheckParseUtf8OfDates<DateTime>(), .. CheckParseUtf8OfDates<DateTime?>(),
+            .. CheckParseUtf8OfDates<DateTimeOffset>(), .. CheckParseUtf8OfDates<DateTimeOffset?>(),
+        ];
+
+        Assert.IsEmpty(failures, Summarize(failures));
+    }
+
+    /// <summary>
     /// Verifies that every codec, under both policies, parses bytes that are not valid UTF-8 exactly as it parses the
     /// text they decode to, each invalid sequence replaced by U+FFFD, as the readers decode the values they return.
     /// </summary>
@@ -88,6 +106,32 @@ public sealed partial class FlatScalarCodecsTests
                 // in case the date changed between the parses.
                 if (CheckParseUtf8Once(codec, utf8, policy) is not null && CheckParseUtf8Once(codec, utf8, policy) is { } failure)
                     failures.Add(failure);
+            }
+        }
+
+        return failures;
+    }
+
+    /// <summary>
+    /// Checks that a date codec parses the UTF-8 encoding of each date text exactly as the lenient parser parses the
+    /// text, and declines each text that parser rejects.
+    /// </summary>
+    /// <typeparam name="T">
+    /// The scalar type of the codec: <see cref="DateTime" />, <see cref="DateTimeOffset" />, or a nullable form of one.
+    /// </typeparam>
+    /// <returns>A description of each disagreement.</returns>
+    private static List<string> CheckParseUtf8OfDates<T>()
+    {
+        FlatScalarCodec<T> codec = GetCodec<T>();
+        var failures = new List<string>();
+        foreach (InvariantScalarCodec.Policy policy in s_policies)
+        {
+            foreach (string text in s_dateTexts)
+            {
+                bool expectedParsed = TryParseDate(text, typeof(T), out object? expected);
+                bool parsed = codec.TryParseUtf8(Encoding.UTF8.GetBytes(text), policy, out T value);
+                if (parsed != expectedParsed || (expectedParsed && !AreSame(expected, value)))
+                    failures.Add($"{typeof(T)} {policy} {Show(text)}: the bytes give {parsed} {ShowValue(value)}, the lenient parser {expectedParsed} {ShowValue(expected)}");
             }
         }
 

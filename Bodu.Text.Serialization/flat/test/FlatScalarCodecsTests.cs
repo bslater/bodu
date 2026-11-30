@@ -42,11 +42,22 @@ public sealed partial class FlatScalarCodecsTests
     /// <summary>Texts at the edges of the scalar grammars, and texts no grammar accepts.</summary>
     private static readonly string[] s_edgeTexts = CreateEdgeTexts();
 
+    /// <summary>Texts of dates and times: the round-trip texts the formats write, and texts near them that the lenient parser reads, or rejects, its own way.</summary>
+    private static readonly string[] s_dateTexts = CreateDateTexts();
+
     /// <summary>
     /// Gets the scalar types under test: every type the string codec maps, the sample enumerations, and the nullable form
     /// of every value type among them.
     /// </summary>
     internal static IReadOnlyList<Type> ScalarTypes => s_scalarTypes;
+
+    /// <summary>
+    /// Gets texts of dates and times, none of them empty or white space only: the round-trip texts the formats write,
+    /// with no zone, with <c>Z</c> and with an offset, and texts near them that the invariant culture's lenient parser
+    /// reads, or rejects, its own way.
+    /// </summary>
+    /// <value>The texts.</value>
+    internal static IReadOnlyList<string> DateTexts => s_dateTexts;
 
     /// <summary>
     /// An enumeration over <see cref="int" /> with a negative member.
@@ -160,6 +171,30 @@ public sealed partial class FlatScalarCodecsTests
             value = ex.GetType().Name + ": " + ex.Message;
             return false;
         }
+    }
+
+    /// <summary>
+    /// Parses a date text as the codecs of <see cref="DateTime" /> and <see cref="DateTimeOffset" /> have always parsed
+    /// it: with the invariant culture's lenient parser and <see cref="DateTimeStyles.RoundtripKind" />.
+    /// </summary>
+    /// <param name="text">The text, which is not empty or white space only.</param>
+    /// <param name="type">
+    /// The target type: <see cref="DateTime" />, <see cref="DateTimeOffset" />, or a nullable form of one.
+    /// </param>
+    /// <param name="value">The value parsed, boxed as the type the nullable type makes nullable.</param>
+    /// <returns><see langword="true" /> if the lenient parser parsed the text; otherwise, <see langword="false" />.</returns>
+    internal static bool TryParseDate(string text, Type type, out object? value)
+    {
+        if ((Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime))
+        {
+            bool parsed = DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime dateTime);
+            value = dateTime;
+            return parsed;
+        }
+
+        bool parsedOffset = DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTimeOffset dateTimeOffset);
+        value = dateTimeOffset;
+        return parsedOffset;
     }
 
     /// <summary>
@@ -301,6 +336,40 @@ public sealed partial class FlatScalarCodecsTests
         ];
 
         return [.. ascii, .. other, .. longer];
+    }
+
+    /// <summary>
+    /// Creates the date texts.
+    /// </summary>
+    /// <returns>The texts.</returns>
+    private static string[] CreateDateTexts()
+    {
+        string[] stems =
+        [
+            "2025-04-01T09:30:15", "2026-02-03T04:05:06.1", "2026-02-03T04:05:06.12", "2026-02-03T04:05:06.123",
+            "2026-02-03T04:05:06.1234", "2026-02-03T04:05:06.12345", "2026-02-03T04:05:06.123456", "2026-02-03T04:05:06.1234567",
+            "2026-02-03T04:05:06.0000000", "2026-02-03T04:05:06.9999999", "2026-02-03T04:05:06.12345678",
+            "2024-02-29T23:59:59.9999999", "2023-02-28T00:00:00", "2000-02-29T12:00:00", "2400-02-29T12:00:00",
+            "0002-01-01T00:00:00", "0050-06-15T12:00:00", "0999-12-31T23:59:59", "9998-12-31T23:59:59.9999999",
+            "0001-01-01T00:00:00", "9999-12-31T23:59:59.9999999",
+        ];
+
+        string[] zones = ["", "Z", "+00:00", "-00:00", "+10:00", "-09:30", "+05:45", "+14:00", "-14:00"];
+
+        string[] other =
+        [
+            "1900-02-29T00:00:00", "2023-02-29T00:00:00Z", "2100-02-29T00:00:00", "2026-04-31T04:05:06", "2026-13-03T04:05:06",
+            "2026-00-10T04:05:06", "2026-02-00T04:05:06", "0000-01-01T00:00:00", "2026-02-03T24:00:00", "2026-02-03T23:60:00",
+            "2026-02-03T23:59:60Z", "2026-02-03t04:05:06Z", "2026-02-03T04:05:06z", "2026-02-03 04:05:06Z",
+            "2026-02-03T04:05:06+14:01", "2026-02-03T04:05:06+15:00", "2026-02-03T04:05:06+10:60", "2026-02-03T04:05:06+1000",
+            "2026-02-03T04:05:06+10", "2026-02-03T04:05:06+10:00:00", "2026-02-03T04:05:06.", "2026-02-03T04:05:06,5Z",
+            "2026-02-03T04:05:06.5.5", "2026-02-03T04:05:06Z+10:00", "2026-02-03T04:05", "2026-02-03T4:05:06", "2026-2-03T04:05:06",
+            "26-02-03T04:05:06", "+2026-02-03T04:05:06", "2026-02-03", "2026-02-03T04:05:06 Z", " 2026-02-03T04:05:06Z",
+            "2026-02-03T04:05:06Z ", "2026/02/03T04:05:06", "2026-02-03T04:05:06" + U(0x2212) + "05:00", U(0xFF12) + "026-02-03T04:05:06",
+            U(0x662) + "026-02-03T04:05:06", "2026-02-03T04:05:06" + U(0xFF3A), "2026-02-03T04:05:06" + U(0xA0), "Sat, 01 Feb 2003 04:05:06 GMT",
+        ];
+
+        return [.. stems.SelectMany(stem => zones.Select(zone => stem + zone)), .. other];
     }
 
     /// <summary>

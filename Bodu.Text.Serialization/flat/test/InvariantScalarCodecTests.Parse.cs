@@ -124,6 +124,36 @@ public sealed partial class InvariantScalarCodecTests
     }
 
     /// <summary>
+    /// Verifies that each date text converts to a <see cref="DateTime" /> and a <see cref="DateTimeOffset" />, and to
+    /// their nullable forms, under both policies, exactly as the invariant culture's lenient parser parses it with
+    /// <see cref="DateTimeStyles.RoundtripKind" />, ticks, kind and offset included, and that a text that parser
+    /// rejects throws the <see cref="FormatException" /> it throws, with its message.
+    /// </summary>
+    [TestMethod]
+    public void Parse_WhenTextIsADate_ShouldParseAsTheLenientParserParses()
+    {
+        var failures = new List<string>();
+        foreach (Type type in new[] { typeof(DateTime), typeof(DateTime?), typeof(DateTimeOffset), typeof(DateTimeOffset?) })
+        {
+            foreach (InvariantScalarCodec.Policy policy in new[] { InvariantScalarCodec.Policy.Configuration, InvariantScalarCodec.Policy.Delimited })
+            {
+                foreach (string text in FlatScalarCodecsTests.DateTexts)
+                {
+                    string expected = DescribeParse(() => (Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTime)
+                        ? (object)DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)
+                        : DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+                    string actual = DescribeParse(() => InvariantScalarCodec.Parse(text, type, policy));
+
+                    if (actual != expected)
+                        failures.Add($"{type} {policy} {FlatScalarCodecsTests.Show(text)}: the codec gives {actual}, the lenient parser {expected}");
+                }
+            }
+        }
+
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures.Take(12)));
+    }
+
+    /// <summary>
     /// Verifies that round-trip text with a UTC offset parses to the instant and offset it states.
     /// </summary>
     [TestMethod]
