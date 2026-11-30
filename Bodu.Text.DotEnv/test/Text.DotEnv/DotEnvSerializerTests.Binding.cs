@@ -160,6 +160,61 @@ public partial class DotEnvSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a string member holding any ASCII character, or a character beyond ASCII, at the start, in the middle
+    /// or at the end of a value of each length either side of the vector widths, is written, with the <c>export</c>
+    /// prefix and without it, exactly as the writer's public members write the value.
+    /// </summary>
+    /// <param name="export"><see langword="true" /> to write the <c>export</c> prefix.</param>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Serialize_WhenAStringMemberHoldsAnyCharacterAtAnyPosition_ShouldWriteAsTheWritersMembersWriteIt(bool export)
+    {
+        var options = new DotEnvSerializerOptions { WriteExportPrefix = export };
+        var failures = new List<string>();
+        foreach (string value in PlacedCharacterTexts.Create())
+        {
+            byte[] expected = WriteEntry("Value", value, export);
+            var buffer = new ArrayBufferWriter<byte>();
+
+            DotEnvSerializer.Serialize(buffer, new One<string> { Value = value }, options);
+
+            if (!buffer.WrittenSpan.SequenceEqual(expected))
+                failures.Add($"{FlatScalarCodecsTests.Show(value)}: {Convert.ToHexString(buffer.WrittenSpan)}, expected {Convert.ToHexString(expected)}");
+        }
+
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures.Take(12)));
+    }
+
+    /// <summary>
+    /// Verifies that a string member whose value is written unquoted, with the <c>export</c> prefix and without it, asks
+    /// a caller's buffer writer for a buffer of exactly the entry's length once, and advances it by that length once,
+    /// whatever characters the value holds.
+    /// </summary>
+    /// <param name="export"><see langword="true" /> to write the <c>export</c> prefix.</param>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Serialize_WhenAStringMemberIsWrittenUnquoted_ShouldAskTheBufferWriterForTheEntryOnce(bool export)
+    {
+        var options = new DotEnvSerializerOptions { WriteExportPrefix = export };
+        var failures = new List<string>();
+        foreach (string value in PlacedCharacterTexts.Create().Where(static value => !DotEnvQuotingReference.NeedsQuoting(value)))
+        {
+            var destination = new RecordingBufferWriter();
+
+            DotEnvSerializer.Serialize(destination, new One<string> { Value = value }, options);
+
+            int length = destination.WrittenSpan.Length;
+            string calls = string.Join(", ", destination.Calls);
+            if (calls != $"GetSpan({length}), Advance({length})")
+                failures.Add($"{FlatScalarCodecsTests.Show(value)}: {calls}, expected one request and one advance of {length} bytes");
+        }
+
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures.Take(12)));
+    }
+
+    /// <summary>
     /// Runs a generic check once for every scalar type and gathers what each reports.
     /// </summary>
     /// <param name="check">The name of the generic check method, with one type parameter.</param>

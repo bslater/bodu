@@ -967,6 +967,18 @@ public partial class IniSerializerTests
     }
 
     /// <summary>
+    /// A record whose one member is a section of one member of a given type, so that the member is written in a named
+    /// section rather than as a global key.
+    /// </summary>
+    /// <typeparam name="T">The type of the section's member.</typeparam>
+    public sealed class OneInSection<T>
+    {
+        /// <summary>Gets or sets the section.</summary>
+        /// <value>The section.</value>
+        public One<T> Section { get; set; } = new();
+    }
+
+    /// <summary>
     /// A record that logs its construction, its deserialization callbacks and each setter it runs, in the order they run.
     /// </summary>
     public sealed class OrderLoggingConfig : IOnDeserializing, IOnDeserialized

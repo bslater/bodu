@@ -178,6 +178,111 @@ public partial class IniSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a string member holding any ASCII character, or a character beyond ASCII, at the start, in the middle
+    /// or at the end of a value of each length either side of the vector widths, as a global key and in a section, is
+    /// written exactly as the writer's public members write it, and that a value the writer refuses throws the writer's
+    /// exception, wrapped, after the entry's key.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenAStringMemberHoldsAnyCharacterAtAnyPosition_ShouldWriteAsTheWritersMembersWriteIt()
+    {
+        var failures = new List<string>();
+        foreach (string value in PlacedCharacterTexts.Create())
+        {
+            foreach (string section in (string[])[string.Empty, "Section"])
+            {
+                var expected = new ArrayBufferWriter<byte>();
+                ArgumentException? refusal = WriteEntryThroughWriter(expected, section, value);
+                string expectedOutcome = refusal is null
+                    ? "written"
+                    : $"{string.Format(CultureInfo.CurrentCulture, IniResourceStrings.Op_Invalid_IniUnwritableValue, section, "Value")} / {refusal.Message}";
+
+                var buffer = new ArrayBufferWriter<byte>();
+                string outcome = "written";
+                try
+                {
+                    if (section.Length == 0)
+                        IniSerializer.Serialize(buffer, new One<string> { Value = value });
+                    else
+                        IniSerializer.Serialize(buffer, new OneInSection<string> { Section = new One<string> { Value = value } });
+                }
+                catch (IniSerializationException ex) when (ex.InnerException?.GetType() == typeof(ArgumentException))
+                {
+                    outcome = $"{ex.Message} / {ex.InnerException.Message}";
+                }
+
+                if (!buffer.WrittenSpan.SequenceEqual(expected.WrittenSpan) || outcome != expectedOutcome)
+                    failures.Add($"[{section}] {FlatScalarCodecsTests.Show(value)}: {Convert.ToHexString(buffer.WrittenSpan)} {outcome}, expected {Convert.ToHexString(expected.WrittenSpan)} {expectedOutcome}");
+            }
+        }
+
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures.Take(12)));
+    }
+
+    /// <summary>
+    /// Verifies that a global string member asks a caller's buffer writer for a buffer of exactly the entry's length once,
+    /// and advances it by that length once, whatever characters a writable value holds, and that a value the writer
+    /// refuses asks for and advances by its key alone.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenAStringMemberIsWritten_ShouldAskTheBufferWriterForTheEntryOnce()
+    {
+        var failures = new List<string>();
+        foreach (string value in PlacedCharacterTexts.Create())
+        {
+            var destination = new RecordingBufferWriter();
+            bool refused = false;
+            try
+            {
+                IniSerializer.Serialize(destination, new One<string> { Value = value });
+            }
+            catch (IniSerializationException ex) when (ex.InnerException?.GetType() == typeof(ArgumentException))
+            {
+                refused = true;
+            }
+
+            int length = destination.WrittenSpan.Length;
+            string calls = string.Join(", ", destination.Calls);
+            string expected = refused ? "GetSpan(6), Advance(6)" : $"GetSpan({length}), Advance({length})";
+            if (calls != expected || refused == Utf8IniWriter.IsWritableValue(value))
+                failures.Add($"{FlatScalarCodecsTests.Show(value)}: {calls}, refused {refused}, expected {expected}");
+        }
+
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures.Take(12)));
+    }
+
+    /// <summary>
+    /// Writes one <c>Value</c> entry, in a section or as a global key, through the writer's public members.
+    /// </summary>
+    /// <param name="destination">The buffer the entry is written to.</param>
+    /// <param name="section">The name of the section, or an empty string for a global key.</param>
+    /// <param name="value">The value.</param>
+    /// <returns>
+    /// The writer's exception when it refuses the value, after the section header and the key are written; otherwise
+    /// <see langword="null" />.
+    /// </returns>
+    private static ArgumentException? WriteEntryThroughWriter(ArrayBufferWriter<byte> destination, string section, string value)
+    {
+        var writer = new Utf8IniWriter(destination);
+        if (section.Length > 0)
+            writer.WriteSectionHeader(section);
+
+        writer.WritePropertyName("Value");
+        ArgumentException? refusal = null;
+        try
+        {
+            writer.WriteString(value);
+        }
+        catch (ArgumentException ex)
+        {
+            refusal = ex;
+        }
+
+        writer.Flush();
+        return refusal;
+    }
+
+    /// <summary>
     /// Runs a generic check once for every scalar type and gathers what each reports.
     /// </summary>
     /// <param name="check">The name of the generic check method, with one type parameter.</param>
