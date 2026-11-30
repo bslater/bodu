@@ -226,6 +226,27 @@ public partial class YamlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that the state a call returns to its thread's cache keeps no reference to a key of a mapping the call
+    /// opened and closed, nested two and three deep, whether the call then succeeded or recorded a reference cycle at a
+    /// shallower depth.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenCallClosedNestedMappings_ShouldNotKeepTheirKeysAlive()
+    {
+        (WeakReference Outer, WeakReference Inner) written = SerializeNestedUnderUnreferencedKeys(failAfter: false);
+        (WeakReference Outer, WeakReference Inner) failed = SerializeNestedUnderUnreferencedKeys(failAfter: true);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.IsFalse(written.Outer.IsAlive);
+        Assert.IsFalse(written.Inner.IsAlive);
+        Assert.IsFalse(failed.Outer.IsAlive);
+        Assert.IsFalse(failed.Inner.IsAlive);
+    }
+
+    /// <summary>
     /// Verifies that a writer created directly, which takes its state from the thread's cache and never returns it,
     /// does not disturb a serializer call made while it is in use or after it.
     /// </summary>
@@ -300,6 +321,37 @@ public partial class YamlSerializerTests
         });
 
         return new WeakReference(key);
+    }
+
+    /// <summary>
+    /// Serializes mappings nested two and three deep under keys this method alone references, then, when asked to, a
+    /// reference cycle at a shallower depth, which fails.
+    /// </summary>
+    /// <param name="failAfter">Whether a reference cycle is written after the nested mappings.</param>
+    /// <returns>Weak references to the keys of the two nested mappings.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference Outer, WeakReference Inner) SerializeNestedUnderUnreferencedKeys(bool failAfter)
+    {
+        string outer = new('o', 3);
+        string inner = new('i', 3);
+        var nested = new Dictionary<string, Dictionary<string, int>> { [outer] = new() { [inner] = 1 } };
+        var root = new Dictionary<string, object> { ["first"] = nested };
+        if (failAfter)
+        {
+            var cycle = new CycleNode { Id = 1 };
+            cycle.Next = cycle;
+            root["second"] = cycle;
+            _ = Assert.ThrowsExactly<YamlSerializationException>(() =>
+            {
+                _ = YamlSerializer.Serialize(root);
+            });
+        }
+        else
+        {
+            Assert.AreEqual("first:\n  ooo:\n    iii: 1\n", YamlSerializer.Serialize(root));
+        }
+
+        return (new WeakReference(outer), new WeakReference(inner));
     }
 
     /// <summary>
