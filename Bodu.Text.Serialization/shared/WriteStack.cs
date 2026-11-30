@@ -5,9 +5,8 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Globalization;
-#if YAML
 using System.Runtime.CompilerServices;
-#endif
+using System.Runtime.InteropServices;
 
 #if TOML
 namespace Bodu.Text.Toml.Serialization;
@@ -254,7 +253,71 @@ internal sealed class YamlWriteStack
     /// <see langword="true" /> when the reference was newly recorded; <see langword="false" /> when it is already being
     /// written, which indicates an object cycle.
     /// </returns>
+    /// <remarks>
+    /// While fewer references than <see cref="ReferenceScanLimit" /> are in progress and the array has room for one
+    /// more, which is nearly always, the reference is compared with each and recorded here, in the caller; anything
+    /// else takes <see cref="TryEnterReferenceSlow" />, which does the same for every depth.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TryEnterReference(object value)
+    {
+        int count = _referenceCount;
+        object?[] references = _references;
+        if (count < ReferenceScanLimit && (uint)count < (uint)references.Length)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (ReferenceEquals(references[i], value))
+                    return false;
+            }
+
+            // The array is the stack's own array of objects, so a reference stored through its element needs no check
+            // of the value's type.
+            Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(references), count) = value;
+            _referenceCount = count + 1;
+            return true;
+        }
+
+        return TryEnterReferenceSlow(value);
+    }
+
+    /// <summary>
+    /// Removes the specified reference-typed value from the references in progress once it has been fully written.
+    /// </summary>
+    /// <param name="value">The reference being exited.</param>
+    /// <remarks>
+    /// The converters exit references in the reverse of the order they entered them, so the value is the last one
+    /// entered and is removed without a search. A value that is not the last one entered is found and removed wherever
+    /// it is, and a value that is not in progress is ignored, as removing it from a set would ignore it.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ExitReference(object value)
+    {
+        int last = _referenceCount - 1;
+        object?[] references = _references;
+        if ((uint)last < (uint)references.Length && ReferenceEquals(references[last], value))
+        {
+            references[last] = null;
+            if (last >= ReferenceScanLimit)
+                _ = _deepReferences!.Remove(value);
+
+            _referenceCount = last;
+            return;
+        }
+
+        ExitReferenceOutOfOrder(value);
+    }
+
+    /// <summary>
+    /// Records that the specified reference-typed value is being written, at any depth, reporting whether it was
+    /// already in progress.
+    /// </summary>
+    /// <param name="value">The reference being entered.</param>
+    /// <returns>
+    /// <see langword="true" /> when the reference was newly recorded; <see langword="false" /> when it is already being
+    /// written, which indicates an object cycle.
+    /// </returns>
+    private bool TryEnterReferenceSlow(object value)
     {
         int count = _referenceCount;
         object?[] references = _references;
@@ -280,31 +343,6 @@ internal sealed class YamlWriteStack
 
         _referenceCount = count + 1;
         return true;
-    }
-
-    /// <summary>
-    /// Removes the specified reference-typed value from the references in progress once it has been fully written.
-    /// </summary>
-    /// <param name="value">The reference being exited.</param>
-    /// <remarks>
-    /// The converters exit references in the reverse of the order they entered them, so the value is the last one
-    /// entered and is removed without a search. A value that is not the last one entered is found and removed wherever
-    /// it is, and a value that is not in progress is ignored, as removing it from a set would ignore it.
-    /// </remarks>
-    internal void ExitReference(object value)
-    {
-        int last = _referenceCount - 1;
-        if (last >= 0 && ReferenceEquals(_references[last], value))
-        {
-            _references[last] = null;
-            if (last >= ReferenceScanLimit)
-                _ = _deepReferences!.Remove(value);
-
-            _referenceCount = last;
-            return;
-        }
-
-        ExitReferenceOutOfOrder(value);
     }
 
 #if TOML
