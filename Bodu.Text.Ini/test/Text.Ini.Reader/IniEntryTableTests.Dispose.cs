@@ -63,6 +63,28 @@ public sealed partial class IniEntryTableTests
     }
 
     /// <summary>
+    /// Verifies that a table that grew beyond the storage a thread keeps, in entries, sections and both sets of buckets,
+    /// leaves the next tables on the thread, small and large, to normalize their own documents alone.
+    /// </summary>
+    [TestMethod]
+    public void Dispose_WhenATableGrewBeyondWhatAThreadKeeps_ShouldLeaveTheNextTablesIntact()
+    {
+        var options = new IniDocumentOptions();
+        byte[] huge = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Range(0, 3000).Select(static i => $"[s{i % 700}]\nk{i}=v{i}\n")));
+        byte[] small = "a=1\n[s1]\nk=2\n"u8.ToArray();
+        byte[] keysOnly = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Range(0, 1500).Select(static i => $"g{i}={i}\n")));
+        byte[] medium = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Range(0, 200).Select(static i => $"[t{i % 30}]\nk{i}=v{i}\n")));
+
+        string[] described = [DescribeTable(huge, options), DescribeTable(small, options), DescribeTable(keysOnly, options), DescribeTable(medium, options), DescribeTable(small, options)];
+
+        Assert.AreEqual(DescribeDocument(huge, options), described[0]);
+        Assert.AreEqual(DescribeDocument(small, options), described[1]);
+        Assert.AreEqual(DescribeDocument(keysOnly, options), described[2]);
+        Assert.AreEqual(DescribeDocument(medium, options), described[3]);
+        Assert.AreEqual(DescribeDocument(small, options), described[4]);
+    }
+
+    /// <summary>
     /// Verifies that a table whose fill threw leaves the next table on the thread to normalize its document alone.
     /// </summary>
     [TestMethod]
