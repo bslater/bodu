@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------------------------------------------
 // <copyright file="TomlSerializerTests.WriteFailurePaths.cs" company="Bodu Pty. Ltd.">
 // Copyright (c) Bodu Pty. Ltd. All rights reserved.
 // </copyright>
@@ -81,6 +81,31 @@ public partial class TomlSerializerTests
         });
 
         Assert.AreEqual("Items[11].First", ex.Path);
+    }
+
+    /// <summary>
+    /// Verifies that a cycle that closes under an empty dictionary key joins the empty segment as the path's join rules
+    /// do: between dots when a segment follows it, and as nothing when it is the last.
+    /// </summary>
+    /// <param name="atTheEntry">Whether the cycle closes at the entry's value itself rather than in a member of it.</param>
+    /// <param name="expected">The expected path.</param>
+    [TestMethod]
+    [DataRow(false, "Map..First")]
+    [DataRow(true, "Map")]
+    public void Serialize_WhenACycleClosesUnderAnEmptyKey_ShouldJoinTheEmptySegment(bool atTheEntry, string expected)
+    {
+        var root = new PathNode { Map = new Dictionary<string, PathNode> { [string.Empty] = new PathNode() } };
+        if (atTheEntry)
+            root.Map[string.Empty] = root;
+        else
+            root.Map[string.Empty].First = root;
+
+        TomlSerializationException ex = Assert.ThrowsExactly<TomlSerializationException>(() =>
+        {
+            _ = TomlSerializer.Serialize(root);
+        });
+
+        Assert.AreEqual(expected, ex.Path);
     }
 
     /// <summary>
