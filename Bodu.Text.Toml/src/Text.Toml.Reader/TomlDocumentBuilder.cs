@@ -59,7 +59,7 @@ internal sealed partial class TomlDocumentBuilder
     private const int MinimumRowCapacity = 16;
 
     /// <summary>The largest number of rows the builder reserves from the source length alone; a larger document grows the store on demand.</summary>
-    private const int MaximumRowEstimate = 1 << 16;
+    private const int MaximumRowEstimate = 1 << 17;
 
     /// <summary>The number of key segments the path stack starts with.</summary>
     private const int InitialSegmentCapacity = 16;
@@ -422,12 +422,20 @@ internal sealed partial class TomlDocumentBuilder
     /// <param name="sourceLength">The UTF-8 source length in bytes.</param>
     /// <returns>The initial row-store capacity.</returns>
     /// <remarks>
-    /// Typical TOML produces roughly one row per sixteen bytes of key/value text. The estimate is clamped to a ceiling
-    /// so a large but sparse document - for example one dominated by long string values - cannot over-reserve the
-    /// store; such a document simply grows it on demand instead.
+    /// <para>
+    /// Typical TOML produces one row per twelve to twenty bytes of key/value text, and a document of tables of short
+    /// values, as a serializer writes, about one per thirteen. The estimate allows one per twelve, so that such a
+    /// document's store is reserved whole: growing a large store copies every row already in it, which for a store of a
+    /// megabyte of rows costs as much as reading a tenth of the document.
+    /// </para>
+    /// <para>
+    /// The estimate is clamped to a ceiling of <see cref="MaximumRowEstimate" /> rows, so a large but sparse document -
+    /// for example one dominated by long string values - cannot over-reserve the store without bound; such a document
+    /// simply grows it on demand instead.
+    /// </para>
     /// </remarks>
-    private static int EstimateRowCapacity(int sourceLength) =>
-        Math.Clamp(sourceLength / 16, MinimumRowCapacity, MaximumRowEstimate);
+    internal static int EstimateRowCapacity(int sourceLength) =>
+        Math.Clamp(sourceLength / 12, MinimumRowCapacity, MaximumRowEstimate);
 
     /// <summary>
     /// Sets the grammar and the depth bound the next parse enforces.
