@@ -33,6 +33,12 @@ public sealed partial class YamlSerializerOptions
     /// <summary>The frozen snapshot of user converters captured when the options became read-only, or <see langword="null" /> while mutable.</summary>
     private FormatConverter[]? _frozenConverters;
 
+    /// <summary>The type of the document root the serializer last wrote, with the converter resolved for it, or <see langword="null" /> before the first write.</summary>
+    private Tuple<Type, FormatConverter>? _lastWriteRoot;
+
+    /// <summary>The pairs of each type of document root the serializer has written and the converter resolved for it, which <see cref="_lastWriteRoot" /> takes its value from; created by the first write.</summary>
+    private ConcurrentDictionary<Type, Tuple<Type, FormatConverter>>? _writeRoots;
+
     /// <summary>
     /// Gets a value indicating whether the options have become read-only.
     /// </summary>
@@ -88,6 +94,40 @@ public sealed partial class YamlSerializerOptions
     /// </remarks>
     internal bool TryGetResolvedConverter(Type typeToConvert, [NotNullWhen(true)] out FormatConverter? converter) =>
         _converterCache.TryGetValue(typeToConvert, out converter);
+
+    /// <summary>
+    /// Resolves the converter for the type of a value the serializer writes at the document root, as
+    /// <see cref="GetConverter" /> resolves it, looking it up only when the type differs from the last root written.
+    /// </summary>
+    /// <param name="typeToConvert">The type of the document root.</param>
+    /// <returns>The concrete converter for the type: the one <see cref="GetConverter" /> returns for it.</returns>
+    /// <exception cref="NotSupportedException">Thrown when no converter handles the type.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when a type-level converter attribute names a type that is not a converter or that has no public
+    /// parameterless constructor, or when the converter a factory creates cannot convert the type.
+    /// </exception>
+    /// <remarks>
+    /// The options cache the converter they resolve for a type and return it on every later call, so the converter
+    /// remembered for the last root is the one a lookup would return. Each type's pair is made once, so writes that
+    /// alternate between root types allocate nothing once each has been written, and a thread that reads the pair while
+    /// another replaces it sees one consistent pair. The serializer makes the options read-only before it asks, as the
+    /// lookup would.
+    /// </remarks>
+    [RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
+    internal FormatConverter GetWriteRootConverter(Type typeToConvert)
+    {
+        Tuple<Type, FormatConverter>? last = _lastWriteRoot;
+        if (last is not null && ReferenceEquals(last.Item1, typeToConvert))
+            return last.Item2;
+
+        ConcurrentDictionary<Type, Tuple<Type, FormatConverter>> roots = _writeRoots ?? InitializeWriteRoots();
+        if (!roots.TryGetValue(typeToConvert, out last))
+            last = roots.GetOrAdd(typeToConvert, Tuple.Create(typeToConvert, GetConverter(typeToConvert)));
+
+        _lastWriteRoot = last;
+        return last.Item2;
+    }
 
     /// <summary>
     /// Freezes the options so their settings can no longer change, capturing the converter list. Called automatically
@@ -177,6 +217,16 @@ public sealed partial class YamlSerializerOptions
         return !created.CanConvert(type)
             ? throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_ConverterCannotConvert, created.GetType(), type))
             : created;
+    }
+
+    /// <summary>
+    /// Creates the map of the document roots written, once, keeping the map another thread created first.
+    /// </summary>
+    /// <returns>The map.</returns>
+    private ConcurrentDictionary<Type, Tuple<Type, FormatConverter>> InitializeWriteRoots()
+    {
+        _ = Interlocked.CompareExchange(ref _writeRoots, new ConcurrentDictionary<Type, Tuple<Type, FormatConverter>>(), null);
+        return _writeRoots!;
     }
 
     /// <summary>

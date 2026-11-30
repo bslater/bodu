@@ -59,7 +59,7 @@ internal static class SerializerEngine
             // than from the deepest recursive frame.
             writer.BeginSerialization(state);
 
-            FormatConverter converter = options.GetConverter(typeof(T));
+            FormatConverter converter = options.GetWriteRootConverter(typeof(T));
             if (converter is TomlConverter<T> typed)
                 typed.WriteValue(writer, value, options);
             else
@@ -79,7 +79,7 @@ internal static class SerializerEngine
         var state = new FormatWriteStack();
         writer.AttachWriteStack(state);
 
-        FormatConverter converter = options.GetConverter(typeof(T));
+        FormatConverter converter = options.GetWriteRootConverter(typeof(T));
         converter.WriteAsObject(writer, value, options);
 
         state.ThrowIfFailed();
