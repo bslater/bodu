@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using Bodu.Text.Serialization;
 using Bodu.Text.Yaml.Document;
 using Bodu.Text.Yaml.Reader;
@@ -243,6 +244,126 @@ public partial class YamlSerializerTests
         string yaml = YamlSerializer.Serialize(new ValueModel<Uri> { Value = new Uri("../docs/index.html#top", UriKind.Relative) });
 
         Assert.AreEqual("Value: ../docs/index.html#top\n", yaml);
+    }
+
+    /// <summary>
+    /// Verifies that a <see cref="DateTime" /> of each kind, the ends of its range and a fraction of a second among
+    /// them, is written as the string scalar its round-trip text is, at the root, as a member, as a nullable member
+    /// and as a sequence element.
+    /// </summary>
+    /// <param name="ticks">The value's ticks.</param>
+    /// <param name="kind">The value's kind.</param>
+    [TestMethod]
+    [DataRow(0L, DateTimeKind.Utc)]
+    [DataRow(0L, DateTimeKind.Local)]
+    [DataRow(0L, DateTimeKind.Unspecified)]
+    [DataRow(638_123_456_789_012_345L, DateTimeKind.Utc)]
+    [DataRow(638_123_456_789_012_345L, DateTimeKind.Local)]
+    [DataRow(638_123_456_789_012_345L, DateTimeKind.Unspecified)]
+    [DataRow(3_155_378_975_999_999_999L, DateTimeKind.Utc)]
+    [DataRow(3_155_378_975_999_999_999L, DateTimeKind.Local)]
+    [DataRow(3_155_378_975_999_999_999L, DateTimeKind.Unspecified)]
+    public void Serialize_WhenDateTime_ShouldWriteRoundTripTextAsStringScalar(long ticks, DateTimeKind kind)
+    {
+        AssertWritesTemporalText(new DateTime(ticks, kind), static value => value.ToString("o", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// Verifies that a <see cref="DateTimeOffset" /> of each sign of offset, whole hours, half and quarter hours and
+    /// the widest offsets among them, at the ends of its range and with a fraction of a second, is written as the
+    /// string scalar its round-trip text is, at the root, as a member, as a nullable member and as a sequence element.
+    /// </summary>
+    /// <param name="ticks">The value's ticks, in its own offset.</param>
+    /// <param name="offsetMinutes">The value's offset from UTC, in minutes.</param>
+    [TestMethod]
+    [DataRow(0L, 0)]
+    [DataRow(0L, -840)]
+    [DataRow(0L, -1)]
+    [DataRow(638_123_456_789_012_345L, 0)]
+    [DataRow(638_123_456_789_012_345L, 600)]
+    [DataRow(638_123_456_789_012_345L, -570)]
+    [DataRow(638_123_456_789_012_345L, 345)]
+    [DataRow(638_123_456_789_012_345L, 840)]
+    [DataRow(638_123_456_789_012_345L, -840)]
+    [DataRow(3_155_378_975_999_999_999L, 0)]
+    [DataRow(3_155_378_975_999_999_999L, 840)]
+    public void Serialize_WhenDateTimeOffset_ShouldWriteRoundTripTextAsStringScalar(long ticks, int offsetMinutes)
+    {
+        AssertWritesTemporalText(new DateTimeOffset(ticks, TimeSpan.FromMinutes(offsetMinutes)), static value => value.ToString("o", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// Verifies that a <see cref="TimeSpan" /> with and without whole days, of either sign, with a fraction of a second
+    /// and at the ends of its range, is written as the string scalar its constant-format text is, at the root, as a
+    /// member, as a nullable member and as a sequence element: double-quoted when it reads as a YAML 1.1 sexagesimal
+    /// number or begins with a sign, plain otherwise.
+    /// </summary>
+    /// <param name="ticks">The value's ticks.</param>
+    [TestMethod]
+    [DataRow(0L)]
+    [DataRow(1L)]
+    [DataRow(54_000_000_000L)]
+    [DataRow(-10_000_000L)]
+    [DataRow(864_000_000_000L)]
+    [DataRow(864_000_000_001L)]
+    [DataRow(-2_160_000_000_000L)]
+    [DataRow(long.MaxValue)]
+    [DataRow(long.MinValue)]
+    public void Serialize_WhenTimeSpan_ShouldWriteConstantTextAsStringScalar(long ticks)
+    {
+        AssertWritesTemporalText(new TimeSpan(ticks), static value => value.ToString());
+    }
+
+    /// <summary>
+    /// Verifies that seeded values of <see cref="DateTime" /> of every kind, <see cref="DateTimeOffset" /> with offsets
+    /// in whole minutes across the permitted range, and <see cref="TimeSpan" /> across its range, are written as the
+    /// string scalars their text is, at the root, as members, as nullable members and as sequence elements.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void Serialize_WhenSeededTemporalValues_ShouldWriteTheirTextAsStringScalars()
+    {
+        var random = new Random(20261130);
+        long margin = TimeSpan.TicksPerHour * 14;
+        for (int i = 0; i < 2_000; i++)
+        {
+            long ticks = random.NextInt64(0, DateTime.MaxValue.Ticks + 1);
+            var kind = (DateTimeKind)random.Next(3);
+            AssertWritesTemporalText(new DateTime(ticks, kind), static value => value.ToString("o", CultureInfo.InvariantCulture));
+
+            long offsetTicks = random.NextInt64(margin, DateTime.MaxValue.Ticks - margin);
+            AssertWritesTemporalText(
+                new DateTimeOffset(offsetTicks, TimeSpan.FromMinutes(random.Next(-840, 841))),
+                static value => value.ToString("o", CultureInfo.InvariantCulture));
+
+            long spanTicks = random.Next(4) switch
+            {
+                0 => random.NextInt64(long.MinValue, long.MaxValue),
+                1 => random.NextInt64(-TimeSpan.TicksPerDay, TimeSpan.TicksPerDay),
+                2 => random.NextInt64(-TimeSpan.TicksPerDay * 3, TimeSpan.TicksPerDay * 3) / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond,
+                _ => random.NextInt64(0, TimeSpan.TicksPerDay * 400),
+            };
+            AssertWritesTemporalText(new TimeSpan(spanTicks), static value => value.ToString());
+        }
+    }
+
+    /// <summary>
+    /// Asserts that a value is written as the string scalar <see cref="YamlScalarReference" /> formats its text as, at
+    /// the root, as a member, as a nullable member and as both elements of a sequence.
+    /// </summary>
+    /// <typeparam name="T">The value's type.</typeparam>
+    /// <param name="value">The value.</param>
+    /// <param name="text">Produces the text the value's converter writes.</param>
+    private static void AssertWritesTemporalText<T>(T value, Func<T, string> text)
+        where T : struct
+    {
+        string scalar = YamlScalarReference.Format(text(value));
+        string label = text(value);
+
+        Assert.AreEqual(scalar + "\n", YamlSerializer.Serialize(value), label);
+        Assert.AreEqual("A: " + scalar + "\n", YamlSerializer.Serialize(new MemberHolder<T> { A = value }), label);
+        Assert.AreEqual("A: " + scalar + "\n", YamlSerializer.Serialize(new MemberHolder<T?> { A = value }), label);
+        Assert.AreEqual("- " + scalar + "\n- " + scalar + "\n", YamlSerializer.Serialize(new List<T> { value, value }), label);
     }
 
     /// <summary>A custom converter that writes every <see cref="int" /> as the plain scalar <c>custom</c>.</summary>
