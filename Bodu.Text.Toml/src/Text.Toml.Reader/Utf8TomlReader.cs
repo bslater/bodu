@@ -1045,12 +1045,12 @@ public ref partial struct Utf8TomlReader
 
                 case TomlScanState.HeaderPath:
                 {
-                    SkipInlineWhitespace();
-                    if (!TryScanKeySegment())
+                    ReadOnlySpan<byte> source = _source;
+                    int pos = _pos;
+                    if (!TryScanKeySegment(source, ref pos))
                         return false;
 
-                    ReadOnlySpan<byte> source = _source;
-                    int pos = SkipBlanks(source, _pos);
+                    pos = SkipBlanks(source, pos);
                     _pos = pos;
                     if ((uint)pos >= (uint)source.Length)
                     {
@@ -1094,12 +1094,12 @@ public ref partial struct Utf8TomlReader
 
                 case TomlScanState.KeyPath:
                 {
-                    SkipInlineWhitespace();
-                    if (!TryScanKeySegment())
+                    ReadOnlySpan<byte> source = _source;
+                    int pos = _pos;
+                    if (!TryScanKeySegment(source, ref pos))
                         return false;
 
-                    ReadOnlySpan<byte> source = _source;
-                    int pos = SkipBlanks(source, _pos);
+                    pos = SkipBlanks(source, pos);
                     _pos = pos;
                     if ((uint)pos < (uint)source.Length)
                     {
@@ -1528,6 +1528,47 @@ public ref partial struct Utf8TomlReader
         SetValueSpan(start, _pos - start);
         _textKind = TomlScalarTextKind.Verbatim;
         _tokenType = TomlTokenType.Comment;
+        return true;
+    }
+
+    /// <summary>
+    /// Skips the blanks at a cursor held in a local and scans the key segment after them, a bare key that ends before
+    /// the end of the buffer in place and any other key through <see cref="TryScanKeySegment()" />, emitting a
+    /// <see cref="TomlTokenType.Key" /> token.
+    /// </summary>
+    /// <param name="source">The source.</param>
+    /// <param name="pos">
+    /// The cursor, which the reader's own need not hold; on return, the offset of the byte after the key.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when the key was scanned; <see langword="false" /> when more data is required.
+    /// </returns>
+    /// <remarks>
+    /// The commonest key, a bare key, is read without a call: its bytes are the ones <see cref="TryScanKeySegment()" />
+    /// reads and its token is the one that method emits. A bare key that reaches the end of the buffer, a quoted key,
+    /// and the absence of a key are left to that method, which decides whether more data is needed or the source is in
+    /// error.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TryScanKeySegment(ReadOnlySpan<byte> source, ref int pos)
+    {
+        int start = SkipBlanks(source, pos);
+        int end = SkipBareKey(source, start);
+        if (end > start && end < source.Length)
+        {
+            BeginToken(start);
+            SetValueSpan(start, end - start);
+            _textKind = TomlScalarTextKind.Verbatim;
+            _tokenType = TomlTokenType.Key;
+            pos = end;
+            return true;
+        }
+
+        _pos = start;
+        if (!TryScanKeySegment())
+            return false;
+
+        pos = _pos;
         return true;
     }
 
