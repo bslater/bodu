@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using Bodu.Text.Serialization;
 using Bodu.Text.Toml.Serialization.Metadata;
 using Bodu.Text.Toml.Writer;
 
@@ -11,6 +12,12 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 
 internal sealed partial class ObjectConverter<T>
 {
+    /// <summary>Whether an instance written may implement <see cref="IOnSerializing" />: <typeparamref name="T" /> implements it, or is not sealed, so a derived type may.</summary>
+    private readonly bool _maySerializing = !typeof(T).IsSealed || typeof(IOnSerializing).IsAssignableFrom(typeof(T));
+
+    /// <summary>Whether an instance written may implement <see cref="IOnSerialized" />: <typeparamref name="T" /> implements it, or is not sealed, so a derived type may.</summary>
+    private readonly bool _maySerialized = !typeof(T).IsSealed || typeof(IOnSerialized).IsAssignableFrom(typeof(T));
+
     /// <summary>The metadata and encoded member keys the converter last wrote with, and the options they were resolved for; <see langword="null" /> until the first write.</summary>
     private WriteCache? _writeCache;
 

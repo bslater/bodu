@@ -172,7 +172,9 @@ internal sealed partial class ObjectConverter<T>
         HashSet<string>? emittedKeys = null;
         try
         {
-            (value as IOnSerializing)?.OnSerializing();
+            // An instance of a sealed type that does not implement a callback's interface cannot, so it is not tested.
+            if (_maySerializing)
+                (value as IOnSerializing)?.OnSerializing();
 
             WriteCache cache = GetWriteCache(options);
             TypeMetadata metadata = cache.Metadata;
@@ -211,7 +213,8 @@ internal sealed partial class ObjectConverter<T>
 
             writer.WriteEndTable();
 
-            (value as IOnSerialized)?.OnSerialized();
+            if (_maySerialized)
+                (value as IOnSerialized)?.OnSerialized();
         }
         finally
         {
