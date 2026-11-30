@@ -265,7 +265,7 @@ public partial class YamlSerializerTests
     [DataRow(3_155_378_975_999_999_999L, DateTimeKind.Unspecified)]
     public void Serialize_WhenDateTime_ShouldWriteRoundTripTextAsStringScalar(long ticks, DateTimeKind kind)
     {
-        AssertWritesTemporalText(new DateTime(ticks, kind), static value => value.ToString("o", CultureInfo.InvariantCulture));
+        AssertWritesTextAsStringScalar(new DateTime(ticks, kind), static value => value.ToString("o", CultureInfo.InvariantCulture));
     }
 
     /// <summary>
@@ -289,7 +289,7 @@ public partial class YamlSerializerTests
     [DataRow(3_155_378_975_999_999_999L, 840)]
     public void Serialize_WhenDateTimeOffset_ShouldWriteRoundTripTextAsStringScalar(long ticks, int offsetMinutes)
     {
-        AssertWritesTemporalText(new DateTimeOffset(ticks, TimeSpan.FromMinutes(offsetMinutes)), static value => value.ToString("o", CultureInfo.InvariantCulture));
+        AssertWritesTextAsStringScalar(new DateTimeOffset(ticks, TimeSpan.FromMinutes(offsetMinutes)), static value => value.ToString("o", CultureInfo.InvariantCulture));
     }
 
     /// <summary>
@@ -311,7 +311,7 @@ public partial class YamlSerializerTests
     [DataRow(long.MinValue)]
     public void Serialize_WhenTimeSpan_ShouldWriteConstantTextAsStringScalar(long ticks)
     {
-        AssertWritesTemporalText(new TimeSpan(ticks), static value => value.ToString());
+        AssertWritesTextAsStringScalar(new TimeSpan(ticks), static value => value.ToString());
     }
 
     /// <summary>
@@ -329,10 +329,10 @@ public partial class YamlSerializerTests
         {
             long ticks = random.NextInt64(0, DateTime.MaxValue.Ticks + 1);
             var kind = (DateTimeKind)random.Next(3);
-            AssertWritesTemporalText(new DateTime(ticks, kind), static value => value.ToString("o", CultureInfo.InvariantCulture));
+            AssertWritesTextAsStringScalar(new DateTime(ticks, kind), static value => value.ToString("o", CultureInfo.InvariantCulture));
 
             long offsetTicks = random.NextInt64(margin, DateTime.MaxValue.Ticks - margin);
-            AssertWritesTemporalText(
+            AssertWritesTextAsStringScalar(
                 new DateTimeOffset(offsetTicks, TimeSpan.FromMinutes(random.Next(-840, 841))),
                 static value => value.ToString("o", CultureInfo.InvariantCulture));
 
@@ -343,7 +343,118 @@ public partial class YamlSerializerTests
                 2 => random.NextInt64(-TimeSpan.TicksPerDay * 3, TimeSpan.TicksPerDay * 3) / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond,
                 _ => random.NextInt64(0, TimeSpan.TicksPerDay * 400),
             };
-            AssertWritesTemporalText(new TimeSpan(spanTicks), static value => value.ToString());
+            AssertWritesTextAsStringScalar(new TimeSpan(spanTicks), static value => value.ToString());
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a <see cref="char" /> is written as the string scalar its one-character text is, at the root, as a
+    /// member, as a nullable member and as a sequence element: plain, double-quoted for an indicator, a digit, white
+    /// space or a control, and escaped.
+    /// </summary>
+    /// <param name="code">The character's code.</param>
+    [TestMethod]
+    [DataRow((int)'a')]
+    [DataRow((int)'Z')]
+    [DataRow((int)'1')]
+    [DataRow((int)':')]
+    [DataRow((int)'#')]
+    [DataRow((int)'-')]
+    [DataRow((int)'~')]
+    [DataRow((int)'y')]
+    [DataRow((int)'n')]
+    [DataRow((int)' ')]
+    [DataRow((int)'"')]
+    [DataRow((int)'\\')]
+    [DataRow((int)'\n')]
+    [DataRow(0)]
+    [DataRow(0x7F)]
+    [DataRow(0x85)]
+    [DataRow(0xA0)]
+    [DataRow(0xE9)]
+    [DataRow(0xFFFF)]
+    public void Serialize_WhenChar_ShouldWriteItsTextAsStringScalar(int code)
+    {
+        AssertWritesTextAsStringScalar((char)code, static value => value.ToString());
+    }
+
+    /// <summary>
+    /// Verifies that a <see cref="char" /> that is a surrogate, which no UTF-8 encoding carries alone, is refused with
+    /// <see cref="ArgumentException" /> naming the <c>value</c> parameter.
+    /// </summary>
+    /// <param name="code">The surrogate's code.</param>
+    [TestMethod]
+    [DataRow(0xD800)]
+    [DataRow(0xDBFF)]
+    [DataRow(0xDC00)]
+    [DataRow(0xDFFF)]
+    public void Serialize_WhenCharIsSurrogate_ShouldThrowArgumentException(int code)
+    {
+        ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            _ = YamlSerializer.Serialize(new MemberHolder<char> { A = (char)code });
+        });
+
+        Assert.AreEqual("value", exception.ParamName);
+    }
+
+    /// <summary>
+    /// Verifies that a <see cref="Guid" /> is written as the string scalar its hyphenated text is, at the root, as a
+    /// member, as a nullable member and as a sequence element, whether its text begins with a digit or a letter.
+    /// </summary>
+    /// <param name="text">The value's hyphenated text.</param>
+    [TestMethod]
+    [DataRow("00000000-0000-0000-0000-000000000000")]
+    [DataRow("12345678-1234-1234-1234-123456789012")]
+    [DataRow("1e123456-1234-1234-1234-123456789abc")]
+    [DataRow("6f9619ff-8b86-d011-b42d-00cf4fc964ff")]
+    [DataRow("ffffffff-ffff-ffff-ffff-ffffffffffff")]
+    public void Serialize_WhenGuid_ShouldWriteItsTextAsStringScalar(string text)
+    {
+        AssertWritesTextAsStringScalar(Guid.Parse(text), static value => value.ToString());
+    }
+
+    /// <summary>
+    /// Verifies that a <see cref="decimal" /> is written as the string scalar its invariant text is, at the root, as a
+    /// member, as a nullable member and as a sequence element: the ends of its range, whole numbers, fractions and the
+    /// finest scale.
+    /// </summary>
+    /// <param name="text">The value's invariant text.</param>
+    [TestMethod]
+    [DataRow("0")]
+    [DataRow("1")]
+    [DataRow("-1")]
+    [DataRow("0.3")]
+    [DataRow("1.50")]
+    [DataRow("-0.0000000000000000000000000001")]
+    [DataRow("79228162514264337593543950335")]
+    [DataRow("-79228162514264337593543950335")]
+    [DataRow("7.9228162514264337593543950335")]
+    public void Serialize_WhenDecimal_ShouldWriteItsTextAsStringScalar(string text)
+    {
+        AssertWritesTextAsStringScalar(decimal.Parse(text, CultureInfo.InvariantCulture), static value => value.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// Verifies that seeded values of <see cref="char" />, <see cref="Guid" /> and <see cref="decimal" /> are written as
+    /// the string scalars their text is, at the root, as members, as nullable members and as sequence elements.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void Serialize_WhenSeededCharGuidAndDecimalValues_ShouldWriteTheirTextAsStringScalars()
+    {
+        var random = new Random(20261201);
+        for (int i = 0; i < 2_000; i++)
+        {
+            var character = (char)random.Next(0, 0x10000);
+            if (!char.IsSurrogate(character))
+                AssertWritesTextAsStringScalar(character, static value => value.ToString());
+
+            var guid = new Guid(random.Next(), (short)random.Next(), (short)random.Next(), (byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256));
+            AssertWritesTextAsStringScalar(guid, static value => value.ToString());
+
+            var number = new decimal(random.Next(), random.Next(), random.Next(), random.Next(2) == 0, (byte)random.Next(29));
+            AssertWritesTextAsStringScalar(number, static value => value.ToString(CultureInfo.InvariantCulture));
         }
     }
 
@@ -354,7 +465,7 @@ public partial class YamlSerializerTests
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The value.</param>
     /// <param name="text">Produces the text the value's converter writes.</param>
-    private static void AssertWritesTemporalText<T>(T value, Func<T, string> text)
+    private static void AssertWritesTextAsStringScalar<T>(T value, Func<T, string> text)
         where T : struct
     {
         string scalar = YamlScalarReference.Format(text(value));
