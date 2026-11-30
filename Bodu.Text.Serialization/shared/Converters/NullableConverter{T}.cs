@@ -20,7 +20,7 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// a present value and forwards it to the underlying converter.
 /// </remarks>
 internal sealed class NullableConverter<T>
-    : SharedConverter<T?>
+    : SharedConverter<T?>, IUnderlyingConverter
     where T : struct
 {
     /// <summary>The converter for the underlying type.</summary>
@@ -38,6 +38,9 @@ internal sealed class NullableConverter<T>
         ThrowHelper.ThrowIfNull(inner);
         _inner = new TypedConverter<T>(inner);
     }
+
+    /// <inheritdoc />
+    FormatConverter IUnderlyingConverter.UnderlyingConverter => _inner.Converter;
 
     /// <inheritdoc />
     public override T? Read(ref FormatReader reader, Type typeToConvert, FormatOptions options) =>

@@ -599,35 +599,80 @@ internal sealed partial class TomlDocumentBuilder
                 return table;
             }
 
+            default:
+                return AddRow(CreateScalarRow(ref lexer));
+        }
+    }
+
+    /// <summary>
+    /// Creates the row the store holds for the scalar whose token is current: its kind, its token type, its packed
+    /// value, and where it begins.
+    /// </summary>
+    /// <param name="lexer">The lexer positioned on a scalar token.</param>
+    /// <returns>The scalar's row, linked to no parent and named by no key.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the current token is not a scalar, which reads as a local time.
+    /// </exception>
+    /// <remarks>
+    /// This is the one place a scalar token becomes a row, so a row the serializer creates to read a value without
+    /// building the store holds exactly what the store's row for the same token would.
+    /// </remarks>
+    internal static TomlReaderRow CreateScalarRow(ref Utf8TomlReader lexer)
+    {
+        switch (lexer.TokenType)
+        {
             case TomlTokenType.String:
-                return NewScalar(TomlTokenType.String, lexer.TokenStartIndex, bits: TomlReaderRow.PackStringSpan(lexer.ValueStart, lexer.ValueLength, lexer.HasEscapes));
+                return ScalarRow(TomlTokenType.String, lexer.TokenStartIndex, bits: TomlReaderRow.PackStringSpan(lexer.ValueStart, lexer.ValueLength, lexer.HasEscapes));
 
             case TomlTokenType.Integer:
-                return NewScalar(TomlTokenType.Integer, lexer.TokenStartIndex, bits: lexer.GetInt64());
+                return ScalarRow(TomlTokenType.Integer, lexer.TokenStartIndex, bits: lexer.GetInt64());
 
             case TomlTokenType.Float:
-                return NewScalar(TomlTokenType.Float, lexer.TokenStartIndex, bits: BitConverter.DoubleToInt64Bits(lexer.GetDouble()));
+                return ScalarRow(TomlTokenType.Float, lexer.TokenStartIndex, bits: BitConverter.DoubleToInt64Bits(lexer.GetDouble()));
 
             case TomlTokenType.Boolean:
-                return NewScalar(TomlTokenType.Boolean, lexer.TokenStartIndex, bits: lexer.GetBoolean() ? 1L : 0L);
+                return ScalarRow(TomlTokenType.Boolean, lexer.TokenStartIndex, bits: lexer.GetBoolean() ? 1L : 0L);
 
             case TomlTokenType.OffsetDateTime:
             {
                 DateTimeOffset dateTimeOffset = lexer.GetDateTimeOffset();
-                return NewScalar(TomlTokenType.OffsetDateTime, lexer.TokenStartIndex, bits: dateTimeOffset.Ticks, offsetMinutes: (short)(dateTimeOffset.Offset.Ticks / TimeSpan.TicksPerMinute));
+                return ScalarRow(TomlTokenType.OffsetDateTime, lexer.TokenStartIndex, bits: dateTimeOffset.Ticks, offsetMinutes: (short)(dateTimeOffset.Offset.Ticks / TimeSpan.TicksPerMinute));
             }
 
             case TomlTokenType.LocalDateTime:
-                return NewScalar(TomlTokenType.LocalDateTime, lexer.TokenStartIndex, bits: lexer.GetDateTime().Ticks);
+                return ScalarRow(TomlTokenType.LocalDateTime, lexer.TokenStartIndex, bits: lexer.GetDateTime().Ticks);
 
             case TomlTokenType.LocalDate:
-                return NewScalar(TomlTokenType.LocalDate, lexer.TokenStartIndex, bits: lexer.GetDateOnly().DayNumber);
+                return ScalarRow(TomlTokenType.LocalDate, lexer.TokenStartIndex, bits: lexer.GetDateOnly().DayNumber);
 
             case TomlTokenType.LocalTime:
             default:
-                return NewScalar(TomlTokenType.LocalTime, lexer.TokenStartIndex, bits: lexer.GetTimeOnly().Ticks);
+                return ScalarRow(TomlTokenType.LocalTime, lexer.TokenStartIndex, bits: lexer.GetTimeOnly().Ticks);
         }
     }
+
+    /// <summary>
+    /// Creates a scalar row.
+    /// </summary>
+    /// <param name="tokenType">The token type that classifies the scalar.</param>
+    /// <param name="offset">The source byte offset at which the scalar begins.</param>
+    /// <param name="bits">The packed payload: a value-type scalar's value, or a string scalar's content span.</param>
+    /// <param name="offsetMinutes">The UTC offset in whole minutes for an offset date-time; otherwise zero.</param>
+    /// <returns>The scalar's row.</returns>
+    /// <remarks>
+    /// A scalar's payload shares its bytes with a container's child links, so only the scalar's own fields are set, and
+    /// every other field is zero.
+    /// </remarks>
+    private static TomlReaderRow ScalarRow(TomlTokenType tokenType, int offset, long bits, short offsetMinutes = 0) =>
+        new()
+        {
+            Kind = TomlReaderNodeKind.Scalar,
+            TokenType = tokenType,
+            ScalarBits = bits,
+            ScalarOffsetMinutes = offsetMinutes,
+            Offset = offset,
+            NextSibling = -1,
+        };
 
     /// <summary>
     /// Records entry into a nested array or inline table and enforces the maximum nesting depth.
@@ -887,28 +932,6 @@ internal sealed partial class TomlDocumentBuilder
             Offset = offset,
             FirstChild = -1,
             LastChild = -1,
-            NextSibling = -1,
-        });
-    }
-
-    /// <summary>
-    /// Appends a scalar row to the store and returns its index.
-    /// </summary>
-    /// <param name="tokenType">The token type that classifies the scalar.</param>
-    /// <param name="offset">The source byte offset at which the scalar begins.</param>
-    /// <param name="bits">The packed payload: a value-type scalar's value, or a string scalar's content span.</param>
-    /// <param name="offsetMinutes">The UTC offset in whole minutes for an offset date-time; otherwise zero.</param>
-    /// <returns>The row index of the new scalar.</returns>
-    private int NewScalar(TomlTokenType tokenType, int offset, long bits = 0L, short offsetMinutes = 0)
-    {
-        // A scalar's payload shares its bytes with a container's child links, so only the scalar's own fields are set.
-        return AddRow(new TomlReaderRow
-        {
-            Kind = TomlReaderNodeKind.Scalar,
-            TokenType = tokenType,
-            ScalarBits = bits,
-            ScalarOffsetMinutes = offsetMinutes,
-            Offset = offset,
             NextSibling = -1,
         });
     }

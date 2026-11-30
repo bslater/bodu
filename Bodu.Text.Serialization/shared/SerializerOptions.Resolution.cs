@@ -72,6 +72,24 @@ public sealed partial class YamlSerializerOptions
     }
 
     /// <summary>
+    /// Attempts to get the converter already resolved for the specified type, without resolving one.
+    /// </summary>
+    /// <param name="typeToConvert">The type whose converter to get.</param>
+    /// <param name="converter">
+    /// When this method returns <see langword="true" />, the converter <see cref="GetConverter" /> returns for the
+    /// type.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when a converter for the type has been resolved; otherwise <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// The lookup reads the cache alone, so it runs no converter, factory or attribute code and leaves the options as
+    /// they are.
+    /// </remarks>
+    internal bool TryGetResolvedConverter(Type typeToConvert, [NotNullWhen(true)] out FormatConverter? converter) =>
+        _converterCache.TryGetValue(typeToConvert, out converter);
+
+    /// <summary>
     /// Freezes the options so their settings can no longer change, capturing the converter list. Called automatically
     /// before the first serialization or deserialization.
     /// </summary>

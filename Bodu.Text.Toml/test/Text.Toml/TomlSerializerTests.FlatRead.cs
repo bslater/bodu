@@ -8,17 +8,20 @@ using System.Globalization;
 using System.Reflection;
 using System.Text;
 using Bodu.Text.Serialization;
+using Bodu.Text.Toml.Serialization.Converters;
 
 namespace Bodu.Text.Toml;
 
 /// <summary>
-/// Verifies what reading a document of key/value pairs into a type whose members are all scalars does when the options
-/// have read the type before: it binds what a first read binds and throws what a first read throws, runs no code of the
-/// caller's until the whole document has been read, and does so on every thread and at every depth.
+/// Verifies the flat read: a document of key/value pairs read straight from the lexer into a type whose members are
+/// all scalars, once the options have read the type before. It binds what the row store binds and throws what the row
+/// store throws, runs no code of the caller's until the whole document has been read, and leaves every document it
+/// cannot read to the row store, on every thread and at every depth.
 /// </summary>
 /// <remarks>
-/// Each comparison reads a document twice: through options that have never read the type, and through options that
-/// have.
+/// Each comparison reads a document twice: through options that have never read the type, which read it through the
+/// row store, and through options that have, which read it through the flat read when it can. A comparison also asks
+/// the flat read directly whether it reads the document, so that every row is known to take the path it tests.
 /// </remarks>
 public partial class TomlSerializerTests
 {
@@ -75,7 +78,7 @@ public partial class TomlSerializerTests
     [DataRow("Shade = \"4\"\nMaybeShade = 1\n", DisplayName = "enumeration numbers")]
     public void Deserialize_WhenFlatReadReadsTheDocument_ShouldBindWhatTheRowStoreBinds(string toml)
     {
-        AssertFlatReadMatchesRowStore<FlatReadModel>(toml, () => new TomlSerializerOptions());
+        AssertFlatReadMatchesRowStore<FlatReadModel>(toml, expectFlatRead: true, () => new TomlSerializerOptions());
     }
 
     /// <summary>
@@ -94,7 +97,7 @@ public partial class TomlSerializerTests
     [DataRow("a = 1\nb = 2\nc = 3\nd = 4\ne = 5\nf = 6\ng = 7\nh = 8\ni = 9\nCount = 10\n", DisplayName = "nine unmapped keys")]
     public void Deserialize_WhenFlatReadDeclinesTheDocument_ShouldBindWhatTheRowStoreBinds(string toml)
     {
-        AssertFlatReadMatchesRowStore<FlatReadModel>(toml, () => new TomlSerializerOptions());
+        AssertFlatReadMatchesRowStore<FlatReadModel>(toml, expectFlatRead: false, () => new TomlSerializerOptions());
     }
 
     /// <summary>
@@ -124,7 +127,7 @@ public partial class TomlSerializerTests
     [DataRow("Count = 1\nFlag = 1\n", false, DisplayName = "integer for a Boolean")]
     public void Deserialize_WhenDocumentIsInvalid_ShouldThrowWhatTheRowStoreThrowsBeforeTypeCodeRuns(string toml, bool formatError)
     {
-        AssertFlatReadMatchesRowStore<FlatReadModel>(toml, () => new TomlSerializerOptions());
+        AssertFlatReadMatchesRowStore<FlatReadModel>(toml, expectFlatRead: false, () => new TomlSerializerOptions());
 
         TomlSerializerOptions options = WarmFlatReadOptions<FlatReadModel>(new TomlSerializerOptions());
         TakeFlatReadLog();
@@ -147,12 +150,13 @@ public partial class TomlSerializerTests
     /// binds what it binds when the member is present.
     /// </summary>
     /// <param name="toml">The document.</param>
+    /// <param name="expectFlatRead">Whether the flat read reads the document.</param>
     [TestMethod]
-    [DataRow("Count = 1\nName = \"n\"\n", DisplayName = "present")]
-    [DataRow("Count = 1\n", DisplayName = "missing")]
-    public void Deserialize_WhenTypeHasARequiredMember_ShouldDoWhatTheRowStoreDoes(string toml)
+    [DataRow("Count = 1\nName = \"n\"\n", true, DisplayName = "present")]
+    [DataRow("Count = 1\n", false, DisplayName = "missing")]
+    public void Deserialize_WhenTypeHasARequiredMember_ShouldDoWhatTheRowStoreDoes(string toml, bool expectFlatRead)
     {
-        AssertFlatReadMatchesRowStore<FlatReadRequiredModel>(toml, () => new TomlSerializerOptions());
+        AssertFlatReadMatchesRowStore<FlatReadRequiredModel>(toml, expectFlatRead, () => new TomlSerializerOptions());
     }
 
     /// <summary>
@@ -163,6 +167,7 @@ public partial class TomlSerializerTests
     {
         AssertFlatReadMatchesRowStore<FlatReadModel>(
             "Count = 1\nStray = 2\n",
+            expectFlatRead: false,
             () => new TomlSerializerOptions { UnmappedMemberHandling = UnmappedMemberHandling.Disallow });
     }
 
@@ -171,12 +176,13 @@ public partial class TomlSerializerTests
     /// them, and two keys that differ only in case and match one member throw what the row store throws.
     /// </summary>
     /// <param name="toml">The document.</param>
+    /// <param name="expectFlatRead">Whether the flat read reads the document.</param>
     [TestMethod]
-    [DataRow("count = 1\nTEXT = \"upper\"\n", DisplayName = "keys in other case")]
-    [DataRow("Count = 1\ncount = 2\n", DisplayName = "one member twice in two cases")]
-    public void Deserialize_WhenOptionsIgnoreCase_ShouldDoWhatTheRowStoreDoes(string toml)
+    [DataRow("count = 1\nTEXT = \"upper\"\n", true, DisplayName = "keys in other case")]
+    [DataRow("Count = 1\ncount = 2\n", false, DisplayName = "one member twice in two cases")]
+    public void Deserialize_WhenOptionsIgnoreCase_ShouldDoWhatTheRowStoreDoes(string toml, bool expectFlatRead)
     {
-        AssertFlatReadMatchesRowStore<FlatReadModel>(toml, () => new TomlSerializerOptions { PropertyNameCaseInsensitive = true });
+        AssertFlatReadMatchesRowStore<FlatReadModel>(toml, expectFlatRead, () => new TomlSerializerOptions { PropertyNameCaseInsensitive = true });
     }
 
     /// <summary>
@@ -186,17 +192,17 @@ public partial class TomlSerializerTests
     [TestMethod]
     public void Deserialize_WhenTypeIsARecordAStructOrHasAField_ShouldBindWhatTheRowStoreBinds()
     {
-        AssertFlatReadMatchesRowStore<FlatReadRecord>("Count = 9\nName = \"rec\"\nNote = \"after\"\n", () => new TomlSerializerOptions());
-        AssertFlatReadMatchesRowStore<FlatReadRecord>("Name = \"defaults the count\"\n", () => new TomlSerializerOptions());
-        AssertFlatReadMatchesRowStore<FlatReadRecord>("Note = \"no name, which the constructor requires\"\n", () => new TomlSerializerOptions());
-        AssertFlatReadMatchesRowStore<FlatReadPoint>("X = 1\nY = 2\n", () => new TomlSerializerOptions());
-        AssertFlatReadMatchesRowStore<FlatReadPoint>("Y = 2\n", () => new TomlSerializerOptions());
-        AssertFlatReadMatchesRowStore<FlatReadFieldModel>("Value = 3\nCount = 4\n", () => new TomlSerializerOptions { IncludeFields = true });
+        AssertFlatReadMatchesRowStore<FlatReadRecord>("Count = 9\nName = \"rec\"\nNote = \"after\"\n", expectFlatRead: true, () => new TomlSerializerOptions());
+        AssertFlatReadMatchesRowStore<FlatReadRecord>("Name = \"defaults the count\"\n", expectFlatRead: true, () => new TomlSerializerOptions());
+        AssertFlatReadMatchesRowStore<FlatReadRecord>("Note = \"no name, which the constructor requires\"\n", expectFlatRead: false, () => new TomlSerializerOptions());
+        AssertFlatReadMatchesRowStore<FlatReadPoint>("X = 1\nY = 2\n", expectFlatRead: true, () => new TomlSerializerOptions());
+        AssertFlatReadMatchesRowStore<FlatReadPoint>("Y = 2\n", expectFlatRead: true, () => new TomlSerializerOptions());
+        AssertFlatReadMatchesRowStore<FlatReadFieldModel>("Value = 3\nCount = 4\n", expectFlatRead: true, () => new TomlSerializerOptions { IncludeFields = true });
     }
 
     /// <summary>
-    /// Verifies that a deserialization the type's code starts, while another document of the same type is being bound,
-    /// binds its own document, and the outer one binds its own.
+    /// Verifies that a deserialization the type's code starts, while the flat read of another document of the same
+    /// type binds it, binds its own document, and the outer one binds its own.
     /// </summary>
     [TestMethod]
     public void Deserialize_WhenTypeCodeDeserializesTheSameType_ShouldBindBothDocuments()
@@ -204,8 +210,8 @@ public partial class TomlSerializerTests
         var options = new TomlSerializerOptions();
         _ = TomlSerializer.Deserialize<FlatReadReentrantModel>("Count = 1\n", options);
 
-        FlatReadReentrantModel outer = TomlSerializer.Deserialize<FlatReadReentrantModel>("Count = 2\nInner = \"Count = 3\"\n", options);
-        Assert.AreEqual(2, outer.Count);
+        Assert.IsTrue(ObjectConverter<FlatReadReentrantModel>.TryDeserializeFlat("Count = 2\nInner = \"Count = 3\"\n"u8, options, out FlatReadReentrantModel? outer));
+        Assert.AreEqual(2, outer!.Count);
         Assert.AreEqual(3, outer.Nested!.Count);
         Assert.IsNull(outer.Nested.Nested);
     }
@@ -263,12 +269,13 @@ public partial class TomlSerializerTests
 
     /// <summary>
     /// Asserts that a document binds or throws, through options that have read the type before, what it binds or
-    /// throws through options that have not.
+    /// throws through options that have not, and that the flat read reads it or declines it as expected.
     /// </summary>
     /// <typeparam name="T">The type to read.</typeparam>
     /// <param name="toml">The document.</param>
+    /// <param name="expectFlatRead">Whether the flat read is expected to read the document.</param>
     /// <param name="createOptions">Creates options that have not read the type.</param>
-    private static void AssertFlatReadMatchesRowStore<T>(string toml, Func<TomlSerializerOptions> createOptions)
+    private static void AssertFlatReadMatchesRowStore<T>(string toml, bool expectFlatRead, Func<TomlSerializerOptions> createOptions)
     {
         string rowStore = DescribeFlatRead(() => TomlSerializer.Deserialize<T>(toml, createOptions()));
 
@@ -276,6 +283,10 @@ public partial class TomlSerializerTests
         for (int i = 0; i < 3; i++)
             Assert.AreEqual(rowStore, DescribeFlatRead(() => TomlSerializer.Deserialize<T>(toml, options)), toml);
 
+        TomlSerializerOptions probe = WarmFlatReadOptions<T>(createOptions());
+        byte[] utf8 = Encoding.UTF8.GetBytes(toml);
+        Assert.AreEqual(expectFlatRead, ObjectConverter<T>.TryDeserializeFlat(utf8, probe, out _), toml);
+        TakeFlatReadLog();
     }
 
     /// <summary>

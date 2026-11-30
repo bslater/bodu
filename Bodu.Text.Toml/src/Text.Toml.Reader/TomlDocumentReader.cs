@@ -224,6 +224,38 @@ public ref partial struct TomlDocumentReader
     }
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="TomlDocumentReader" /> struct over a store of one scalar row, which
+    /// the caller rewrites for each value and positions the reader on with <see cref="PositionOnScalar" />.
+    /// </summary>
+    /// <param name="scalar">
+    /// The store, whose one row the caller writes as <see cref="TomlDocumentBuilder.CreateScalarRow" /> creates it.
+    /// </param>
+    /// <param name="source">The UTF-8 source bytes the row refers to.</param>
+    /// <remarks>
+    /// A scalar converter reads a value through the current token's row and the source alone, so it reads a value
+    /// through this reader exactly as it reads the same value from a parsed document's store. The reader has no
+    /// container to walk: it is never asked for another token, and <see cref="Read" /> on it returns
+    /// <see langword="false" />.
+    /// </remarks>
+    internal TomlDocumentReader(TomlReaderRow[] scalar, ReadOnlySpan<byte> source)
+    {
+        _source = source;
+        _keyStrings = null;
+        _escapedKeys = null;
+        _keyOffsets = null;
+        _keyOffsetCount = 0;
+        _rows = scalar;
+        _workspace = null;
+        _ownedSource = null;
+        _stack = [];
+        _depth = 0;
+        _started = true;
+        _tokenType = TomlTokenType.None;
+        _offset = 0;
+        _currentRow = -1;
+    }
+
+    /// <summary>
     /// Gets the kind of the current token.
     /// </summary>
     /// <value>
@@ -323,6 +355,19 @@ public ref partial struct TomlDocumentReader
 
         utf8Name = _rows[_currentRow].GetKey(_source, _escapedKeys);
         return true;
+    }
+
+    /// <summary>
+    /// Positions a reader over a store of one scalar row on that row, as the token of the value it holds.
+    /// </summary>
+    /// <remarks>
+    /// The token is the one <see cref="Read" /> emits for the same row of a parsed document's store: the row's token
+    /// type, where the value begins, and the row itself.
+    /// </remarks>
+    internal void PositionOnScalar()
+    {
+        ref readonly TomlReaderRow row = ref _rows[0];
+        SetToken(row.TokenType, row.Offset, 0);
     }
 
     /// <summary>

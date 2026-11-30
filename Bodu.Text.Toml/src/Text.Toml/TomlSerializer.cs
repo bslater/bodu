@@ -10,6 +10,7 @@ using System.Globalization;
 using System.Text;
 using Bodu.Text.Toml.Reader;
 using Bodu.Text.Toml.Serialization;
+using Bodu.Text.Toml.Serialization.Converters;
 using Bodu.Text.Toml.Writer;
 
 namespace Bodu.Text.Toml;
@@ -178,6 +179,12 @@ public static class TomlSerializer
     public static T Deserialize<T>(ReadOnlySpan<byte> utf8Toml, TomlSerializerOptions? options = null)
     {
         TomlSerializerOptions effective = options ?? s_defaultOptions;
+
+        // A type whose members are all scalars, read before with these options, is read straight from the lexer when
+        // the document is a list of key/value pairs; the flat read runs no caller code until the whole document has
+        // been read, and declines every document it cannot read as the row store would, which is then read below.
+        if (ObjectConverter<T>.TryDeserializeFlat(utf8Toml, effective, out T? flat))
+            return flat;
 
         // The reader walks the parse's pooled buffers in place. What the binder keeps holds none of them - a document
         // or element it materializes copies its value out of the read - so they go back to the pools when the value is
