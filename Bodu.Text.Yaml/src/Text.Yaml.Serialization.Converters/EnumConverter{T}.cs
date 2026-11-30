@@ -6,6 +6,8 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text;
 using Bodu.Text.Serialization;
 using Bodu.Text.Yaml.Reader;
 using Bodu.Text.Yaml.Writer;
@@ -67,6 +69,12 @@ internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAcces
     : YamlConverter<T>, IEnumKeyConverter<T>
     where T : struct, Enum
 {
+    /// <summary>The largest member value, as its bits, for which members are looked up by value in <see cref="_memberScalarsByValue" />.</summary>
+    private const ulong MaxMemberValueIndexed = 63;
+
+    /// <summary>The longest wire name, in UTF-8 bytes, that <see cref="_utf8WireNames" /> holds.</summary>
+    private const int MaxUtf8WireNameLength = 64;
+
     /// <summary>The naming policy applied to member names, or <see langword="null" /> to use member names unchanged.</summary>
     private readonly NamingPolicy? _namingPolicy;
 
@@ -82,8 +90,20 @@ internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAcces
     /// <summary>Reads and writes the keys of a dictionary keyed by <typeparamref name="T" />.</summary>
     private readonly EnumKeyConverter<T> _keys;
 
-    /// <summary>The scalar each member is written as by name, its wire name formatted once as <see cref="Utf8YamlWriter.WriteString(string)" /> formats it; a member whose wire name holds an unpaired surrogate has none, and is written through <see cref="Utf8YamlWriter.WriteString(string)" />, which rejects it.</summary>
-    private readonly Dictionary<T, string> _memberScalars = [];
+    /// <summary>The scalar each member is written as by name, its wire name formatted once as <see cref="Utf8YamlWriter.WriteString(string)" /> formats it, with the scalar's UTF-8 bytes; a member whose wire name holds an unpaired surrogate has none, and is written through <see cref="Utf8YamlWriter.WriteString(string)" />, which rejects it.</summary>
+    private readonly Dictionary<T, YamlEncodedKey> _memberScalars = [];
+
+    /// <summary>The scalars of <see cref="_memberScalars" /> at the index of each member's value, when no member's value exceeds <see cref="MaxMemberValueIndexed" />; otherwise <see langword="null" />, and the scalars are looked up in the dictionary.</summary>
+    private readonly YamlEncodedKey?[]? _memberScalarsByValue;
+
+    /// <summary>The UTF-8 bytes of the members' wire names, of at most <see cref="MaxUtf8WireNameLength" /> bytes, that decode back to the name, in order of length.</summary>
+    private readonly byte[][] _utf8WireNames;
+
+    /// <summary>The value each wire name of <see cref="_utf8WireNames" /> binds, at the same index.</summary>
+    private readonly T[] _utf8WireNameValues;
+
+    /// <summary>The index in <see cref="_utf8WireNames" /> of the first name of each length in bytes, with one more entry that ends the last length.</summary>
+    private readonly int[] _utf8WireNameStarts;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EnumConverter{T}" /> class that applies no naming policy, accepts
@@ -123,11 +143,29 @@ internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAcces
         _names = new EnumNameTable<T>(namingPolicy);
         _keys = new EnumKeyConverter<T>(_names, allowIntegerValues);
 
+        var wireNames = new List<KeyValuePair<byte[], T>>();
+        var named = new HashSet<string>(StringComparer.Ordinal);
         foreach (T member in Enum.GetValues<T>())
         {
-            if (_names.TryFormat(member, out string name) && Utf8YamlWriter.TryFormatStringScalar(name, out string? scalar))
+            if (!_names.TryFormat(member, out string name))
+                continue;
+
+            if (YamlEncodedKey.TryCreate(name) is { } scalar)
                 _memberScalars[member] = scalar;
+
+            // A wire name binds the value the name table holds for it, which a later member sharing the name decides.
+            byte[] utf8 = Encoding.UTF8.GetBytes(name);
+            if (named.Add(name)
+                && utf8.Length <= MaxUtf8WireNameLength
+                && string.Equals(Encoding.UTF8.GetString(utf8), name, StringComparison.Ordinal)
+                && _names.TryParse(name, out T bound))
+            {
+                wireNames.Add(new KeyValuePair<byte[], T>(utf8, bound));
+            }
         }
+
+        _memberScalarsByValue = IndexScalarsByValue(_memberScalars);
+        IndexWireNames(wireNames, out _utf8WireNames, out _utf8WireNameValues, out _utf8WireNameStarts);
     }
 
     /// <inheritdoc />
@@ -149,6 +187,11 @@ internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAcces
             throw new YamlSerializationException(string.Format(
                 CultureInfo.CurrentCulture, YamlResourceStrings.Op_Invalid_EnumFloatNotAllowed, typeof(T)));
         }
+
+        // A string whose UTF-8 bytes are a wire name's decodes to that name, which binds as the name table binds the text,
+        // so it is bound without being decoded.
+        if (reader.TryGetStringUtf8(out ReadOnlySpan<byte> utf8) && TryReadWireName(utf8, out T member))
+            return member;
 
         string text = ScalarCoercion.ReaderScalarText(ref reader);
         if (_names.TryParse(text, out T named))
@@ -177,10 +220,10 @@ internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAcces
         }
 
         // A member is written as the scalar its wire name was formatted as once, which is the scalar WriteString would
-        // format the name as.
-        if (_memberScalars.TryGetValue(value, out string? scalar))
+        // format the name as, from that scalar's UTF-8 bytes.
+        if (TryGetMemberScalar(value, out YamlEncodedKey? scalar))
         {
-            writer.WriteFormattedString(scalar);
+            writer.WriteFormattedString(scalar.Utf8, scalar.Scalar.Length);
             return;
         }
 
@@ -193,6 +236,127 @@ internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAcces
         }
 
         writer.WriteString(text);
+    }
+
+    /// <summary>
+    /// Arranges the members' scalars by value, when every member's value is small enough to index an array.
+    /// </summary>
+    /// <param name="scalars">The scalar of each member that has one.</param>
+    /// <returns>
+    /// The scalars at the index of their members' values, <see langword="null" /> where a value has none; or
+    /// <see langword="null" /> when a member's value exceeds <see cref="MaxMemberValueIndexed" />.
+    /// </returns>
+    private static YamlEncodedKey?[]? IndexScalarsByValue(Dictionary<T, YamlEncodedKey> scalars)
+    {
+        ulong largest = 0;
+        foreach (T member in Enum.GetValues<T>())
+        {
+            ulong bits = ToBits(member);
+            if (bits > MaxMemberValueIndexed)
+                return null;
+
+            largest = Math.Max(largest, bits);
+        }
+
+        var byValue = new YamlEncodedKey?[largest + 1];
+        foreach (KeyValuePair<T, YamlEncodedKey> entry in scalars)
+            byValue[ToBits(entry.Key)] = entry.Value;
+
+        return byValue;
+    }
+
+    /// <summary>
+    /// Arranges the wire names' UTF-8 bytes in order of length, with the index of the first name of each length.
+    /// </summary>
+    /// <param name="wireNames">The UTF-8 bytes of each wire name, with the value it binds.</param>
+    /// <param name="names">When this method returns, the names in order of length.</param>
+    /// <param name="values">When this method returns, the value each name binds, at the name's index.</param>
+    /// <param name="starts">
+    /// When this method returns, the index of the first name of each length, with one more entry that ends the last.
+    /// </param>
+    private static void IndexWireNames(List<KeyValuePair<byte[], T>> wireNames, out byte[][] names, out T[] values, out int[] starts)
+    {
+        wireNames.Sort(static (left, right) => left.Key.Length.CompareTo(right.Key.Length));
+        int longest = wireNames.Count == 0 ? -1 : wireNames[^1].Key.Length;
+        names = new byte[wireNames.Count][];
+        values = new T[wireNames.Count];
+        starts = new int[longest + 2];
+        for (int i = 0; i < wireNames.Count; i++)
+        {
+            names[i] = wireNames[i].Key;
+            values[i] = wireNames[i].Value;
+            starts[wireNames[i].Key.Length + 1] = i + 1;
+        }
+
+        // A length no name has starts where the shorter names end.
+        for (int length = 1; length < starts.Length; length++)
+            starts[length] = Math.Max(starts[length], starts[length - 1]);
+    }
+
+    /// <summary>
+    /// Gets the value of <typeparamref name="T" /> as the bits of its underlying type, widened without sign extension.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The value's bits.</returns>
+    private static ulong ToBits(T value) => Unsafe.SizeOf<T>() switch
+    {
+        1 => Unsafe.As<T, byte>(ref value),
+        2 => Unsafe.As<T, ushort>(ref value),
+        4 => Unsafe.As<T, uint>(ref value),
+        _ => Unsafe.As<T, ulong>(ref value),
+    };
+
+    /// <summary>
+    /// Gets the scalar a member is written as by name.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <param name="scalar">
+    /// When this method returns <see langword="true" />, the scalar the member's wire name was formatted as.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when <paramref name="value" /> is a member with a scalar; otherwise
+    /// <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// When the scalars are indexed by value, a value past the index is no member, since every member's value is within
+    /// it.
+    /// </remarks>
+    private bool TryGetMemberScalar(T value, [NotNullWhen(true)] out YamlEncodedKey? scalar)
+    {
+        if (_memberScalarsByValue is not { } byValue)
+            return _memberScalars.TryGetValue(value, out scalar);
+
+        ulong bits = ToBits(value);
+        scalar = bits < (ulong)byValue.Length ? byValue[bits] : null;
+        return scalar is not null;
+    }
+
+    /// <summary>
+    /// Attempts to bind a string scalar's UTF-8 bytes as a wire name, without decoding them.
+    /// </summary>
+    /// <param name="utf8">The scalar's UTF-8 bytes.</param>
+    /// <param name="value">When this method returns <see langword="true" />, the value the wire name binds.</param>
+    /// <returns>
+    /// <see langword="true" /> when the bytes are those of a wire name in <see cref="_utf8WireNames" />; otherwise
+    /// <see langword="false" />, when the text is bound as it always was.
+    /// </returns>
+    private bool TryReadWireName(ReadOnlySpan<byte> utf8, out T value)
+    {
+        int[] starts = _utf8WireNameStarts;
+        if ((uint)utf8.Length < (uint)(starts.Length - 1))
+        {
+            for (int i = starts[utf8.Length]; i < starts[utf8.Length + 1]; i++)
+            {
+                if (utf8.SequenceEqual(_utf8WireNames[i]))
+                {
+                    value = _utf8WireNameValues[i];
+                    return true;
+                }
+            }
+        }
+
+        value = default;
+        return false;
     }
 
     /// <summary>
