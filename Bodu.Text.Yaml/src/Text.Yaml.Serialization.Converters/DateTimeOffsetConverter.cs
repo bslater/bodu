@@ -18,10 +18,21 @@ internal sealed class DateTimeOffsetConverter
     : YamlConverter<DateTimeOffset>
 {
     /// <inheritdoc />
-    public override DateTimeOffset Read(ref Utf8YamlReader reader, Type typeToConvert, YamlSerializerOptions options) =>
-        reader.TokenType == YamlTokenType.Null
-            ? default
-            : DateTimeOffset.Parse(ScalarCoercion.ReaderScalarText(ref reader), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+    /// <remarks>
+    /// A string scalar in the round-trip form is read from its UTF-8 bytes by <see cref="RoundTripDateTimeParser" />,
+    /// which gives exactly the value the lenient parser gives its text, so that no string is decoded; any other scalar
+    /// is parsed from its text as it always has been.
+    /// </remarks>
+    public override DateTimeOffset Read(ref Utf8YamlReader reader, Type typeToConvert, YamlSerializerOptions options)
+    {
+        if (reader.TokenType == YamlTokenType.Null)
+            return default;
+
+        if (reader.TryGetStringUtf8(out ReadOnlySpan<byte> utf8) && RoundTripDateTimeParser.TryParseDateTimeOffset(utf8, out DateTimeOffset value))
+            return value;
+
+        return DateTimeOffset.Parse(ScalarCoercion.ReaderScalarText(ref reader), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+    }
 
     /// <inheritdoc />
     /// <remarks>

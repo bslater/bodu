@@ -14,11 +14,23 @@ internal static partial class FlatScalarCodecs
     /// Converts a <see cref="DateTime" />: it parses leniently with the invariant culture, keeping the kind, and is
     /// written in its round-trip form, <c>O</c>, under both policies.
     /// </summary>
+    /// <remarks>
+    /// Round-trip text, the form the formats write, is read by <see cref="RoundTripDateTimeParser" />, which gives
+    /// exactly the lenient parser's value; any other text is left to the lenient parser.
+    /// </remarks>
     private sealed class DateTimeCodec : FlatScalarCodec<DateTime>
     {
         /// <inheritdoc />
         internal override bool TryParse(ReadOnlySpan<char> text, InvariantScalarCodec.Policy policy, out DateTime value) =>
-            DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out value);
+            RoundTripDateTimeParser.TryParseDateTime(text, out value)
+            || DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out value);
+
+        /// <inheritdoc />
+        /// <remarks>
+        /// Round-trip text is read from its bytes; any other text is decoded first, as the base codec decodes it.
+        /// </remarks>
+        internal override bool TryParseUtf8(ReadOnlySpan<byte> utf8, InvariantScalarCodec.Policy policy, out DateTime value) =>
+            RoundTripDateTimeParser.TryParseDateTime(utf8, out value) || base.TryParseUtf8(utf8, policy, out value);
 
         /// <inheritdoc />
         internal override FlatFormatResult Format(DateTime value, InvariantScalarCodec.Policy policy, Span<byte> utf8, out int bytesWritten, out string? text)

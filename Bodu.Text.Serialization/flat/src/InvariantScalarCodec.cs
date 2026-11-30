@@ -208,6 +208,8 @@ internal static class InvariantScalarCodec
     /// policies, <see cref="DateOnly" />, <see cref="TimeOnly" />, <see cref="nint" />, <see cref="nuint" />,
     /// <see cref="Int128" />, <see cref="UInt128" />, <see cref="Half" /> and <see cref="BigInteger" /> included; a
     /// type with no case of its own converts through <see cref="Convert.ChangeType(object?, Type, IFormatProvider?)" />.
+    /// The round-trip text of a <see cref="DateTime" /> or a <see cref="DateTimeOffset" /> is read by
+    /// <see cref="RoundTripDateTimeParser" />, which gives exactly the value the lenient parser gives it.
     /// </remarks>
     /// <param name="raw">The text to convert.</param>
     /// <param name="targetType">The desired result type, including nullable wrappers.</param>
@@ -247,8 +249,12 @@ internal static class InvariantScalarCodec
             FlatScalarKind.Boolean => bool.Parse(raw),
             FlatScalarKind.Enum => Enum.Parse(scalarType, raw, ignoreCase: true),
             FlatScalarKind.Guid => Guid.Parse(raw),
-            FlatScalarKind.DateTime => DateTime.Parse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-            FlatScalarKind.DateTimeOffset => DateTimeOffset.Parse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            FlatScalarKind.DateTime => RoundTripDateTimeParser.TryParseDateTime(raw, out DateTime dateTime)
+                ? dateTime
+                : DateTime.Parse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            FlatScalarKind.DateTimeOffset => RoundTripDateTimeParser.TryParseDateTimeOffset(raw, out DateTimeOffset dateTimeOffset)
+                ? dateTimeOffset
+                : DateTimeOffset.Parse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
             FlatScalarKind.DateOnly => DateOnly.Parse(raw, CultureInfo.InvariantCulture),
             FlatScalarKind.TimeOnly => TimeOnly.Parse(raw, CultureInfo.InvariantCulture),
             FlatScalarKind.TimeSpan => TimeSpan.Parse(raw, CultureInfo.InvariantCulture),

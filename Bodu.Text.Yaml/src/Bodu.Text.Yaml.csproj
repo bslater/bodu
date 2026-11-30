@@ -28,6 +28,13 @@
                  Link="shared\%(RecursiveDir)%(Filename)%(Extension)" />
     </ItemGroup>
 
+    <!-- The round-trip date and time parser of the line formats' shared source (Bodu.Text.Serialization/flat/src), which
+         the date converters read a scalar's UTF-8 with; under the YAML symbol it is declared in the converters'
+         namespace. -->
+    <ItemGroup>
+        <Compile Include="..\..\Bodu.Text.Serialization\flat\src\RoundTripDateTimeParser.cs" Link="shared\flat\RoundTripDateTimeParser.cs" />
+    </ItemGroup>
+
     <!-- Grant the companion test project access to internal members. -->
     <ItemGroup>
         <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
