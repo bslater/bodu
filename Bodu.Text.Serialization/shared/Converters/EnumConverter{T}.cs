@@ -140,6 +140,14 @@ internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAcces
             writer.WriteByteString(utf8WireName);
             return;
         }
+#elif TOML
+        // A member is written from the basic string its wire name encodes to, made once, which is the text the writer
+        // would encode the name as.
+        if (_names.TryGetEncodedWireName(value, out string? wireName, out byte[]? encoded))
+        {
+            writer.WriteEncodedString(wireName, encoded);
+            return;
+        }
 #endif
 
         // A value that is neither a member nor a combination of defined flags has only its decimal text, which this

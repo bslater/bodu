@@ -389,6 +389,32 @@ public ref partial struct Utf8TomlWriter
     }
 
     /// <summary>
+    /// Writes a string value from the basic string it encodes to, made once by
+    /// <see cref="TomlTextEncoder.EncodeString" />, so the value is written without being checked or encoded again.
+    /// </summary>
+    /// <param name="value">The string value, holding no unpaired surrogate.</param>
+    /// <param name="encoded">
+    /// The bytes <see cref="TomlTextEncoder.EncodeString" /> encodes <paramref name="value" /> to.
+    /// </param>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the document is already complete, when the value would become the document root (the root of a TOML
+    /// document must be a table), or when the enclosing container is a table with no pending property name.
+    /// </exception>
+    /// <remarks>
+    /// The value is written as <see cref="WriteString(string)" /> writes it, with the same checks of where the document
+    /// stands, in the same order; the checks of the text itself, which it passes, are not made again. A writer that
+    /// buffers its document writes the value through <see cref="WriteString(string)" />.
+    /// </remarks>
+    internal readonly void WriteEncodedString(string value, byte[] encoded)
+    {
+        State state = _state;
+        if (state.Rendering)
+            state.WriteEncodedString(value, encoded);
+        else
+            WriteString(value);
+    }
+
+    /// <summary>
     /// Writes a 64-bit signed integer value.
     /// </summary>
     /// <param name="value">The integer value.</param>

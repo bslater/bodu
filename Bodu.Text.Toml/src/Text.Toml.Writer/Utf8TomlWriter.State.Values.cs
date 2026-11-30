@@ -50,6 +50,40 @@ public ref partial struct Utf8TomlWriter
         }
 
         /// <summary>
+        /// Writes a string value in a rendered document from the basic string it encodes to.
+        /// </summary>
+        /// <param name="value">The string value, holding no unpaired surrogate.</param>
+        /// <param name="encoded">
+        /// The bytes <see cref="TomlTextEncoder.EncodeString" /> encodes <paramref name="value" /> to, which are those
+        /// <see cref="WriteString(string, int)" /> writes for it.
+        /// </param>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the document is already complete, when the value would become the document root, or when the
+        /// enclosing container is a table with no pending property name.
+        /// </exception>
+        internal void WriteEncodedString(string value, byte[] encoded)
+        {
+            TomlWriterBuffer? fast = TryBeginFastValue(encoded.Length, out Span<byte> span, out int position, out bool fastEndsLine);
+            if (fast is not null)
+            {
+                encoded.CopyTo(span[position..]);
+                EndFastValue(fast, span, position + encoded.Length, fastEndsLine);
+                return;
+            }
+
+            TomlWriterBuffer? target = BeginValue(out bool endsLine);
+            if (target is null)
+            {
+                AddBufferedValue(TomlScalarWriterNode.FromString(value));
+                return;
+            }
+
+            target.Append(encoded);
+            if (endsLine)
+                target.Append((byte)'\n');
+        }
+
+        /// <summary>
         /// Writes a 64-bit signed integer value in a rendered document.
         /// </summary>
         /// <param name="value">The integer value.</param>

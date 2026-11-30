@@ -85,6 +85,9 @@ internal sealed class EnumNameTable<[DynamicallyAccessedMembers(DynamicallyAcces
 #if BENCODE
     /// <summary>Maps each value with a wire name to that name's UTF-8 encoding, as the writer encodes a string, unpaired surrogates replaced with U+FFFD.</summary>
     private readonly Dictionary<T, byte[]> _valueToUtf8WireName = new();
+#elif TOML
+    /// <summary>Maps each value with a wire name that holds no unpaired surrogate to that name and the basic string the writer encodes it to.</summary>
+    private readonly Dictionary<T, (string Name, byte[] Encoded)> _valueToEncodedWireName = new();
 #endif
 
     /// <summary>
@@ -122,6 +125,12 @@ internal sealed class EnumNameTable<[DynamicallyAccessedMembers(DynamicallyAcces
 #if BENCODE
         foreach (KeyValuePair<T, string> entry in _valueToWireName)
             _valueToUtf8WireName.Add(entry.Key, Encoding.UTF8.GetBytes(entry.Value));
+#elif TOML
+        foreach (KeyValuePair<T, string> entry in _valueToWireName)
+        {
+            if (Writer.TomlTextEncoder.EncodeString(entry.Value) is { } encoded)
+                _valueToEncodedWireName.Add(entry.Key, (entry.Value, encoded));
+        }
 #endif
     }
 
@@ -274,6 +283,40 @@ internal sealed class EnumNameTable<[DynamicallyAccessedMembers(DynamicallyAcces
     /// </remarks>
     public bool TryGetUtf8WireName(T value, [NotNullWhen(true)] out byte[]? utf8WireName) =>
         _valueToUtf8WireName.TryGetValue(value, out utf8WireName);
+#elif TOML
+    /// <summary>
+    /// Attempts to get the wire name a member is written by, with the basic string the writer encodes it to.
+    /// </summary>
+    /// <param name="value">The value to format.</param>
+    /// <param name="wireName">
+    /// When this method returns <see langword="true" />, the wire name <see cref="TryFormat(T, out string)" /> gives
+    /// the value; otherwise, <see langword="null" />.
+    /// </param>
+    /// <param name="encoded">
+    /// When this method returns <see langword="true" />, the bytes the writer writes for <paramref name="wireName" />,
+    /// quotes included; otherwise, <see langword="null" />.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when <paramref name="value" /> is a member whose wire name holds no unpaired surrogate;
+    /// otherwise, <see langword="false" />, when <see cref="TryFormat(T, out string)" /> formats it as a combination of
+    /// flags or its decimal text, or gives a name the writer rejects.
+    /// </returns>
+    /// <remarks>
+    /// The encodings are made once, so a member is written without checking or encoding its name again.
+    /// </remarks>
+    public bool TryGetEncodedWireName(T value, [NotNullWhen(true)] out string? wireName, [NotNullWhen(true)] out byte[]? encoded)
+    {
+        if (_valueToEncodedWireName.TryGetValue(value, out (string Name, byte[] Encoded) entry))
+        {
+            wireName = entry.Name;
+            encoded = entry.Encoded;
+            return true;
+        }
+
+        wireName = null;
+        encoded = null;
+        return false;
+    }
 #endif
 
 #if BENCODE || TOML

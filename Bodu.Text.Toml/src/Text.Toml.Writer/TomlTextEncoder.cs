@@ -135,6 +135,27 @@ internal static class TomlTextEncoder
     }
 
     /// <summary>
+    /// Encodes a string value as the basic string the writer writes for it, once, so it can be written repeatedly
+    /// without being checked or encoded again.
+    /// </summary>
+    /// <param name="value">The text.</param>
+    /// <returns>
+    /// The basic string's bytes, quotes included; or <see langword="null" /> when <paramref name="value" /> holds an
+    /// unpaired surrogate, which the writer rejects.
+    /// </returns>
+    internal static byte[]? EncodeString(string value)
+    {
+        if (HasUnpairedSurrogate(value))
+            return null;
+
+        var buffer = new TomlWriterBuffer();
+        WriteBasicString(buffer, value);
+        byte[] encoded = buffer.WrittenSpan.ToArray();
+        buffer.Release();
+        return encoded;
+    }
+
+    /// <summary>
     /// Writes a key, bare when it may be and basic-quoted otherwise.
     /// </summary>
     /// <param name="buffer">The destination buffer.</param>
