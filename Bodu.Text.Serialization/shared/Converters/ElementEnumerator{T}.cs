@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Runtime.CompilerServices;
+
 #if BENCODE
 namespace Bodu.Text.Bencode.Serialization.Converters;
 #elif TOML
@@ -73,6 +75,60 @@ internal struct ElementEnumerator<T>
         {
             _enumerator = source.GetEnumerator();
         }
+    }
+
+    /// <summary>
+    /// Creates an enumerator of a collection given as an object, testing whether it is an array or a list of exactly
+    /// <typeparamref name="T" /> before casting it to <see cref="IEnumerable{T}" />.
+    /// </summary>
+    /// <param name="source">The collection, which implements <see cref="IEnumerable{T}" />.</param>
+    /// <returns>The enumerator the constructor creates for <paramref name="source" />.</returns>
+    /// <exception cref="InvalidCastException">
+    /// Thrown when <paramref name="source" /> does not implement <see cref="IEnumerable{T}" />.
+    /// </exception>
+    /// <remarks>
+    /// The constructor tests the same types after the cast, which an array or list of exactly <typeparamref name="T" />
+    /// always passes, so for them only the casts are saved, which a generic type in shared code checks through the
+    /// runtime's cast cache; any other collection is cast as before.
+    /// </remarks>
+    internal static ElementEnumerator<T> Create(object source)
+    {
+        Type type = source.GetType();
+        if (type == typeof(T[]))
+            return new ElementEnumerator<T>(Unsafe.As<T[]>(source));
+
+        if (type == typeof(List<T>))
+            return new ElementEnumerator<T>(Unsafe.As<List<T>>(source));
+
+        return new ElementEnumerator<T>((IEnumerable<T>)source);
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ElementEnumerator{T}" /> struct over an array of exactly
+    /// <typeparamref name="T" />, walked by index.
+    /// </summary>
+    /// <param name="array">The array.</param>
+    private ElementEnumerator(T[] array)
+    {
+        _array = array;
+        _enumerator = null;
+        _isList = false;
+        _list = default;
+        _index = -1;
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ElementEnumerator{T}" /> struct over a list of exactly
+    /// <see cref="List{T}" />, walked through the list's own enumerator.
+    /// </summary>
+    /// <param name="list">The list.</param>
+    private ElementEnumerator(List<T> list)
+    {
+        _array = null;
+        _enumerator = null;
+        _isList = true;
+        _list = list.GetEnumerator();
+        _index = -1;
     }
 
     /// <summary>

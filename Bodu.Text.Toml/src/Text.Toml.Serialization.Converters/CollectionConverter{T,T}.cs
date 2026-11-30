@@ -96,7 +96,7 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
                 writer.WriteStartArray();
 
             int index = 0;
-            foreach (TElement element in new ElementEnumerator<TElement>((IEnumerable<TElement>)value))
+            foreach (TElement element in ElementEnumerator<TElement>.Create(value))
             {
                 if (element is null)
                     throw new TomlSerializationException(TomlResourceStrings.Op_NotSupported_NullCollectionElement);

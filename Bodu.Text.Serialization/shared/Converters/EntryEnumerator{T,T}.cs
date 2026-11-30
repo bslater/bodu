@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Runtime.CompilerServices;
+
 #if BENCODE
 namespace Bodu.Text.Bencode.Serialization.Converters;
 #elif TOML
@@ -54,6 +56,30 @@ internal struct EntryEnumerator<TKey, TValue>
             _dictionary = ((Dictionary<TKey, TValue>)source).GetEnumerator();
         else
             _enumerator = source.GetEnumerator();
+    }
+
+    /// <summary>
+    /// Creates an enumerator of a dictionary given as an object, testing whether it is a dictionary of exactly
+    /// <see cref="Dictionary{TKey, TValue}" /> before casting it to <see cref="IEnumerable{T}" />.
+    /// </summary>
+    /// <param name="source">The dictionary, which implements <see cref="IEnumerable{T}" /> of its entries.</param>
+    /// <returns>The enumerator the constructor creates for <paramref name="source" />.</returns>
+    /// <exception cref="InvalidCastException">
+    /// Thrown when <paramref name="source" /> does not implement <see cref="IEnumerable{T}" /> of its entries.
+    /// </exception>
+    /// <remarks>
+    /// The constructor tests the same type after the cast, which a dictionary of exactly
+    /// <see cref="Dictionary{TKey, TValue}" /> always passes, so only the casts, which a generic type in shared code
+    /// checks through the runtime's cast cache, are saved for it; any other dictionary is cast as before.
+    /// </remarks>
+    internal static EntryEnumerator<TKey, TValue> Create(object source)
+    {
+        if (source.GetType() != typeof(Dictionary<TKey, TValue>))
+            return new EntryEnumerator<TKey, TValue>((IEnumerable<KeyValuePair<TKey, TValue>>)source);
+
+        EntryEnumerator<TKey, TValue> entries = default;
+        entries._dictionary = Unsafe.As<Dictionary<TKey, TValue>>(source).GetEnumerator();
+        return entries;
     }
 
     /// <summary>
