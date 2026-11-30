@@ -10,6 +10,31 @@ namespace Bodu.Text.Toml.Reader;
 
 public ref partial struct Utf8TomlReader
 {
+    /// <summary>The largest number of digits the plain-number scan reads into its significand, which an unsigned 64-bit integer holds whatever they are.</summary>
+    private const int MaxPlainDigits = 19;
+
+    /// <summary>The largest number of digits of an integer the plain-number scan reads, which cannot exceed <see cref="long.MaxValue" />.</summary>
+    private const int MaxPlainIntegerDigits = 18;
+
+    /// <summary>The largest number of exponent digits the plain-number scan reads, which no exponent it accepts needs more of.</summary>
+    private const int MaxPlainExponentDigits = 3;
+
+    /// <summary>The largest power of ten that binary64 holds exactly, 10^22, by its exponent.</summary>
+    private const int MaxExactPowerOfTen = 22;
+
+    /// <summary>The largest significand of the plain-number scan that binary64 holds exactly: 2^53, above which not every integer is representable.</summary>
+    private const ulong MaxExactSignificand = 1UL << 53;
+
+    /// <summary>
+    /// Gets the powers of ten from 10^0 to 10^22, every one of which binary64 holds exactly.
+    /// </summary>
+    /// <value>The powers, indexed by exponent.</value>
+    private static ReadOnlySpan<double> ExactPowersOfTen =>
+    [
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
+        1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+    ];
+
     /// <summary>
     /// Scans a boolean literal, caching its value.
     /// </summary>
@@ -87,13 +112,14 @@ public ref partial struct Utf8TomlReader
     /// <see langword="true" /> when the value was scanned; <see langword="false" /> when more data is required.
     /// </returns>
     /// <remarks>
-    /// The commonest number, a plain decimal integer, is tried first. A token it accepts ends at a value terminator
-    /// after its digits, so it is neither a date, whose four digits are followed by a hyphen, nor a time, whose two are
-    /// followed by a colon, and every token it declines reaches the tests below unchanged.
+    /// The commonest numbers, a plain decimal integer and a plain decimal float, are tried first. A token that path
+    /// accepts ends at a value terminator after its digits, so it is neither a date, whose four digits are followed by
+    /// a hyphen, nor a time, whose two are followed by a colon, and every token it declines reaches the tests below
+    /// unchanged.
     /// </remarks>
     private bool TryScanNumberOrDateTime()
     {
-        if (TryScanPlainInteger())
+        if (TryScanPlainNumber())
             return true;
 
         if (IsDigit(Peek(0)) && IsDigit(Peek(1)) && IsDigit(Peek(2)) && IsDigit(Peek(3)) && Peek(4) == (byte)'-')
@@ -112,7 +138,7 @@ public ref partial struct Utf8TomlReader
     /// <see langword="true" /> when the number was scanned; <see langword="false" /> when more data is required.
     /// </returns>
     /// <remarks>
-    /// <see cref="TryScanNumberOrDateTime" /> has already offered the token to <see cref="TryScanPlainInteger" />, so
+    /// <see cref="TryScanNumberOrDateTime" /> has already offered the token to <see cref="TryScanPlainNumber" />, so
     /// this scan reads the numbers that path declines.
     /// </remarks>
     private bool TryScanNumber()
@@ -176,25 +202,25 @@ public ref partial struct Utf8TomlReader
     }
 
     /// <summary>
-    /// Scans the commonest number, a decimal integer of an optional sign and at most eighteen digits without separators
-    /// or a leading zero, in one pass, leaving every other token to the date, time and general number scans.
+    /// Scans the commonest numbers in one pass: a decimal integer of an optional sign and at most eighteen digits, and
+    /// a decimal float whose digits make an exactly representable significand and whose power of ten is exact, both
+    /// without separators or a leading zero, leaving every other token to the date, time and general number scans.
     /// </summary>
     /// <returns>
-    /// <see langword="true" /> when the token was such an integer and has been read; <see langword="false" />, with the
+    /// <see langword="true" /> when the token was such a number and has been read; <see langword="false" />, with the
     /// reader unchanged, when one of the other scans must read it.
     /// </returns>
     /// <remarks>
-    /// The integer must end at a value terminator, or at the end of the final block, exactly where the general scan
-    /// ends the token. Eighteen digits cannot exceed <see cref="long.MaxValue" />, so the value needs no range check,
-    /// and it is the value <see cref="ParseDecimalInteger" /> computes from the same token. Every token the fast path
-    /// declines - a date or a time, a separator, a prefix, a fraction or exponent, a leading zero, more digits, a
-    /// keyword, or a run that reaches the end of a block that is not final - is read from the token's start by the scan
-    /// that reads it without this path, with its errors and positions.
+    /// The number must end at a value terminator, or at the end of the final block, exactly where the general scan ends
+    /// the token. Eighteen digits cannot exceed <see cref="long.MaxValue" />, so an integer needs no range check, and
+    /// it is the value <see cref="ParseDecimalInteger" /> computes from the same token; a float is read by
+    /// <see cref="TryScanPlainFloat" />. Every token the fast path declines - a date or a time, a separator, a prefix,
+    /// a malformed fraction or exponent, a leading zero, more digits, a keyword, or a run that reaches the end of a
+    /// block that is not final - is read from the token's start by the scan that reads it without this path, with its
+    /// errors and positions.
     /// </remarks>
-    private bool TryScanPlainInteger()
+    private bool TryScanPlainNumber()
     {
-        const int MaxDigits = 18;
-
         ReadOnlySpan<byte> source = _source;
         int start = _pos;
         int pos = start;
@@ -206,14 +232,14 @@ public ref partial struct Utf8TomlReader
         }
 
         int first = pos;
-        long value = 0;
+        ulong value = 0;
         while ((uint)pos < (uint)source.Length)
         {
             uint digit = (uint)(source[pos] - (byte)'0');
             if (digit > 9)
                 break;
 
-            if (pos - first == MaxDigits)
+            if (pos - first == MaxPlainDigits)
                 return false;
 
             value = (value * 10) + digit;
@@ -224,12 +250,128 @@ public ref partial struct Utf8TomlReader
         if (count == 0 || (count > 1 && source[first] == (byte)'0'))
             return false;
 
-        if ((uint)pos < (uint)source.Length ? !IsValueTerminator(source[pos]) : !_isFinalBlock)
+        if ((uint)pos < (uint)source.Length)
+        {
+            byte next = source[pos];
+            if (next == (byte)'.' || next == (byte)'e' || next == (byte)'E')
+                return TryScanPlainFloat(source, start, pos, value, count, negative);
+
+            if (!IsValueTerminator(next))
+                return false;
+        }
+        else if (!_isFinalBlock)
+        {
+            return false;
+        }
+
+        if (count > MaxPlainIntegerDigits)
             return false;
 
         _pos = pos;
         SetValueSpan(start, pos - start);
-        SetInteger(negative ? -value : value);
+        long integer = (long)value;
+        SetInteger(negative ? -integer : integer);
+        return true;
+    }
+
+    /// <summary>
+    /// Scans the fraction and exponent of a plain decimal float whose sign and integer part
+    /// <see cref="TryScanPlainNumber" /> has read, and reads its value when its significand and its power of ten are
+    /// both exact in binary64.
+    /// </summary>
+    /// <param name="source">The source.</param>
+    /// <param name="start">The offset at which the token begins, its sign included.</param>
+    /// <param name="pos">The offset of the point or the exponent mark that follows the integer part.</param>
+    /// <param name="significand">The value of the integer part's digits.</param>
+    /// <param name="digits">The number of digits of the integer part.</param>
+    /// <param name="negative"><see langword="true" /> when the token begins with a minus sign.</param>
+    /// <returns>
+    /// <see langword="true" /> when the token was such a float and has been read; <see langword="false" />, with the
+    /// reader unchanged, when the general scan must read it.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The token is <c>int [ "." digits ] [ ("e" / "E") [ sign ] digits ]</c>, with a fraction or an exponent, which is
+    /// the TOML float grammar without digit separators, and it ends where the general scan ends it. Its value is its
+    /// significand, every digit of the integer part and the fraction, times ten to the power of the exponent less the
+    /// number of fraction digits.
+    /// </para>
+    /// <para>
+    /// A significand of at most 2^53 and a power of ten from 10^-22 to 10^22 are both exact binary64 values, so one
+    /// multiplication or division by the power, which IEEE 754 rounds correctly, gives the correctly rounded value of
+    /// the literal. That is the value <see cref="double.Parse(ReadOnlySpan{char}, NumberStyles, IFormatProvider)" />,
+    /// which rounds correctly too, gives <see cref="ParseFloat" />, and rounding to nearest is symmetric, so the sign
+    /// is applied after it. Any other token - more digits, a larger power, a separator, or a fraction or exponent
+    /// without digits - is declined.
+    /// </para>
+    /// </remarks>
+    private bool TryScanPlainFloat(ReadOnlySpan<byte> source, int start, int pos, ulong significand, int digits, bool negative)
+    {
+        int scale = 0;
+        if (source[pos] == (byte)'.')
+        {
+            int fraction = ++pos;
+            while ((uint)pos < (uint)source.Length)
+            {
+                uint digit = (uint)(source[pos] - (byte)'0');
+                if (digit > 9)
+                    break;
+
+                if (digits == MaxPlainDigits)
+                    return false;
+
+                significand = (significand * 10) + digit;
+                digits++;
+                pos++;
+            }
+
+            if (pos == fraction)
+                return false;
+
+            scale = fraction - pos;
+        }
+
+        if ((uint)pos < (uint)source.Length && (source[pos] == (byte)'e' || source[pos] == (byte)'E'))
+        {
+            pos++;
+            bool negativeExponent = false;
+            if ((uint)pos < (uint)source.Length && (source[pos] == (byte)'-' || source[pos] == (byte)'+'))
+            {
+                negativeExponent = source[pos] == (byte)'-';
+                pos++;
+            }
+
+            int first = pos;
+            int exponent = 0;
+            while ((uint)pos < (uint)source.Length)
+            {
+                uint digit = (uint)(source[pos] - (byte)'0');
+                if (digit > 9)
+                    break;
+
+                if (pos - first == MaxPlainExponentDigits)
+                    return false;
+
+                exponent = (exponent * 10) + (int)digit;
+                pos++;
+            }
+
+            if (pos == first)
+                return false;
+
+            scale += negativeExponent ? -exponent : exponent;
+        }
+
+        if ((uint)pos < (uint)source.Length ? !IsValueTerminator(source[pos]) : !_isFinalBlock)
+            return false;
+
+        if (significand > MaxExactSignificand || scale < -MaxExactPowerOfTen || scale > MaxExactPowerOfTen)
+            return false;
+
+        double magnitude = scale < 0 ? significand / ExactPowersOfTen[-scale] : significand * ExactPowersOfTen[scale];
+        _pos = pos;
+        SetValueSpan(start, pos - start);
+        SetFloat(negative ? -magnitude : magnitude);
         return true;
     }
 
