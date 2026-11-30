@@ -8,6 +8,18 @@ namespace Bodu.Text.Toml.Reader;
 
 public ref partial struct Utf8TomlReader
 {
+    /// <summary>The number of bytes of a full date, <c>YYYY-MM-DD</c>.</summary>
+    private const int FullDateLength = 10;
+
+    /// <summary>The number of bytes of a time with seconds, <c>HH:MM:SS</c>.</summary>
+    private const int FullTimeLength = 8;
+
+    /// <summary>The number of bytes of a numeric time-zone offset, <c>+HH:MM</c> or <c>-HH:MM</c>.</summary>
+    private const int NumericOffsetLength = 6;
+
+    /// <summary>The largest UTC offset, in minutes, that <see cref="DateTimeOffset" /> accepts: fourteen hours.</summary>
+    private const int MaxOffsetMinutes = 14 * 60;
+
     /// <summary>
     /// Scans a date or date-time value beginning with a four-digit year, caching the decoded value as a local date,
     /// local date-time, or offset date-time.
@@ -15,8 +27,15 @@ public ref partial struct Utf8TomlReader
     /// <returns>
     /// <see langword="true" /> when the value was scanned; <see langword="false" /> when more data is required.
     /// </returns>
+    /// <remarks>
+    /// The commonest spellings are read in one pass by <see cref="TryScanPlainDateTime" />; every other value is read
+    /// here, from the token's start, with its errors and positions.
+    /// </remarks>
     private bool TryScanDateTime()
     {
+        if (TryScanPlainDateTime())
+            return true;
+
         if (!TryReadDateDigits(4, out int year) || !TryExpectDateByte((byte)'-')
             || !TryReadDateDigits(2, out int month) || !TryExpectDateByte((byte)'-')
             || !TryReadDateDigits(2, out int day))
@@ -87,6 +106,169 @@ public ref partial struct Utf8TomlReader
 
         SetValueSpan(_tokenStart, _pos - _tokenStart);
         return true;
+    }
+
+    /// <summary>
+    /// Scans the commonest date and date-time spellings in one pass - a full date, alone or followed by a time with
+    /// seconds, an optional fraction and an optional offset - leaving every other value to the general scan.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true" /> when the token was such a value and has been read; <see langword="false" />, with the
+    /// reader unchanged, when the general scan must read it.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The value is <c>YYYY-MM-DD</c>, then, where the general scan reads a time, a <c>T</c>, a <c>t</c> or a space and
+    /// <c>HH:MM:SS</c>, an optional fraction of at least one digit, and an optional <c>Z</c>, <c>z</c>, or
+    /// <c>+HH:MM</c> or <c>-HH:MM</c>. It is read only when every component is in range: the date exists, the time is
+    /// not a leap second, and an offset date-time's offset and its instant in UTC are ones
+    /// <see cref="DateTimeOffset" /> holds. It then ends where the general scan ends it and holds the value the general
+    /// scan builds from the same components: the ticks of the date and the time, the fraction's first seven digits, and
+    /// the offset in whole minutes.
+    /// </para>
+    /// <para>
+    /// Every other token - a malformed or out-of-range component, a time without seconds, a value that reaches the end
+    /// of a block that is not final, or a space whose meaning needs more bytes - is declined, and the general scan
+    /// reads it from the token's start with its errors and positions.
+    /// </para>
+    /// </remarks>
+    private bool TryScanPlainDateTime()
+    {
+        ReadOnlySpan<byte> source = _source;
+        int pos = _pos;
+        if (source.Length - pos < FullDateLength)
+            return false;
+
+        int century = ReadTwoDigits(source, pos);
+        int yearOfCentury = ReadTwoDigits(source, pos + 2);
+        int month = ReadTwoDigits(source, pos + 5);
+        int day = ReadTwoDigits(source, pos + 8);
+        if ((century | yearOfCentury | month | day) < 0 || source[pos + 4] != (byte)'-' || source[pos + 7] != (byte)'-')
+            return false;
+
+        int year = (century * 100) + yearOfCentury;
+        if (year == 0 || month == 0 || month > 12 || day == 0 || day > DateTime.DaysInMonth(year, month))
+            return false;
+
+        pos += FullDateLength;
+        bool hasTime;
+        if ((uint)pos < (uint)source.Length)
+        {
+            byte separator = source[pos];
+            if (separator == (byte)' ')
+            {
+                if (source.Length - pos < 4)
+                    return false;
+
+                hasTime = IsDigit(source[pos + 1]) && IsDigit(source[pos + 2]) && source[pos + 3] == (byte)':';
+            }
+            else
+            {
+                hasTime = separator == (byte)'T' || separator == (byte)'t';
+            }
+        }
+        else if (!_isFinalBlock)
+        {
+            return false;
+        }
+        else
+        {
+            hasTime = false;
+        }
+
+        if (!hasTime)
+        {
+            _dateOnlyValue = new DateOnly(year, month, day);
+            _tokenType = TomlTokenType.LocalDate;
+            _pos = pos;
+            SetValueSpan(_tokenStart, pos - _tokenStart);
+            return true;
+        }
+
+        pos++;
+        if (source.Length - pos < FullTimeLength)
+            return false;
+
+        int hour = ReadTwoDigits(source, pos);
+        int minute = ReadTwoDigits(source, pos + 3);
+        int second = ReadTwoDigits(source, pos + 6);
+        if ((hour | minute | second) < 0 || source[pos + 2] != (byte)':' || source[pos + 5] != (byte)':' || hour > 23 || minute > 59 || second > 59)
+            return false;
+
+        pos += FullTimeLength;
+        long fractionTicks = 0;
+        if ((uint)pos < (uint)source.Length && source[pos] == (byte)'.')
+        {
+            int digits = ++pos;
+            while ((uint)pos < (uint)source.Length && IsDigit(source[pos]))
+                pos++;
+
+            if (pos == digits)
+                return false;
+
+            for (int i = 0; i < 7; i++)
+                fractionTicks = (fractionTicks * 10) + (digits + i < pos ? source[digits + i] - (byte)'0' : 0);
+        }
+
+        if ((uint)pos >= (uint)source.Length && !_isFinalBlock)
+            return false;
+
+        long ticks = (new DateOnly(year, month, day).DayNumber * TimeSpan.TicksPerDay)
+            + ((((hour * 3600L) + (minute * 60L) + second) * TicksPerSecond) + fractionTicks);
+
+        int offsetMinutes;
+        if ((uint)pos < (uint)source.Length && (source[pos] == (byte)'Z' || source[pos] == (byte)'z'))
+        {
+            offsetMinutes = 0;
+            pos++;
+        }
+        else if ((uint)pos < (uint)source.Length && (source[pos] == (byte)'+' || source[pos] == (byte)'-'))
+        {
+            if (source.Length - pos < NumericOffsetLength)
+                return false;
+
+            int offsetHours = ReadTwoDigits(source, pos + 1);
+            int offsetMinutesOfHour = ReadTwoDigits(source, pos + 4);
+            if ((offsetHours | offsetMinutesOfHour) < 0 || source[pos + 3] != (byte)':' || offsetHours > 23 || offsetMinutesOfHour > 59)
+                return false;
+
+            offsetMinutes = (offsetHours * 60) + offsetMinutesOfHour;
+            if (source[pos] == (byte)'-')
+                offsetMinutes = -offsetMinutes;
+
+            pos += NumericOffsetLength;
+        }
+        else
+        {
+            _dateTimeValue = new DateTime(ticks, DateTimeKind.Unspecified);
+            _tokenType = TomlTokenType.LocalDateTime;
+            _pos = pos;
+            SetValueSpan(_tokenStart, pos - _tokenStart);
+            return true;
+        }
+
+        long utcTicks = ticks - (offsetMinutes * TimeSpan.TicksPerMinute);
+        if (offsetMinutes < -MaxOffsetMinutes || offsetMinutes > MaxOffsetMinutes || utcTicks < 0 || utcTicks > DateTime.MaxValue.Ticks)
+            return false;
+
+        _dateTimeOffsetValue = new DateTimeOffset(ticks, new TimeSpan(offsetMinutes * TimeSpan.TicksPerMinute));
+        _tokenType = TomlTokenType.OffsetDateTime;
+        _pos = pos;
+        SetValueSpan(_tokenStart, pos - _tokenStart);
+        return true;
+    }
+
+    /// <summary>
+    /// Reads the value of two decimal digits.
+    /// </summary>
+    /// <param name="source">The source, which holds at least two bytes at <paramref name="pos" />.</param>
+    /// <param name="pos">The offset of the first digit.</param>
+    /// <returns>The value, from 0 to 99, or a negative number when either byte is not a digit.</returns>
+    private static int ReadTwoDigits(ReadOnlySpan<byte> source, int pos)
+    {
+        uint tens = (uint)(source[pos] - (byte)'0');
+        uint units = (uint)(source[pos + 1] - (byte)'0');
+        return tens <= 9 && units <= 9 ? (int)((tens * 10) + units) : -1;
     }
 
     /// <summary>
