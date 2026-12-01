@@ -10,6 +10,9 @@ using System.Text;
 using Bodu.Text.Serialization;
 using Bodu.Text.Toml.Document;
 using Bodu.Text.Toml.Nodes;
+using Bodu.Text.Toml.Reader;
+using Bodu.Text.Toml.Serialization;
+using Bodu.Text.Toml.Writer;
 
 namespace Bodu.Text.Toml;
 
@@ -17,8 +20,9 @@ namespace Bodu.Text.Toml;
 /// Verifies the collection value model of <see cref="TomlSerializer" />: a sequence member (including the queue-,
 /// stack-, and bag-shaped collections that do not implement <see cref="ICollection{T}" />) maps to a TOML array
 /// preserving element order - with the stack-reversing round-trip - empty and nested arrays are handled, a
-/// <see langword="null" /> element is rejected, an interface-typed member materializes a concrete list on read, and a
-/// top-level collection is rejected because a TOML document's root must be a table.
+/// <see langword="null" /> element is rejected, an interface-typed member materializes a concrete list on read, a
+/// top-level collection is rejected because a TOML document's root must be a table, and a list or an array is
+/// materialized as one filled element by element is, whatever the number of elements read.
 /// </summary>
 public partial class TomlSerializerTests
 {
@@ -547,6 +551,104 @@ public partial class TomlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that an array read as a <see cref="List{T}" /> holds every element in order with the capacity a list
+    /// created empty has once that many elements are added to it one at a time.
+    /// </summary>
+    /// <param name="count">The number of elements in the array.</param>
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(3)]
+    [DataRow(4)]
+    [DataRow(5)]
+    [DataRow(8)]
+    [DataRow(9)]
+    [DataRow(17)]
+    [DataRow(100)]
+    [DataRow(1025)]
+    public void Deserialize_WhenArrayIsReadAsList_ShouldHaveTheCapacityOfAListGrownElementByElement(int count)
+    {
+        ListModel model = TomlSerializer.Deserialize<ListModel>(NumbersArray(count));
+
+        CollectionAssert.AreEqual(Enumerable.Range(0, count).ToList(), model.Numbers);
+        Assert.AreEqual(GrownCapacity(count), model.Numbers.Capacity);
+    }
+
+    /// <summary>
+    /// Verifies that an array read as an array member holds every element in order.
+    /// </summary>
+    /// <param name="count">The number of elements in the array.</param>
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(3)]
+    [DataRow(17)]
+    [DataRow(1025)]
+    public void Deserialize_WhenArrayIsReadAsArrayMember_ShouldHoldEveryElementInOrder(int count)
+    {
+        ArrayModel model = TomlSerializer.Deserialize<ArrayModel>(NumbersArray(count));
+
+        CollectionAssert.AreEqual(Enumerable.Range(0, count).ToArray(), model.Numbers);
+    }
+
+    /// <summary>
+    /// Verifies that an empty array read as an array member is the empty array <see cref="List{T}.ToArray" />
+    /// returns, which is the empty array of <see cref="List{T}" /> itself.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenEmptyArrayIsReadAsArrayMember_ShouldBeTheEmptyArrayOfList()
+    {
+        Assert.AreSame(new List<int>().ToArray(), TomlSerializer.Deserialize<ArrayModel>("Numbers = []\n").Numbers);
+        Assert.AreSame(new List<string>().ToArray(), TomlSerializer.Deserialize<StringArrayModel>("Words = []\n").Words);
+    }
+
+    /// <summary>
+    /// Verifies that, when an element converter reads more or fewer tokens than its element holds, so that more or
+    /// fewer elements are read than the array holds, the list or array read holds the elements read, a list with the
+    /// capacity of a list grown element by element to their number.
+    /// </summary>
+    /// <param name="toml">The document, whose member <c>Items</c> is read.</param>
+    /// <param name="tokens">The number of tokens the element converter reads past the start of each element.</param>
+    /// <param name="expectedCount">The number of elements expected to be read.</param>
+    [TestMethod]
+    [DataRow("Items = [1, 2, 3, 4, 5, 6, 7, 8, 9]\n", 1, 6)]
+    [DataRow("Items = [1, 2, 3, 4, 5, 6, 7, 8, 9]\n", 2, 3)]
+    [DataRow("Items = [{a = 1, b = 2}]\n", 0, 6)]
+    [DataRow("Items = [{a = 1}, {b = 2}]\n", 0, 8)]
+    public void Deserialize_WhenElementConverterReadsTooFewOrTooManyTokens_ShouldHoldTheElementsRead(string toml, int tokens, int expectedCount)
+    {
+        var options = new TomlSerializerOptions { Converters = { new TomlTokenSkippingConverter(tokens) } };
+
+        MisreadListModel list = TomlSerializer.Deserialize<MisreadListModel>(toml, options);
+        MisreadArrayModel array = TomlSerializer.Deserialize<MisreadArrayModel>(toml, options);
+
+        Assert.AreEqual(expectedCount, list.Items.Count, "The list's count.");
+        Assert.AreEqual(GrownCapacity(expectedCount), list.Items.Capacity, "The list's capacity.");
+        Assert.AreEqual(expectedCount, array.Items.Length, "The array's length.");
+    }
+
+    /// <summary>
+    /// Writes a document whose member <c>Numbers</c> is an array of the integers from zero.
+    /// </summary>
+    /// <param name="count">The number of integers.</param>
+    /// <returns>The document.</returns>
+    private static string NumbersArray(int count) =>
+        "Numbers = [" + string.Join(", ", Enumerable.Range(0, count).Select(i => i.ToString(CultureInfo.InvariantCulture))) + "]\n";
+
+    /// <summary>
+    /// Gets the capacity a list created empty has once a number of elements are added to it one at a time.
+    /// </summary>
+    /// <param name="count">The number of elements.</param>
+    /// <returns>The capacity.</returns>
+    private static int GrownCapacity(int count)
+    {
+        var list = new List<int>();
+        for (int i = 0; i < count; i++)
+            list.Add(i);
+
+        return list.Capacity;
+    }
+
+    /// <summary>
     /// A model with a list member.
     /// </summary>
     private sealed class ListModel
@@ -1052,5 +1154,73 @@ public partial class TomlSerializerTests
         /// <inheritdoc />
         IEnumerator<int> IEnumerable<int>.GetEnumerator() =>
             this.AsEnumerable().Reverse().GetEnumerator();
+    }
+
+    /// <summary>
+    /// A model with a string array member.
+    /// </summary>
+    private sealed class StringArrayModel
+    {
+        /// <summary>Gets or sets the string array.</summary>
+        /// <value>The array.</value>
+        public string[] Words { get; set; } = [];
+    }
+
+    /// <summary>
+    /// A model whose list member's elements a converter reads too few or too many tokens of.
+    /// </summary>
+    private sealed class MisreadListModel
+    {
+        /// <summary>Gets or sets the elements read.</summary>
+        /// <value>The list.</value>
+        public List<TomlMisreadInner> Items { get; set; } = [];
+    }
+
+    /// <summary>
+    /// A model whose array member's elements a converter reads too few or too many tokens of.
+    /// </summary>
+    private sealed class MisreadArrayModel
+    {
+        /// <summary>Gets or sets the elements read.</summary>
+        /// <value>The array.</value>
+        public TomlMisreadInner[] Items { get; set; } = [];
+    }
+
+    /// <summary>
+    /// The value <see cref="TomlTokenSkippingConverter" /> returns.
+    /// </summary>
+    private sealed class TomlMisreadInner
+    {
+    }
+
+    /// <summary>
+    /// Reads a given number of tokens past the start of a value, whatever they are, and returns a new
+    /// <see cref="TomlMisreadInner" />.
+    /// </summary>
+    private sealed class TomlTokenSkippingConverter
+        : TomlConverter<TomlMisreadInner>
+    {
+        /// <summary>The number of tokens to read.</summary>
+        private readonly int _tokens;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="TomlTokenSkippingConverter" /> class.
+        /// </summary>
+        /// <param name="tokens">The number of tokens to read.</param>
+        public TomlTokenSkippingConverter(int tokens) =>
+            _tokens = tokens;
+
+        /// <inheritdoc />
+        public override TomlMisreadInner Read(ref TomlDocumentReader reader, Type typeToConvert, TomlSerializerOptions options)
+        {
+            for (int i = 0; i < _tokens; i++)
+                _ = reader.Read();
+
+            return new TomlMisreadInner();
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8TomlWriter writer, TomlMisreadInner value, TomlSerializerOptions options) =>
+            writer.WriteInteger(0);
     }
 }
