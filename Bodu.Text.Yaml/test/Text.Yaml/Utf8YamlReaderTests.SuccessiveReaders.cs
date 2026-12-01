@@ -182,6 +182,45 @@ public partial class Utf8YamlReaderTests
     }
 
     /// <summary>
+    /// Verifies that a copy of a reader made with options other than the defaults, read after another reader on the
+    /// same thread took the reader's rows, reads its source again under the reader's own options, and so reads every
+    /// token as the reader reads them alone with those options: Booleans and octal integers of YAML 1.1, the duplicate
+    /// key the policy keeps, the merge key as the policy reads it, and a document as deep as the maximum depth.
+    /// </summary>
+    /// <param name="version">The specification version.</param>
+    /// <param name="duplicates">The duplicate-key policy.</param>
+    /// <param name="merge">The merge-key policy.</param>
+    /// <param name="maxDepth">The maximum depth, three being the documents' own depth.</param>
+    [TestMethod]
+    [DataRow(YamlSpecVersion.V1_1, YamlDuplicateKeyBehavior.UseLast, YamlMergeKeyBehavior.PreserveAsNormalKey, 3)]
+    [DataRow(YamlSpecVersion.V1_1, YamlDuplicateKeyBehavior.UseFirst, YamlMergeKeyBehavior.Disabled, 0)]
+    [DataRow(YamlSpecVersion.V1_2, YamlDuplicateKeyBehavior.UseLast, YamlMergeKeyBehavior.Expand, 3)]
+    [DataRow(YamlSpecVersion.V1_2, YamlDuplicateKeyBehavior.UseFirst, YamlMergeKeyBehavior.PreserveAsNormalKey, 64)]
+    public void Read_WhenAReaderMadeWithOptionsGaveItsRowsUp_ShouldReadItsSourceAgainUnderThoseOptions(
+        YamlSpecVersion version,
+        YamlDuplicateKeyBehavior duplicates,
+        YamlMergeKeyBehavior merge,
+        int maxDepth)
+    {
+        var options = new YamlReaderOptions { SpecVersion = version, DuplicateKeyBehavior = duplicates, MergeKeyBehavior = merge, MaxDepth = maxDepth };
+        byte[] first = BuildOptionSensitiveDocument(SuccessiveReaderItems, 31);
+        byte[] second = BuildOptionSensitiveDocument(SuccessiveReaderItems, 32);
+        List<string> firstAlone = ReadAllTokens(first, options);
+        List<string> secondAlone = ReadAllTokens(second, options);
+
+        var firstReader = new Utf8YamlReader(first, options);
+        Utf8YamlReader copy = firstReader;
+        _ = ReadTokens(ref firstReader, int.MaxValue);
+        var secondReader = new Utf8YamlReader(second, options);
+        Assert.IsEmpty(copy.Store.Rows, "The later reader did not take the first reader's rows.");
+        List<string> copyTokens = ReadTokens(ref copy, int.MaxValue);
+        List<string> secondTokens = ReadTokens(ref secondReader, int.MaxValue);
+
+        CollectionAssert.AreEqual(firstAlone, copyTokens);
+        CollectionAssert.AreEqual(secondAlone, secondTokens);
+    }
+
+    /// <summary>
     /// Verifies that a document viewing a reader's value, made after another reader was made on the same thread, and a
     /// document viewing the later reader's value, read their values as they are after further readers are made.
     /// </summary>
@@ -275,6 +314,35 @@ public partial class Utf8YamlReaderTests
     }
 
     /// <summary>
+    /// Builds a sequence of mappings, three containers deep, whose tokens depend on the reader's options: Booleans and
+    /// an octal integer of YAML 1.1, a duplicate key, and a merge key, written so that the rows of documents of the
+    /// same number of items fit the same buffer.
+    /// </summary>
+    /// <param name="items">The number of items.</param>
+    /// <param name="seed">The value that varies the document's scalars.</param>
+    /// <returns>The UTF-8 YAML bytes.</returns>
+    private static byte[] BuildOptionSensitiveDocument(int items, int seed)
+    {
+        var yaml = new StringBuilder();
+        for (int i = 0; i < items; i++)
+        {
+            string n = (i + (seed * 1000)).ToString(CultureInfo.InvariantCulture);
+            yaml.Append("- id: ").Append(n).Append('\n');
+            yaml.Append("  flag: ").Append(i % 2 == 0 ? "yes" : "off").Append('\n');
+            yaml.Append("  octal: 0").Append(i % 8).Append("17\n");
+            yaml.Append("  dup: first").Append(n).Append('\n');
+            yaml.Append("  dup: last").Append(n).Append('\n');
+            yaml.Append("  base: &b").Append(n).Append('\n');
+            yaml.Append("    x: ").Append(n).Append('\n');
+            yaml.Append("  merged:\n");
+            yaml.Append("    <<: *b").Append(n).Append('\n');
+            yaml.Append("    y: 2\n");
+        }
+
+        return Encoding.UTF8.GetBytes(yaml.ToString());
+    }
+
+    /// <summary>
     /// Asserts that a document is the simple sequence <see cref="BuildSuccessiveDocument" /> builds for a seed.
     /// </summary>
     /// <param name="document">The document.</param>
@@ -302,6 +370,18 @@ public partial class Utf8YamlReaderTests
     private static List<string> ReadAllTokens(byte[] document)
     {
         var reader = new Utf8YamlReader(document);
+        return ReadTokens(ref reader, int.MaxValue);
+    }
+
+    /// <summary>
+    /// Reads every token of a document with a reader of its own, made with options.
+    /// </summary>
+    /// <param name="document">The document's UTF-8 bytes.</param>
+    /// <param name="options">The reader options.</param>
+    /// <returns>A description of each token.</returns>
+    private static List<string> ReadAllTokens(byte[] document, YamlReaderOptions options)
+    {
+        var reader = new Utf8YamlReader(document, options);
         return ReadTokens(ref reader, int.MaxValue);
     }
 
