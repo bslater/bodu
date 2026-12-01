@@ -52,7 +52,7 @@ internal sealed partial class YamlParser
     /// <summary>A flag of a line whose entry's key is a quoted scalar, which the general parse's own decoding reads.</summary>
     private const int SimpleLineQuotedKey = 2;
 
-    /// <summary>A flag of a line whose value, an entry's or a scalar item's, is not a plain scalar: a quoted scalar, which the general parse's own decoding reads.</summary>
+    /// <summary>A flag of a line whose value, an entry's or an item's, is not a plain scalar: a quoted scalar, which the general parse's own decoding reads, or an empty flow collection.</summary>
     private const int SimpleLineSpecialValue = 4;
 
     /// <summary>
@@ -255,31 +255,34 @@ internal sealed partial class YamlParser
     /// <summary>
     /// Reads a value that does not begin a plain scalar, at the line's value start, after a value indicator or a dash
     /// and the spaces after it: a comment, which leaves the value to the lines after it, or a quoted scalar that closes
-    /// on its line, after which only spaces and a comment may follow, as the general parse's reading of the line's
-    /// trailing space and comment requires; anything else is not in the form.
+    /// on its line or an empty flow collection, after which only spaces and a comment may follow, as the general
+    /// parse's reading of the line's trailing space and comment requires; anything else is not in the form.
     /// </summary>
     /// <param name="source">The document's source.</param>
     /// <param name="line">The line, whose value start and end are set, filled in.</param>
     private static void ReadSimpleSpecialValue(ReadOnlySpan<byte> source, ref SimpleBlockLine line)
     {
-        byte first = source[line.ValueStart];
+        int start = line.ValueStart;
+        byte first = source[start];
         if (first == (byte)'#')
         {
             line.ValueStart = line.End;
             return;
         }
 
-        if (first is (byte)'"' or (byte)'\'')
+        // A quoted scalar that closes on its line, or an empty flow collection, which the prescan found its closing
+        // bracket or brace right after; either may be followed only by spaces and a comment.
+        int close = first switch
         {
-            int close = FindSimpleQuoteEnd(source, line.ValueStart);
-            if (close >= 0 && IsSimpleLineTail(source, close))
-            {
-                line.Flags |= SimpleLineSpecialValue;
-                return;
-            }
-        }
+            (byte)'"' or (byte)'\'' => FindSimpleQuoteEnd(source, start),
+            (byte)'[' or (byte)'{' => start + 1 < source.Length && source[start + 1] == first + 2 ? start + 2 : -1,
+            _ => -1,
+        };
 
-        line.Kind = SimpleLineOther;
+        if (close >= 0 && IsSimpleLineTail(source, close))
+            line.Flags |= SimpleLineSpecialValue;
+        else
+            line.Kind = SimpleLineOther;
     }
 
     /// <summary>

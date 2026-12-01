@@ -48,6 +48,12 @@ internal static class SimpleBlockDocumentGenerator
         "\"\\q\"", "\"\\uDC00\"", "\"a\\\"", "\"open", "'open", "\"a\" b", "\"a\"#c", "'a'#c", "\"a\"  ", "'tail' ",
     ];
 
+    /// <summary>The flow collections a value or item is drawn from: mostly empty, and some with spaces or content in them, or followed by more than a comment.</summary>
+    private static readonly string[] s_flowCollections =
+    [
+        "[]", "{}", "[]", "{}", "[]", "{}", "[] # c", "{}  #", "[ ]", "{ }", "[v]", "{a: 1}", "[]x", "{} x", "[]#c", "[]]",
+    ];
+
     /// <summary>The stems a key is drawn from.</summary>
     private static readonly string[] s_keyStems =
     [
@@ -61,7 +67,7 @@ internal static class SimpleBlockDocumentGenerator
     private static readonly string[] s_insertions =
     [
         "\t", "\r", "#", " #c", "&a ", "*a", "!t ", "|", ">", "? ", "%", "[", "{", "'", "\"", "é", "---", "...", ": ", "- ",
-        "  ", "\n", "<<: x\n", "\n  x\n",
+        "  ", "\n", "<<: x\n", "\n  x\n", "[]", "{}", "]", "}",
     ];
 
     /// <summary>The line templates a line soup is drawn from.</summary>
@@ -72,7 +78,8 @@ internal static class SimpleBlockDocumentGenerator
         "k3: v", "k: k: v", "---", "--- ", "--- v", "---v", "...", "... ", "... v", "....", "# k: v", "- # c", "k: # c",
         "- v # c", "- k: v # c", "- k: # c", "k: v#c", "k: v # c: d", "--- # c", "... # c", "...# c", "\"k\": v", "k: \"v\"",
         "'k': 'v'", "- \"v\"", "- 'v'", "- \"k\": v", "- 'k':", "k: \"v\" # c", "k: \"open", "\"k\":v", "\"k\\t\": \"v\\n\"",
-        "k: 'it''s'", "\"k\" : v", "k: \"\"", "- \"\"",
+        "k: 'it''s'", "\"k\" : v", "k: \"\"", "- \"\"", "k: []", "k: {}", "- []", "- {}", "k: [] # c", "- k: {}", "\"k\": []",
+        "k: [ ]", "k: [v]", "k: {}x", "k: [] v", "[]: v", "- []: v", "k: a[]b",
     ];
 
     /// <summary>The comments a line may hold or end with: empty, glued to their number sign or not, holding colons, number signs and dashes, and holding bytes the one-pass reading's prescan rejects.</summary>
@@ -212,7 +219,7 @@ internal static class SimpleBlockDocumentGenerator
     }
 
     /// <summary>
-    /// Draws a scalar: mostly plain, sometimes quoted.
+    /// Draws a scalar: mostly plain, sometimes quoted, and sometimes a flow collection, mostly an empty one.
     /// </summary>
     /// <param name="random">The source of the scalar's choices.</param>
     /// <returns>The scalar.</returns>
@@ -221,6 +228,7 @@ internal static class SimpleBlockDocumentGenerator
         {
             0 => "v" + random.Next(100000).ToString(CultureInfo.InvariantCulture),
             1 => s_quotedScalars[random.Next(s_quotedScalars.Length)],
+            2 when random.Next(4) == 0 => s_flowCollections[random.Next(s_flowCollections.Length)],
             _ => s_scalars[random.Next(s_scalars.Length)],
         };
 

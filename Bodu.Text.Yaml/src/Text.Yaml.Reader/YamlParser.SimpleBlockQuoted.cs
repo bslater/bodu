@@ -195,28 +195,50 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
-    /// Adds the row of a value that is not a plain scalar, a quoted scalar read through the general parse's decoding
-    /// and row making, to an open container.
+    /// Adds the row of a value that is not a plain scalar to an open container: a quoted scalar, read through the
+    /// general parse's decoding and row making, or an empty flow collection, which counts toward the nesting depth as
+    /// <see cref="ParseFlowSequence" /> and <see cref="ParseFlowMapping" /> count it.
     /// </summary>
     /// <param name="source">The document's source.</param>
     /// <param name="frame">The container that holds the value.</param>
-    /// <param name="start">The byte offset of the value's opening quote.</param>
+    /// <param name="start">The byte offset of the value's opening quote, bracket or brace.</param>
+    /// <param name="depth">The container's nesting depth.</param>
     /// <param name="key">The key that names the value, or a key of length <c>-1</c> for an item.</param>
+    /// <returns>
+    /// <see langword="true" /> when the row was added; <see langword="false" /> when an empty flow collection would
+    /// nest deeper than the maximum depth.
+    /// </returns>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AddSimpleSpecialValue(ReadOnlySpan<byte> source, ref SimpleBlockFrame frame, int start, YamlText key)
+    private bool AddSimpleSpecialValue(ReadOnlySpan<byte> source, ref SimpleBlockFrame frame, int start, int depth, YamlText key)
     {
+        byte opener = source[start];
+        int row;
+        if (opener is (byte)'[' or (byte)'{')
+        {
+            // An empty flow collection is the container NewContainer makes, with no child.
+            if (depth + 1 > _maxDepth)
+                return false;
+
+            row = NewSimpleRow();
+            _simpleRows[row].SetContainer(opener == (byte)'[' ? YamlReaderNodeKind.Sequence : YamlReaderNodeKind.Mapping, start, key.Start, key.Length);
+            MarkSimpleKeyDecoded(ref _simpleRows[row], key);
+            AppendSimpleChild(ref frame, row);
+            return true;
+        }
+
         // The scalar closes on its line, so no continuation indentation is read. The general parse makes the row with
         // the store's row count in step with the rows written so far, and may move them to a larger buffer.
-        bool doubleQuoted = source[start] == (byte)'"';
+        bool doubleQuoted = opener == (byte)'"';
         _pos = start;
         YamlText text = doubleQuoted ? ReadDoubleQuoted(-1) : ReadSingleQuoted(-1);
         _store.SetRowCount(_simpleRowCount);
-        int row = NewText(text, doubleQuoted ? YamlScalarStyle.DoubleQuoted : YamlScalarStyle.SingleQuoted, start, null, null);
+        row = NewText(text, doubleQuoted ? YamlScalarStyle.DoubleQuoted : YamlScalarStyle.SingleQuoted, start, null, null);
         _simpleRows = _store.Rows;
         _simpleRowCount = row + 1;
         if (key.Length >= 0)
             _simpleRows[row].SetKey(key);
 
         AppendSimpleChild(ref frame, row);
+        return true;
     }
 }

@@ -73,10 +73,10 @@ public partial class YamlParserTests
     /// <param name="tail">The text after the simple lines, with <c>\n</c> for each line feed.</param>
     [TestMethod]
     [DataRow("x: [1]\n")]
-    [DataRow("x: []\n")]
-    [DataRow("x: {}\n")]
-    [DataRow("x: a]\n")]
-    [DataRow("x: a}\n")]
+    [DataRow("x: [ ]\n")]
+    [DataRow("x: {a: 1}\n")]
+    [DataRow("x: [\n")]
+    [DataRow("x: {")]
     [DataRow("x: |\n  q\n")]
     [DataRow("x: >\n  q\n")]
     [DataRow("x: &a q\n")]
@@ -101,6 +101,98 @@ public partial class YamlParserTests
 
         Assert.IsFalse(read);
         Assert.IsEmpty(store.Rows, "A row was written before the document was declined.");
+    }
+
+    /// <summary>
+    /// Verifies that a document holding empty flow collections as values, items and the values of mappings that begin
+    /// on a dash's line, after plain and quoted keys, followed by spaces and comments, and plain scalars holding brackets
+    /// and braces, is read in one pass, under every option set, into the rows the general parse produces for it.
+    /// </summary>
+    /// <param name="document">The document, with <c>\n</c> for each line feed.</param>
+    [TestMethod]
+    [DataRow("a: []\n")]
+    [DataRow("a: {}\n")]
+    [DataRow("a: []\nb: {}\nc: []")]
+    [DataRow("a: [] # c\nb: {}   \nc: []  # d: e\n")]
+    [DataRow("- []\n- {}\n- [] # c\n")]
+    [DataRow("- k: []\n  l: {}\n- m: {}\n")]
+    [DataRow("\"k\": []\n'l': {}\n\"m\\t\": []\n")]
+    [DataRow("a:\n  b: []\n  c:\n    - {}\n    - []\n")]
+    [DataRow("a: b]\nc: d}\ne: f[]g\nh: i{}j\n")]
+    [DataRow("- a]\n- b{}\n- \"[]\"\n- '{}'\n- \"]\"\n")]
+    [DataRow("a: []\n...\n")]
+    [DataRow("--- # c\na: {}\n--- x\n")]
+    public void TryParseSimpleBlockDocument_WhenTheDocumentHoldsEmptyFlowCollections_ShouldReadTheRowsOfTheGeneralParse(string document)
+    {
+        Assert.IsTrue(AssertReadsAsGeneralParse(Encoding.UTF8.GetBytes(document), default, document), "The document was declined.");
+        _ = AssertReadsAsGeneralParseUnderEveryOption(document, document);
+    }
+
+    /// <summary>
+    /// Verifies that a document whose flow collections the general parse reads otherwise, or rejects, is declined, with
+    /// nothing left in the store: a flow collection with content or spaces in it, one that does not close, one followed
+    /// on its line by more than a comment or by a comment glued to it, one as a key, and one at the root.
+    /// </summary>
+    /// <param name="document">The document, with <c>\n</c> for each line feed.</param>
+    [TestMethod]
+    [DataRow("a: [1]\n")]
+    [DataRow("a: [ ]\n")]
+    [DataRow("a: { }\n")]
+    [DataRow("a: [\n]\n")]
+    [DataRow("a: []]\n")]
+    [DataRow("a: {}}\n")]
+    [DataRow("a: [] x\n")]
+    [DataRow("a: []#c\n")]
+    [DataRow("a: []: b\n")]
+    [DataRow("[]: a\n")]
+    [DataRow("{}: a\n")]
+    [DataRow("- []: a\n")]
+    [DataRow("- [] x\n")]
+    [DataRow("[]\n")]
+    [DataRow("{}\n")]
+    [DataRow("a: ]\n")]
+    [DataRow("a: }x\n")]
+    public void TryParseSimpleBlockDocument_WhenAFlowCollectionIsReadOtherwise_ShouldDeclineAndLeaveNoRows(string document)
+    {
+        byte[] source = Encoding.UTF8.GetBytes(document);
+        foreach (YamlReaderOptions options in CrossCheckOptions)
+        {
+            YamlReaderStore store = CreateStore(source);
+            bool read = YamlParser.TryParseSimpleBlockDocument(
+                store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
+
+            Assert.IsFalse(read, $"The document was read under options with maximum depth {options.EffectiveMaxDepth}.");
+            Assert.AreEqual(0, store.RowCount);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that an empty flow collection, which counts toward the nesting depth as any collection does, is read in
+    /// one pass when it reaches the maximum depth, as the value of an entry and as an item, and declined when it passes
+    /// it, for the general parse to report the depth.
+    /// </summary>
+    /// <param name="maxDepth">The maximum depth.</param>
+    [TestMethod]
+    [DataRow(2)]
+    [DataRow(3)]
+    [DataRow(17)]
+    [DataRow(64)]
+    public void TryParseSimpleBlockDocument_WhenAnEmptyFlowCollectionReachesOrPassesTheMaximumDepth_ShouldReadOnlyUpToIt(int maxDepth)
+    {
+        var options = new YamlReaderOptions { MaxDepth = maxDepth };
+        foreach (string empty in (string[])["[]", "{}"])
+        {
+            // A chain of mappings as deep as the depth less one, whose last entry is the flow collection.
+            string atLimit = NestMappings(maxDepth - 1).Replace(": v\n", ": " + empty + "\n", StringComparison.Ordinal);
+            string pastLimit = NestMappings(maxDepth).Replace(": v\n", ": " + empty + "\n", StringComparison.Ordinal);
+            Assert.IsTrue(AssertReadsAsGeneralParse(Encoding.UTF8.GetBytes(atLimit), options, $"{empty} at depth {maxDepth}"), $"{empty} at depth {maxDepth}: declined");
+            Assert.IsFalse(AssertReadsAsGeneralParse(Encoding.UTF8.GetBytes(pastLimit), options, $"{empty} past depth {maxDepth}"), $"{empty} past depth {maxDepth}: read");
+
+            string itemAtLimit = NestSequences(maxDepth - 1).Replace("- v\n", "- " + empty + "\n", StringComparison.Ordinal);
+            string itemPastLimit = NestSequences(maxDepth).Replace("- v\n", "- " + empty + "\n", StringComparison.Ordinal);
+            Assert.IsTrue(AssertReadsAsGeneralParse(Encoding.UTF8.GetBytes(itemAtLimit), options, $"item {empty} at depth {maxDepth}"), $"item {empty} at depth {maxDepth}: declined");
+            Assert.IsFalse(AssertReadsAsGeneralParse(Encoding.UTF8.GetBytes(itemPastLimit), options, $"item {empty} past depth {maxDepth}"), $"item {empty} past depth {maxDepth}: read");
+        }
     }
 
     /// <summary>
@@ -259,8 +351,8 @@ public partial class YamlParserTests
 
     /// <summary>
     /// Verifies that a document in the simple block form but for one byte of any value after the last value, at its
-    /// end, is declined before any row is written when the prescan rejects the byte, and is read into the rows of the
-    /// general parse when it does not.
+    /// end, is declined before any row is written when the prescan rejects the byte, or the byte opens a pair it cannot
+    /// close, and is read into the rows of the general parse otherwise.
     /// </summary>
     [TestMethod]
     public void TryParseSimpleBlockDocument_WhenTheLastValueEndsInAnyByte_ShouldDeclineEarlyExactlyTheRejectedBytes()
@@ -274,7 +366,7 @@ public partial class YamlParserTests
         {
             byte[] source = [.. prefix, (byte)value];
             string label = string.Create(CultureInfo.InvariantCulture, $"byte 0x{value:X2}");
-            if (IsRejectedByPrescan((byte)value))
+            if (IsRejectedByPrescan((byte)value) || PrescanPartner((byte)value) != 0)
             {
                 YamlReaderStore store = CreateStore(source);
                 bool read = YamlParser.TryParseSimpleBlockDocument(store, YamlSpecVersion.V1_2, 64, YamlDuplicateKeyBehavior.Throw, YamlMergeKeyBehavior.Expand);
@@ -552,7 +644,21 @@ public partial class YamlParserTests
     /// <param name="b">The byte.</param>
     /// <returns><see langword="true" /> when the byte is rejected.</returns>
     private static bool IsRejectedByPrescan(byte b) =>
-        b >= 0x7F || (b < 0x20 && b != '\n') || "!%&*>?@[]`{|}".Contains((char)b, StringComparison.Ordinal);
+        b >= 0x7F || (b < 0x20 && b != '\n') || "!%&*>?@`|".Contains((char)b, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Returns the byte the prescan requires right after a byte that opens a pair, or zero for a byte that opens none:
+    /// the closing bracket or brace after an opening one.
+    /// </summary>
+    /// <param name="b">The byte.</param>
+    /// <returns>The partner, or zero.</returns>
+    private static byte PrescanPartner(byte b) =>
+        b switch
+        {
+            (byte)'[' => (byte)']',
+            (byte)'{' => (byte)'}',
+            _ => 0,
+        };
 
     /// <summary>
     /// Determines whether a store holds a mapping marked as indexed.

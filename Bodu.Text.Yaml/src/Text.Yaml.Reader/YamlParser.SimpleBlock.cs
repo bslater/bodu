@@ -265,9 +265,9 @@ internal sealed partial class YamlParser
                     MarkSimpleKeyDecoded(ref _simpleRows[entry], entryKey);
                     AppendSimpleChild(ref frame, entry);
                 }
-                else
+                else if (!AddSimpleSpecialValue(source, ref frame, line.ValueStart, depth, entryKey))
                 {
-                    AddSimpleSpecialValue(source, ref frame, line.ValueStart, entryKey);
+                    return false;
                 }
             }
 
@@ -342,9 +342,9 @@ internal sealed partial class YamlParser
                         SetSimpleScalar(ref _simpleRows[item], source, line.ValueStart, line.ValueEnd, 0, -1);
                         AppendSimpleChild(ref frame, item);
                     }
-                    else
+                    else if (!AddSimpleSpecialValue(source, ref frame, line.ValueStart, depth, SimpleNoKey))
                     {
-                        AddSimpleSpecialValue(source, ref frame, line.ValueStart, SimpleNoKey);
+                        return false;
                     }
                 }
 

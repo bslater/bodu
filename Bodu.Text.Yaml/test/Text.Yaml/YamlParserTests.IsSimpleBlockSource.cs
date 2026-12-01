@@ -21,7 +21,8 @@ public partial class YamlParserTests
 
     /// <summary>
     /// Verifies that a kernel of the prescan, given a source of every length around the vector widths with one byte of
-    /// every value at every position, declines exactly the sources whose byte the simple block form may not hold.
+    /// every value at every position, declines exactly the sources whose byte the simple block form may not hold, or
+    /// opens a pair that the byte after it does not close.
     /// </summary>
     /// <param name="kernelName">The name of the kernel.</param>
     [TestMethod]
@@ -42,7 +43,7 @@ public partial class YamlParserTests
                 for (int value = 0; value < 256; value++)
                 {
                     source[position] = (byte)value;
-                    bool expected = !IsRejectedByPrescan((byte)value);
+                    bool expected = !IsRejectedByPrescan((byte)value) && PrescanPartner((byte)value) == 0;
                     if (YamlParser.IsSimpleBlockSource(source, kernel) != expected)
                         Assert.Fail(string.Create(CultureInfo.InvariantCulture, $"{kernelName}: byte 0x{value:X2} at {position} of {length}: expected {expected}"));
                 }
@@ -64,7 +65,7 @@ public partial class YamlParserTests
     public void IsSimpleBlockSource_WhenSourcesAreSeeded_ShouldDecideAsTheReference(string kernelName)
     {
         YamlParser.SimpleSourceKernel kernel = ParseSupportedPrescanKernel(kernelName);
-        byte[] common = "ab :-.#\n\"'\\"u8.ToArray();
+        byte[] common = "ab :-.#\n\"'\\[]{}"u8.ToArray();
         var random = new Random(731);
         int declined = 0;
         for (int i = 0; i < 20000; i++)
@@ -72,6 +73,13 @@ public partial class YamlParserTests
             byte[] source = new byte[random.Next(0, random.Next(2) == 0 ? 40 : 400)];
             for (int j = 0; j < source.Length; j++)
                 source[j] = random.Next(400) == 0 ? (byte)random.Next(256) : common[random.Next(common.Length)];
+
+            // Most bytes that open a pair are closed, so that many sources are accepted and the pairs after them tested.
+            for (int j = 0; j + 1 < source.Length; j++)
+            {
+                if (PrescanPartner(source[j]) != 0 && random.Next(8) != 0)
+                    source[j + 1] = PrescanPartner(source[j]);
+            }
 
             bool expected = IsSimpleBlockSourceReference(source);
             if (!expected)
@@ -111,15 +119,58 @@ public partial class YamlParserTests
     }
 
     /// <summary>
+    /// Verifies that a kernel of the prescan accepts each byte that opens a pair, at every position of sources around
+    /// the vector widths, exactly when the byte after it closes it: never at the source's end, nor before any other
+    /// byte, another opening one included.
+    /// </summary>
+    /// <param name="kernelName">The name of the kernel.</param>
+    [TestMethod]
+    [DataRow("Scalar")]
+    [DataRow("Vector128")]
+    [DataRow("Ssse3")]
+    [DataRow("Avx2")]
+    [DataRow("Avx512")]
+    public void IsSimpleBlockSource_WhenAByteOpensAPair_ShouldAcceptItOnlyBeforeItsPartner(string kernelName)
+    {
+        YamlParser.SimpleSourceKernel kernel = ParseSupportedPrescanKernel(kernelName);
+        foreach (int length in s_prescanLengths)
+        {
+            byte[] source = new byte[length];
+            for (int position = 0; position < length; position++)
+            {
+                for (int opener = 0; opener < 256; opener++)
+                {
+                    byte partner = PrescanPartner((byte)opener);
+                    if (partner == 0)
+                        continue;
+
+                    source.AsSpan().Fill((byte)'a');
+                    source[position] = (byte)opener;
+                    string label = string.Create(CultureInfo.InvariantCulture, $"{kernelName}: 0x{opener:X2} at {position} of {length}");
+                    Assert.IsFalse(YamlParser.IsSimpleBlockSource(source, kernel), label + " before another byte");
+                    if (position + 1 == length)
+                        continue;
+
+                    source[position + 1] = partner;
+                    Assert.IsTrue(YamlParser.IsSimpleBlockSource(source, kernel), label + " before its partner");
+                    source[position + 1] = (byte)opener;
+                    Assert.IsFalse(YamlParser.IsSimpleBlockSource(source, kernel), label + " before another opening byte");
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Decides a source as the prescan decides it, a byte at a time.
     /// </summary>
     /// <param name="source">The source.</param>
     /// <returns><see langword="true" /> when the source may be in the simple block form.</returns>
     private static bool IsSimpleBlockSourceReference(byte[] source)
     {
-        foreach (byte b in source)
+        for (int i = 0; i < source.Length; i++)
         {
-            if (IsRejectedByPrescan(b))
+            byte partner = PrescanPartner(source[i]);
+            if (IsRejectedByPrescan(source[i]) || (partner != 0 && (i + 1 == source.Length || source[i + 1] != partner)))
                 return false;
         }
 
