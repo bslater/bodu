@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Unicode;
 
@@ -450,59 +451,81 @@ public ref struct Utf8YamlReader
     /// <returns>Always <see langword="true" />.</returns>
     private bool BeginNode(YamlReaderRow[] rows, int row)
     {
-        int index = Resolve(rows, row);
-        ref readonly YamlReaderRow r = ref rows[index];
-        _currentRow = index;
-
-        switch (r.Kind)
+        // An alias that has been resolved is read as its target, which is never itself followed further; the row is
+        // looked up once when it is not such an alias.
+        ref readonly YamlReaderRow r = ref rows[row];
+        if (r.Kind == YamlReaderNodeKind.Alias && r.AliasTarget >= 0)
         {
-            case YamlReaderNodeKind.Mapping:
-                _tokenType = YamlTokenType.StartMapping;
-                Push(index, isMapping: true);
-                return true;
-
-            case YamlReaderNodeKind.Sequence:
-                _tokenType = YamlTokenType.StartSequence;
-                Push(index, isMapping: false);
-                return true;
-
-            default:
-                _tokenType = r.ValueKind switch
-                {
-                    YamlValueKind.String => YamlTokenType.String,
-                    YamlValueKind.Integer => YamlTokenType.Integer,
-                    YamlValueKind.Float => YamlTokenType.Float,
-                    YamlValueKind.Boolean => YamlTokenType.Boolean,
-                    _ => YamlTokenType.Null,
-                };
-                return true;
+            row = r.AliasTarget;
+            r = ref rows[row];
         }
+
+        _currentRow = row;
+        if (r.Kind == YamlReaderNodeKind.Mapping)
+        {
+            _tokenType = YamlTokenType.StartMapping;
+            Push(row, isMapping: true);
+            return true;
+        }
+
+        if (r.Kind == YamlReaderNodeKind.Sequence)
+        {
+            _tokenType = YamlTokenType.StartSequence;
+            Push(row, isMapping: false);
+            return true;
+        }
+
+        // The token of any other node is its value kind's, looked up rather than branched on, since the kinds of the
+        // scalars a document holds follow no pattern a branch could learn.
+        uint valueKind = (uint)r.ValueKind;
+        ReadOnlySpan<byte> scalarTokenTypes = ScalarTokenTypes;
+        _tokenType = valueKind < (uint)scalarTokenTypes.Length ? (YamlTokenType)scalarTokenTypes[(int)valueKind] : YamlTokenType.Null;
+        return true;
     }
 
     /// <summary>
-    /// Resolves an alias row to its target when available.
+    /// Gets the token type of a node that is neither a mapping nor a sequence, by its value kind: a string, integer,
+    /// float or Boolean scalar's own token, and a null token for every other kind.
     /// </summary>
-    /// <param name="rows">The store's rows.</param>
-    /// <param name="index">The row index.</param>
-    /// <returns>The resolved row index.</returns>
-    private static int Resolve(YamlReaderRow[] rows, int index)
-    {
-        ref readonly YamlReaderRow r = ref rows[index];
-        return r.Kind == YamlReaderNodeKind.Alias && r.AliasTarget >= 0 ? r.AliasTarget : index;
-    }
+    /// <value>The token types, indexed by <see cref="YamlValueKind" />.</value>
+    private static ReadOnlySpan<byte> ScalarTokenTypes =>
+    [
+        (byte)YamlTokenType.Null, // YamlValueKind.None
+        (byte)YamlTokenType.Null, // YamlValueKind.Null
+        (byte)YamlTokenType.Boolean, // YamlValueKind.Boolean
+        (byte)YamlTokenType.Integer, // YamlValueKind.Integer
+        (byte)YamlTokenType.Float, // YamlValueKind.Float
+        (byte)YamlTokenType.String, // YamlValueKind.String
+        (byte)YamlTokenType.Null, // YamlValueKind.Sequence
+        (byte)YamlTokenType.Null, // YamlValueKind.Mapping
+    ];
 
     /// <summary>
     /// Pushes a traversal frame for a container, growing the stack as needed.
     /// </summary>
     /// <param name="container">The container row index.</param>
     /// <param name="isMapping">Whether the container is a mapping.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void Push(int container, bool isMapping)
     {
-        if (_depth == _stack.Length)
-            Array.Resize(ref _stack, _stack.Length * 2);
+        Frame[] stack = _stack;
+        int depth = _depth;
+        if ((uint)depth >= (uint)stack.Length)
+            stack = GrowStack();
 
-        _stack[_depth] = new Frame { Container = container, Current = -1, IsMapping = isMapping, AwaitingValue = false };
-        _depth++;
+        stack[depth] = new Frame { Container = container, Current = -1, IsMapping = isMapping, AwaitingValue = false };
+        _depth = depth + 1;
+    }
+
+    /// <summary>
+    /// Doubles the length of the traversal stack, which every frame on it has filled.
+    /// </summary>
+    /// <returns>The grown stack.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Frame[] GrowStack()
+    {
+        Array.Resize(ref _stack, _stack.Length * 2);
+        return _stack;
     }
 
     /// <summary>
