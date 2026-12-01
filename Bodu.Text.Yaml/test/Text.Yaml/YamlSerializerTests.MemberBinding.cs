@@ -23,7 +23,8 @@ namespace Bodu.Text.Yaml;
 /// Verifies how <see cref="YamlSerializer" /> binds the members it reads for an object: every member is read in
 /// document order before any is assigned, members are assigned in declaration order after the constructor and the
 /// deserializing callback, and the buffers the members are held in between are reused safely across calls, nested and
-/// recursive reads, failed reads and threads, on either side of the sizes beyond which they are not kept.
+/// recursive reads, failed reads and threads, on either side of the sizes beyond which they are not kept; and an object
+/// goes on reading from wherever a member's converter leaves the reader.
 /// </summary>
 public partial class YamlSerializerTests
 {
@@ -131,6 +132,58 @@ public partial class YamlSerializerTests
 
         Assert.IsNull(node);
         Assert.AreEqual(0, MemberBuffer.RentedCount);
+    }
+
+    /// <summary>
+    /// Verifies that, after a member's converter has read too few or too many tokens of its value and of the members
+    /// after it, the object reads on from the token the converter stopped on: it binds the members it then meets by
+    /// name, and stops at the first end of a mapping or of the document it meets.
+    /// </summary>
+    /// <param name="tokens">The number of tokens the converter reads past the start of its mapping value.</param>
+    /// <param name="expectedB">The value <c>B</c> is expected to be bound to.</param>
+    /// <param name="expectedC">The value <c>C</c> is expected to be bound to.</param>
+    [TestMethod]
+    [DataRow(0, 0, 0)]
+    [DataRow(2, 0, 0)]
+    [DataRow(4, 0, 0)]
+    [DataRow(5, 3, 4)]
+    [DataRow(7, 0, 4)]
+    [DataRow(9, 0, 0)]
+    [DataRow(10, 0, 0)]
+    [DataRow(11, 0, 0)]
+    public void Deserialize_WhenMemberConverterReadsTooFewOrTooManyTokens_ShouldReadOnFromWhereItStopped(int tokens, int expectedB, int expectedC)
+    {
+        var options = new YamlSerializerOptions { Converters = { new TokenSkippingConverter(tokens) } };
+
+        MisreadOuter model = YamlSerializer.Deserialize<MisreadOuter>("A:\n  x: 1\n  y: 2\nB: 3\nC: 4\n", options)!;
+
+        Assert.IsNotNull(model.A);
+        Assert.AreEqual(expectedB, model.B, "B");
+        Assert.AreEqual(expectedC, model.C, "C");
+    }
+
+    /// <summary>
+    /// Verifies that, after a member's converter has stopped on a property name, or inside a sequence, the object reads
+    /// on from there and meets a value where it expects a property name, which it cannot read as one, throwing
+    /// <see cref="InvalidOperationException" />.
+    /// </summary>
+    /// <param name="yaml">The document, whose member <c>A</c> the converter reads.</param>
+    /// <param name="tokens">The number of tokens the converter reads past the start of its value.</param>
+    [TestMethod]
+    [DataRow("A:\n  x: 1\n  y: 2\nB: 3\nC: 4\n", 1)]
+    [DataRow("A:\n  x: 1\n  y: 2\nB: 3\nC: 4\n", 3)]
+    [DataRow("A:\n  x: 1\n  y: 2\nB: 3\nC: 4\n", 6)]
+    [DataRow("A:\n  x: 1\n  y: 2\nB: 3\nC: 4\n", 8)]
+    [DataRow("A: [1, 2]\nB: 3\n", 0)]
+    [DataRow("A: [x, y]\nB: 3\n", 0)]
+    public void Deserialize_WhenMemberConverterStopsOnANameOrInASequence_ShouldThrowInvalidOperationException(string yaml, int tokens)
+    {
+        var options = new YamlSerializerOptions { Converters = { new TokenSkippingConverter(tokens) } };
+
+        _ = Assert.ThrowsExactly<InvalidOperationException>(() =>
+        {
+            _ = YamlSerializer.Deserialize<MisreadOuter>(yaml, options);
+        });
     }
 
     /// <summary>
@@ -1162,5 +1215,67 @@ public partial class YamlSerializerTests
         /// <inheritdoc />
         public override void Write(Utf8YamlWriter writer, T value, YamlSerializerOptions options) =>
             writer.WriteInteger(value.First);
+    }
+
+    /// <summary>
+    /// A model whose first member a converter reads too few or too many tokens of.
+    /// </summary>
+    private sealed class MisreadOuter
+    {
+        /// <summary>
+        /// Gets or sets the member the converter reads.
+        /// </summary>
+        /// <value>The value the converter returns.</value>
+        public MisreadInner? A { get; set; }
+
+        /// <summary>
+        /// Gets or sets the second member.
+        /// </summary>
+        /// <value>The integer bound to it, if any.</value>
+        public int B { get; set; }
+
+        /// <summary>
+        /// Gets or sets the third member.
+        /// </summary>
+        /// <value>The integer bound to it, if any.</value>
+        public int C { get; set; }
+    }
+
+    /// <summary>
+    /// The value <see cref="TokenSkippingConverter" /> returns.
+    /// </summary>
+    private sealed class MisreadInner
+    {
+    }
+
+    /// <summary>
+    /// Reads a given number of tokens past the start of a value, whatever they are, and returns a new
+    /// <see cref="MisreadInner" />.
+    /// </summary>
+    private sealed class TokenSkippingConverter
+        : YamlConverter<MisreadInner>
+    {
+        /// <summary>The number of tokens to read.</summary>
+        private readonly int _tokens;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="TokenSkippingConverter" /> class.
+        /// </summary>
+        /// <param name="tokens">The number of tokens to read.</param>
+        public TokenSkippingConverter(int tokens) =>
+            _tokens = tokens;
+
+        /// <inheritdoc />
+        public override MisreadInner Read(ref Utf8YamlReader reader, Type typeToConvert, YamlSerializerOptions options)
+        {
+            for (int i = 0; i < _tokens; i++)
+                _ = reader.Read();
+
+            return new MisreadInner();
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8YamlWriter writer, MisreadInner value, YamlSerializerOptions options) =>
+            writer.WriteNull();
     }
 }
