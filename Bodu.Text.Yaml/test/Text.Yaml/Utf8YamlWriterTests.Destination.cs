@@ -14,8 +14,9 @@ namespace Bodu.Text.Yaml;
 
 /// <summary>
 /// Verifies the calls the writer makes on its destination - the size it asks each span for and the count it commits -
-/// and how it fails when a destination breaks its contract by returning a span shorter than it asked for, over seeded
-/// random documents holding every kind of line, pinned to what the writer has always done.
+/// over seeded random documents holding every kind of line: to a destination that honors its contract, pinned to what
+/// the writer has always done, and to one that breaks it by returning a span shorter than asked for, which has each
+/// line committed a span at a time.
 /// </summary>
 public partial class Utf8YamlWriterTests
 {
@@ -29,10 +30,10 @@ public partial class Utf8YamlWriterTests
     private const string LongerSpanTranscriptDigest = "97F45F83DC7937982DE576BC1714E1FC";
 
     /// <summary>The digest of the transcripts of the seeded documents written to a destination whose spans are shorter than asked for.</summary>
-    private const string ShorterSpanTranscriptDigest = "B4C5B532F06B9B618D72BCBA8DCA16AF";
+    private const string ShorterSpanTranscriptDigest = "53C12B14071106F1E66FA224F9BD2EC1";
 
     /// <summary>The digest of the transcripts of the seeded documents written to a destination whose spans are one byte shorter than asked for.</summary>
-    private const string OneByteShortSpanTranscriptDigest = "FFF8B566B3D89F28671EDAFE211F3610";
+    private const string OneByteShortSpanTranscriptDigest = "AE0813FE7D3EC843F521EA329CE09FFA";
 
     /// <summary>The keys the seeded documents write: plain, quoted, beyond ASCII, of every length a key is copied in, and too long for an implicit key.</summary>
     private static readonly string[] DestinationKeys =
@@ -71,19 +72,21 @@ public partial class Utf8YamlWriterTests
 
     /// <summary>
     /// Verifies that writing seeded random documents to a destination whose spans are shorter than the writer asks for,
-    /// by a seeded number of bytes, makes the calls, writes the bytes and throws the exceptions it always has.
+    /// by a seeded number of bytes, commits each line a span at a time, asking for a span of the rest, until a span is
+    /// empty and the copy fails, with the calls, bytes and exceptions pinned.
     /// </summary>
     [TestMethod]
-    public void Writer_WhenSpansAreShorterThanAskedFor_ShouldFailAsItAlwaysHas() =>
+    public void Writer_WhenSpansAreShorterThanAskedFor_ShouldCommitEachLineASpanAtATime() =>
         Assert.AreEqual(ShorterSpanTranscriptDigest, DigestSeededDocuments(SpanLength.Shorter));
 
     /// <summary>
     /// Verifies that writing seeded random documents to a destination whose spans are one byte shorter than the writer
-    /// asks for, where a line of the longest form the writer allows for no longer fits, makes the calls, writes the
-    /// bytes and throws the exceptions it always has.
+    /// asks for commits each line through the span it returns, and a line of the longest form the writer allows for a
+    /// span at a time, until the span asked for its last byte is empty and the copy fails, with the calls, bytes and
+    /// exceptions pinned.
     /// </summary>
     [TestMethod]
-    public void Writer_WhenSpansAreOneByteShorterThanAskedFor_ShouldFailAsItAlwaysHas() =>
+    public void Writer_WhenSpansAreOneByteShorterThanAskedFor_ShouldCommitEachLineASpanAtATime() =>
         Assert.AreEqual(OneByteShortSpanTranscriptDigest, DigestSeededDocuments(SpanLength.OneByteShort));
 
     /// <summary>

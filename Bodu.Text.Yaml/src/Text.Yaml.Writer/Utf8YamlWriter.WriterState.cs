@@ -26,6 +26,12 @@ public ref partial struct Utf8YamlWriter
     /// key and every value are encoded straight into the span, a value that needs quoting escaped as it is encoded.
     /// </para>
     /// <para>
+    /// A destination that breaks the <see cref="IBufferWriter{T}" /> contract by returning a span shorter than it was
+    /// asked for has the line written aside, on the stack or in an array from the shared pool that is cleared before it
+    /// is returned, and committed a span at a time; one that returns an empty span fails the copy with an
+    /// <see cref="ArgumentException" />.
+    /// </para>
+    /// <para>
     /// A state is taken from a per-thread cache when a writer is created. The serializer, which attaches its write
     /// state, writes through the writer only inside one converter call at the root, and when that call returns the
     /// state is cleared of its references to the destination, the write state and the keys, and kept for the next
@@ -40,6 +46,9 @@ public ref partial struct Utf8YamlWriter
 
         /// <summary>The longest double-quoted value written through one span; a longer one is escaped and written in pieces of this many characters.</summary>
         private const int QuotedChunkLength = 4096;
+
+        /// <summary>The longest line written aside on the stack for a destination whose span is too short for it; a longer one is written aside in an array from the shared pool.</summary>
+        private const int StackLineLength = 256;
 
         /// <summary>The state kept for the next writer created on this thread, or <see langword="null" /> when none is kept.</summary>
         [ThreadStatic]
@@ -203,7 +212,7 @@ public ref partial struct Utf8YamlWriter
             Span<byte> span = _output.GetSpan(size);
             if (span.Length < size)
             {
-                WriteIntegerToShortSpan(prefix, span, value);
+                WriteIntegerInPieces(prefix, span, size, value);
                 return;
             }
 
@@ -229,7 +238,7 @@ public ref partial struct Utf8YamlWriter
             Span<byte> span = _output.GetSpan(size);
             if (span.Length < size)
             {
-                WriteDoubleToShortSpan(prefix, span, value);
+                WriteDoubleInPieces(prefix, span, size, value);
                 return;
             }
 
@@ -253,7 +262,7 @@ public ref partial struct Utf8YamlWriter
             Span<byte> span = _output.GetSpan(size);
             if (span.Length < size)
             {
-                EmitScalarToShortSpan(prefix, span, text);
+                EmitScalarInPieces(prefix, span, size, text);
                 return;
             }
 
@@ -277,8 +286,8 @@ public ref partial struct Utf8YamlWriter
         /// The document root has already been written, or the current container is a mapping with no pending key.
         /// </exception>
         /// <remarks>
-        /// A destination that returns a shorter span than it was asked for has the literal's characters encoded into
-        /// it, so that it fails as the encoder fails it, rather than as a copy of the bytes would.
+        /// Bytes longer than the encoding of <paramref name="length" /> characters can be, which no caller passes, are
+        /// written as a line too long for the span is.
         /// </remarks>
         internal void EmitScalar(scoped ReadOnlySpan<byte> utf8, int length)
         {
@@ -288,7 +297,7 @@ public ref partial struct Utf8YamlWriter
             Span<byte> span = _output.GetSpan(size);
             if (span.Length < size || utf8.Length > maxScalarLength)
             {
-                EmitScalarToShortSpan(prefix, span, utf8);
+                EmitScalarInPieces(prefix, span, size, utf8);
                 return;
             }
 
@@ -338,9 +347,7 @@ public ref partial struct Utf8YamlWriter
         /// </exception>
         /// <remarks>
         /// Each character of the text is one byte of UTF-8, so the text is narrowed into the line rather than encoded,
-        /// through a span sized as it is for the encoding. A destination that returns a shorter span than it was asked
-        /// for, which the narrowing reports rather than throws, has the text encoded into it, so that it fails as the
-        /// encoder fails it.
+        /// through a span sized as it is for the encoding.
         /// </remarks>
         private void EmitAsciiScalar(scoped ReadOnlySpan<char> text)
         {
@@ -349,7 +356,7 @@ public ref partial struct Utf8YamlWriter
             Span<byte> span = _output.GetSpan(size);
             if (span.Length < size)
             {
-                EmitAsciiScalarToShortSpan(prefix, span, text);
+                EmitAsciiScalarInPieces(prefix, span, size, text);
                 return;
             }
 
@@ -362,90 +369,291 @@ public ref partial struct Utf8YamlWriter
         }
 
         /// <summary>
-        /// Writes an integer scalar's line to a span shorter than the writer asked for, as the writer always wrote it.
+        /// Writes an integer scalar's line aside and commits it a span at a time, for a destination that returned a
+        /// span shorter than the line's longest form.
         /// </summary>
         /// <param name="prefix">The line's prefix.</param>
         /// <param name="span">The span the destination returned.</param>
+        /// <param name="size">The length of the line's longest form, which the destination was asked for.</param>
         /// <param name="value">The integer value.</param>
+        /// <exception cref="ArgumentException">The destination returned an empty span.</exception>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private void WriteIntegerToShortSpan(in LinePrefix prefix, Span<byte> span, long value)
+        private void WriteIntegerInPieces(in LinePrefix prefix, Span<byte> span, int size, long value)
         {
-            int written = prefix.WriteTo(span, _crLf);
-            _ = value.TryFormat(span[written..], out int digits, default, CultureInfo.InvariantCulture);
-            written += digits;
-            written += WriteNewLine(span[written..]);
-            _output.Advance(written);
+            byte[]? rented = RentLine(size);
+            Span<byte> line = rented is null ? stackalloc byte[StackLineLength] : rented;
+            line = line[..size];
+            try
+            {
+                int written = prefix.WriteTo(line, _crLf);
+                _ = value.TryFormat(line[written..], out int digits, default, CultureInfo.InvariantCulture);
+                written += digits;
+                written += WriteNewLine(line[written..]);
+                CommitInPieces(span, line[..written]);
+            }
+            finally
+            {
+                ReturnLine(rented, size);
+            }
         }
 
         /// <summary>
-        /// Writes a floating-point scalar's line to a span shorter than the writer asked for, as the writer always
-        /// wrote it.
+        /// Writes a floating-point scalar's line aside and commits it a span at a time, for a destination that returned
+        /// a span shorter than the line's longest form.
         /// </summary>
         /// <param name="prefix">The line's prefix.</param>
         /// <param name="span">The span the destination returned.</param>
+        /// <param name="size">The length of the line's longest form, which the destination was asked for.</param>
         /// <param name="value">The floating-point value.</param>
+        /// <exception cref="ArgumentException">The destination returned an empty span.</exception>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private void WriteDoubleToShortSpan(in LinePrefix prefix, Span<byte> span, double value)
+        private void WriteDoubleInPieces(in LinePrefix prefix, Span<byte> span, int size, double value)
         {
-            int written = prefix.WriteTo(span, _crLf);
-            written += FormatDouble(value, span[written..]);
-            written += WriteNewLine(span[written..]);
-            _output.Advance(written);
+            byte[]? rented = RentLine(size);
+            Span<byte> line = rented is null ? stackalloc byte[StackLineLength] : rented;
+            line = line[..size];
+            try
+            {
+                int written = prefix.WriteTo(line, _crLf);
+                written += FormatDouble(value, line[written..]);
+                written += WriteNewLine(line[written..]);
+                CommitInPieces(span, line[..written]);
+            }
+            finally
+            {
+                ReturnLine(rented, size);
+            }
         }
 
         /// <summary>
-        /// Writes a formatted scalar's line, given as its characters, to a span shorter than the writer asked for, as
-        /// the writer always wrote it.
+        /// Writes a formatted scalar's line, given as its characters, aside and commits it a span at a time, for a
+        /// destination that returned a span shorter than the line's longest form.
         /// </summary>
         /// <param name="prefix">The line's prefix.</param>
         /// <param name="span">The span the destination returned.</param>
+        /// <param name="size">The length of the line's longest form, which the destination was asked for.</param>
         /// <param name="text">The scalar literal.</param>
+        /// <exception cref="ArgumentException">The destination returned an empty span.</exception>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private void EmitScalarToShortSpan(in LinePrefix prefix, Span<byte> span, scoped ReadOnlySpan<char> text)
+        private void EmitScalarInPieces(in LinePrefix prefix, Span<byte> span, int size, scoped ReadOnlySpan<char> text)
         {
-            int written = prefix.WriteTo(span, _crLf);
-            written += Encoding.UTF8.GetBytes(text, span[written..]);
-            written += WriteNewLine(span[written..]);
-            _output.Advance(written);
+            byte[]? rented = RentLine(size);
+            Span<byte> line = rented is null ? stackalloc byte[StackLineLength] : rented;
+            line = line[..size];
+            try
+            {
+                int written = prefix.WriteTo(line, _crLf);
+                written += Encoding.UTF8.GetBytes(text, line[written..]);
+                written += WriteNewLine(line[written..]);
+                CommitInPieces(span, line[..written]);
+            }
+            finally
+            {
+                ReturnLine(rented, size);
+            }
         }
 
         /// <summary>
-        /// Writes a formatted scalar's line, given as its UTF-8 bytes, to a span shorter than the writer asked for, as
-        /// the writer always wrote it.
+        /// Writes a formatted scalar's line, given as its UTF-8 bytes, aside and commits it a span at a time, for a
+        /// destination that returned a span shorter than the line's longest form, or for bytes longer than the encoding
+        /// of the characters the span was sized for.
         /// </summary>
         /// <param name="prefix">The line's prefix.</param>
         /// <param name="span">The span the destination returned.</param>
+        /// <param name="size">The length of the line's longest form, which the destination was asked for.</param>
         /// <param name="utf8">The UTF-8 bytes of the scalar literal.</param>
+        /// <exception cref="ArgumentException">The destination returned an empty span.</exception>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private void EmitScalarToShortSpan(in LinePrefix prefix, Span<byte> span, scoped ReadOnlySpan<byte> utf8)
+        private void EmitScalarInPieces(in LinePrefix prefix, Span<byte> span, int size, scoped ReadOnlySpan<byte> utf8)
         {
-            int written = prefix.WriteTo(span, _crLf);
-            if (utf8.TryCopyTo(span[written..]))
+            int length = Math.Max(size, prefix.MaxLength + utf8.Length + NewLineLength);
+            byte[]? rented = RentLine(length);
+            Span<byte> line = rented is null ? stackalloc byte[StackLineLength] : rented;
+            line = line[..length];
+            try
+            {
+                int written = prefix.WriteTo(line, _crLf);
+                utf8.CopyTo(line[written..]);
                 written += utf8.Length;
-            else
-                written += Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(utf8), span[written..]);
-
-            written += WriteNewLine(span[written..]);
-            _output.Advance(written);
+                written += WriteNewLine(line[written..]);
+                CommitInPieces(span, line[..written]);
+            }
+            finally
+            {
+                ReturnLine(rented, length);
+            }
         }
 
         /// <summary>
-        /// Writes a printable ASCII scalar's line to a span shorter than the writer asked for, as the writer always
-        /// wrote it.
+        /// Writes a printable ASCII scalar's line aside and commits it a span at a time, for a destination that
+        /// returned a span shorter than the line's longest form.
         /// </summary>
         /// <param name="prefix">The line's prefix.</param>
         /// <param name="span">The span the destination returned.</param>
+        /// <param name="size">The length of the line's longest form, which the destination was asked for.</param>
         /// <param name="text">The scalar literal, every character of which is in the range U+0020 to U+007E.</param>
+        /// <exception cref="ArgumentException">The destination returned an empty span.</exception>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private void EmitAsciiScalarToShortSpan(in LinePrefix prefix, Span<byte> span, scoped ReadOnlySpan<char> text)
+        private void EmitAsciiScalarInPieces(in LinePrefix prefix, Span<byte> span, int size, scoped ReadOnlySpan<char> text)
         {
-            int written = prefix.WriteTo(span, _crLf);
-            if (Ascii.FromUtf16(text, span[written..], out int length) != OperationStatus.Done)
-                length = Encoding.UTF8.GetBytes(text, span[written..]);
+            byte[]? rented = RentLine(size);
+            Span<byte> line = rented is null ? stackalloc byte[StackLineLength] : rented;
+            line = line[..size];
+            try
+            {
+                int written = prefix.WriteTo(line, _crLf);
+                _ = Ascii.FromUtf16(text, line[written..], out int length);
+                written += length;
+                written += WriteNewLine(line[written..]);
+                CommitInPieces(span, line[..written]);
+            }
+            finally
+            {
+                ReturnLine(rented, size);
+            }
+        }
 
-            written += length;
-            written += WriteNewLine(span[written..]);
-            _output.Advance(written);
+        /// <summary>
+        /// Writes an empty container's line aside and commits it a span at a time, for a destination that returned a
+        /// span shorter than the line's longest form.
+        /// </summary>
+        /// <param name="prefix">The line's prefix.</param>
+        /// <param name="span">The span the destination returned.</param>
+        /// <param name="size">The length of the line's longest form, which the destination was asked for.</param>
+        /// <param name="empty">The container's empty form, <c>{}</c> or <c>[]</c>.</param>
+        /// <exception cref="ArgumentException">The destination returned an empty span.</exception>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void WriteEmptyInPieces(in LinePrefix prefix, Span<byte> span, int size, scoped ReadOnlySpan<byte> empty)
+        {
+            byte[]? rented = RentLine(size);
+            Span<byte> line = rented is null ? stackalloc byte[StackLineLength] : rented;
+            line = line[..size];
+            try
+            {
+                int written = prefix.WriteTo(line, _crLf);
+                empty.CopyTo(line[written..]);
+                written += empty.Length;
+                written += WriteNewLine(line[written..]);
+                CommitInPieces(span, line[..written]);
+            }
+            finally
+            {
+                ReturnLine(rented, size);
+            }
+        }
+
+        /// <summary>
+        /// Writes a container's lead line aside and commits it a span at a time, for a destination that returned a span
+        /// shorter than the line's longest form.
+        /// </summary>
+        /// <param name="prefix">The lead's key or dash, as a scalar's line would begin.</param>
+        /// <param name="span">The span the destination returned.</param>
+        /// <param name="size">The length of the line's longest form, which the destination was asked for.</param>
+        /// <exception cref="ArgumentException">The destination returned an empty span.</exception>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void WriteLeadInPieces(in LinePrefix prefix, Span<byte> span, int size)
+        {
+            byte[]? rented = RentLine(size);
+            Span<byte> line = rented is null ? stackalloc byte[StackLineLength] : rented;
+            line = line[..size];
+            try
+            {
+                int written = prefix.WriteLeadTo(line, _crLf);
+                written += WriteNewLine(line[written..]);
+                CommitInPieces(span, line[..written]);
+            }
+            finally
+            {
+                ReturnLine(rented, size);
+            }
+        }
+
+        /// <summary>
+        /// Writes the pieces of a double-quoted string, from the one whose span was too short onward, each aside and
+        /// then a span at a time, for a destination that returned a span shorter than a piece's longest form.
+        /// </summary>
+        /// <param name="prefix">The line's prefix.</param>
+        /// <param name="opening">
+        /// Whether the piece is the line's first, which begins with the prefix and the opening quote.
+        /// </param>
+        /// <param name="span">The span the destination returned for the piece.</param>
+        /// <param name="size">
+        /// The length of the piece's longest form, which the destination was asked for, and which no later piece's
+        /// exceeds.
+        /// </param>
+        /// <param name="remaining">The characters not yet written.</param>
+        /// <exception cref="ArgumentException">The destination returned an empty span.</exception>
+        /// <remarks>
+        /// Each later piece is asked for as <see cref="EmitQuoted" /> asks for it, written aside, and committed whole
+        /// to a span that holds it, or a span at a time to spans that do not.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void EmitQuotedInPieces(in LinePrefix prefix, bool opening, Span<byte> span, int size, scoped ReadOnlySpan<char> remaining)
+        {
+            byte[]? rented = RentLine(size);
+            Span<byte> piece = rented is null ? stackalloc byte[StackLineLength] : rented;
+            piece = piece[..size];
+            try
+            {
+                while (true)
+                {
+                    int written = 0;
+                    if (opening)
+                    {
+                        written = prefix.WriteTo(piece, _crLf);
+                        piece[written++] = (byte)'"';
+                        opening = false;
+                    }
+
+                    if (remaining.Length <= QuotedChunkLength)
+                    {
+                        written += WriteQuotedContent(remaining, piece[written..]);
+                        piece[written++] = (byte)'"';
+                        written += WriteNewLine(piece[written..]);
+                        CommitInPieces(span, piece[..written]);
+                        return;
+                    }
+
+                    int chunk = char.IsHighSurrogate(remaining[QuotedChunkLength - 1]) ? QuotedChunkLength + 1 : QuotedChunkLength;
+                    written += WriteQuotedContent(remaining[..chunk], piece[written..]);
+                    CommitInPieces(span, piece[..written]);
+                    remaining = remaining[chunk..];
+                    span = _output.GetSpan((Math.Min(remaining.Length, QuotedChunkLength + 1) * 4) + 1 + NewLineLength);
+                }
+            }
+            finally
+            {
+                ReturnLine(rented, size);
+            }
+        }
+
+        /// <summary>
+        /// Commits a line written aside to the destination a span at a time, beginning with the span the destination
+        /// returned for it.
+        /// </summary>
+        /// <param name="span">The span the destination returned for the line.</param>
+        /// <param name="line">The line's bytes.</param>
+        /// <exception cref="ArgumentException">The destination returned an empty span.</exception>
+        /// <remarks>
+        /// Each span takes as much of the line as it holds, and the destination is asked for a span of the rest. An
+        /// empty span fails the copy, as the TOML writer's commit does, rather than being asked for again without end.
+        /// </remarks>
+        private void CommitInPieces(Span<byte> span, scoped ReadOnlySpan<byte> line)
+        {
+            while (true)
+            {
+                int count = Math.Min(span.Length, line.Length);
+                if (count == 0)
+                    count = line.Length;
+
+                line[..count].CopyTo(span);
+                _output.Advance(count);
+                line = line[count..];
+                if (line.IsEmpty)
+                    return;
+
+                span = _output.GetSpan(line.Length);
+            }
         }
 
         /// <summary>
@@ -559,24 +767,18 @@ public ref partial struct Utf8YamlWriter
 
             int size = prefix.MaxLength + empty.Length + NewLineLength;
             Span<byte> span = _output.GetSpan(size);
-            int written;
             if (span.Length < size)
             {
-                written = prefix.WriteTo(span, _crLf);
-                empty.CopyTo(span[written..]);
-                written += empty.Length;
-                written += WriteNewLine(span[written..]);
-            }
-            else
-            {
-                written = prefix.WriteToUnchecked(span, _crLf);
-                ref byte line = ref MemoryMarshal.GetReference(span);
-                Unsafe.Add(ref line, written) = empty[0];
-                Unsafe.Add(ref line, written + 1) = empty[1];
-                written += 2;
-                written += WriteLineBreak(ref Unsafe.Add(ref line, written), _crLf);
+                WriteEmptyInPieces(prefix, span, size, empty);
+                return;
             }
 
+            int written = prefix.WriteToUnchecked(span, _crLf);
+            ref byte line = ref MemoryMarshal.GetReference(span);
+            Unsafe.Add(ref line, written) = empty[0];
+            Unsafe.Add(ref line, written + 1) = empty[1];
+            written += 2;
+            written += WriteLineBreak(ref Unsafe.Add(ref line, written), _crLf);
             _output.Advance(written);
         }
 
@@ -738,7 +940,14 @@ public ref partial struct Utf8YamlWriter
             // A character escapes to at most four bytes, and a surrogate pair encodes to four, so four bytes a character
             // bound the content; a long value is written a piece at a time, never splitting a surrogate pair.
             ReadOnlySpan<char> remaining = value;
-            Span<byte> span = _output.GetSpan(prefix.MaxLength + 2 + (Math.Min(remaining.Length, QuotedChunkLength + 1) * 4) + NewLineLength);
+            int size = prefix.MaxLength + 2 + (Math.Min(remaining.Length, QuotedChunkLength + 1) * 4) + NewLineLength;
+            Span<byte> span = _output.GetSpan(size);
+            if (span.Length < size)
+            {
+                EmitQuotedInPieces(prefix, true, span, size, remaining);
+                return;
+            }
+
             int written = prefix.WriteTo(span, _crLf);
             span[written++] = (byte)'"';
             while (remaining.Length > QuotedChunkLength)
@@ -747,7 +956,14 @@ public ref partial struct Utf8YamlWriter
                 written += WriteQuotedContent(remaining[..chunk], span[written..]);
                 _output.Advance(written);
                 remaining = remaining[chunk..];
-                span = _output.GetSpan((Math.Min(remaining.Length, QuotedChunkLength + 1) * 4) + 1 + NewLineLength);
+                size = (Math.Min(remaining.Length, QuotedChunkLength + 1) * 4) + 1 + NewLineLength;
+                span = _output.GetSpan(size);
+                if (span.Length < size)
+                {
+                    EmitQuotedInPieces(prefix, false, span, size, remaining);
+                    return;
+                }
+
                 written = 0;
             }
 
@@ -785,19 +1001,42 @@ public ref partial struct Utf8YamlWriter
         {
             int size = prefix.MaxLength + NewLineLength;
             Span<byte> span = _output.GetSpan(size);
-            int written;
             if (span.Length < size)
             {
-                written = prefix.WriteLeadTo(span, _crLf);
-                written += WriteNewLine(span[written..]);
-            }
-            else
-            {
-                written = prefix.WriteLeadToUnchecked(span, _crLf);
-                written += WriteLineBreak(ref Unsafe.Add(ref MemoryMarshal.GetReference(span), written), _crLf);
+                WriteLeadInPieces(prefix, span, size);
+                return;
             }
 
+            int written = prefix.WriteLeadToUnchecked(span, _crLf);
+            written += WriteLineBreak(ref Unsafe.Add(ref MemoryMarshal.GetReference(span), written), _crLf);
             _output.Advance(written);
+        }
+
+        /// <summary>
+        /// Rents an array from the shared pool for a line too long to be written aside on the stack.
+        /// </summary>
+        /// <param name="size">The length of the line's longest form.</param>
+        /// <returns>
+        /// An array of at least <paramref name="size" /> bytes, or <see langword="null" /> when the line is written
+        /// aside on the stack.
+        /// </returns>
+        private static byte[]? RentLine(int size) =>
+            size <= StackLineLength ? null : ArrayPool<byte>.Shared.Rent(size);
+
+        /// <summary>
+        /// Clears the part of an array a line was written aside in and returns the array to the shared pool.
+        /// </summary>
+        /// <param name="rented">
+        /// The array <see cref="RentLine" /> rented, or <see langword="null" /> when it rented none.
+        /// </param>
+        /// <param name="size">The length of the line's longest form, the part of the array written to.</param>
+        private static void ReturnLine(byte[]? rented, int size)
+        {
+            if (rented is null)
+                return;
+
+            rented.AsSpan(0, size).Clear();
+            ArrayPool<byte>.Shared.Return(rented);
         }
 
         /// <summary>
