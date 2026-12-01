@@ -1553,7 +1553,7 @@ public ref partial struct Utf8TomlReader
     private bool TryScanKeySegment(ReadOnlySpan<byte> source, ref int pos)
     {
         int start = SkipBlanks(source, pos);
-        int end = SkipBareKey(source, start);
+        int end = SkipShortBareKey(source, start);
         if (end > start && end < source.Length)
         {
             BeginToken(start);

@@ -7,6 +7,8 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace Bodu.Text.Toml.Reader;
 
@@ -24,6 +26,9 @@ public ref partial struct Utf8TomlReader
 
     /// <summary>The number of bytes of a bare key or a basic string the scanner tests as words before it hands the rest of a longer run to a vectorized search.</summary>
     private const int WordRunLength = 16;
+
+    /// <summary>The number of bytes of a basic string the scanner tests as vectors of sixteen before it hands the rest of a longer run to the vectorized search.</summary>
+    private const int VectorRunLength = 32;
 
     /// <summary>
     /// Returns the number of the eight bytes of a word, in source order, that a bare key may hold before the first it
@@ -79,6 +84,84 @@ public ref partial struct Utf8TomlReader
     }
 
     /// <summary>
+    /// Returns the number of the sixteen bytes of a vector, in source order, that a bare key may hold before the first
+    /// it may not.
+    /// </summary>
+    /// <param name="bytes">The sixteen bytes, the first in the lowest lane.</param>
+    /// <returns>
+    /// The number of leading bytes that are ASCII letters, digits, underscores or hyphens, from zero to sixteen.
+    /// </returns>
+    /// <remarks>
+    /// A lane holds a letter when its byte, folded to lower case, less <c>a</c> is at most 25, and a digit when its
+    /// byte less <c>0</c> is at most 9, both compared unsigned, so that a byte below the range wraps to a large value;
+    /// no byte of 128 or more meets either test or equals an underscore or a hyphen.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int CountBareKeyLanes(Vector128<byte> bytes)
+    {
+        Vector128<byte> letters = Vector128.LessThanOrEqual((bytes | Vector128.Create((byte)0x20)) - Vector128.Create((byte)'a'), Vector128.Create((byte)('z' - 'a')));
+        Vector128<byte> digits = Vector128.LessThanOrEqual(bytes - Vector128.Create((byte)'0'), Vector128.Create((byte)9));
+        Vector128<byte> marks = Vector128.Equals(bytes, Vector128.Create((byte)'_')) | Vector128.Equals(bytes, Vector128.Create((byte)'-'));
+        uint held = (letters | digits | marks).ExtractMostSignificantBits();
+
+        // The complement holds a set bit above the sixteen lanes, so the count stops at sixteen.
+        return BitOperations.TrailingZeroCount(~held);
+    }
+
+    /// <summary>
+    /// Returns the number of the sixteen bytes of a vector, in source order, that a basic string's run of plain bytes
+    /// may hold before the first it may not.
+    /// </summary>
+    /// <param name="bytes">The sixteen bytes, the first in the lowest lane.</param>
+    /// <returns>
+    /// The number of leading bytes that are tab or printable ASCII characters other than the quotation mark and the
+    /// backslash, from zero to sixteen.
+    /// </returns>
+    /// <remarks>
+    /// A lane holds a printable character when its byte less the space is at most the distance from the space to the
+    /// tilde, compared unsigned, so that a control character wraps to a large value; the delete control character and
+    /// every byte of 128 or more lie past the tilde.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int CountPlainBasicStringLanes(Vector128<byte> bytes)
+    {
+        Vector128<byte> printable = Vector128.LessThanOrEqual(bytes - Vector128.Create((byte)' '), Vector128.Create((byte)('~' - ' ')));
+        Vector128<byte> tabs = Vector128.Equals(bytes, Vector128.Create((byte)'\t'));
+        Vector128<byte> delimiters = Vector128.Equals(bytes, Vector128.Create((byte)'"')) | Vector128.Equals(bytes, Vector128.Create((byte)'\\'));
+        uint held = Vector128.AndNot(printable | tabs, delimiters).ExtractMostSignificantBits();
+
+        // The complement holds a set bit above the sixteen lanes, so the count stops at sixteen.
+        return BitOperations.TrailingZeroCount(~held);
+    }
+
+    /// <summary>
+    /// Returns the end of the bare key that begins at <paramref name="pos" />, testing its first sixteen bytes at once
+    /// where the source holds them and the hardware tests a vector at once.
+    /// </summary>
+    /// <param name="source">The source.</param>
+    /// <param name="pos">The offset at which the key begins.</param>
+    /// <returns>
+    /// The offset of the first byte after the key, or the source's length when the key reaches its end.
+    /// </returns>
+    /// <remarks>
+    /// The commonest key is shorter than sixteen bytes and stands well before the end of the source, so it is read by
+    /// one vector test in the caller; a longer key, and a key in the last sixteen bytes of the source, is read by
+    /// <see cref="SkipBareKey" />.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int SkipShortBareKey(ReadOnlySpan<byte> source, int pos)
+    {
+        if (Vector128.IsHardwareAccelerated && source.Length - pos >= Vector128<byte>.Count)
+        {
+            int count = CountBareKeyLanes(Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(source), (nuint)(uint)pos));
+            if (count < Vector128<byte>.Count)
+                return pos + count;
+        }
+
+        return SkipBareKey(source, pos);
+    }
+
+    /// <summary>
     /// Returns the end of the bare key that begins at <paramref name="pos" />, testing its bytes eight at a time.
     /// </summary>
     /// <param name="source">The source.</param>
@@ -112,7 +195,7 @@ public ref partial struct Utf8TomlReader
 
     /// <summary>
     /// Returns the end of the run of plain bytes of a basic string that begins at <paramref name="pos" />, testing its
-    /// bytes eight at a time.
+    /// bytes sixteen at a time where the hardware tests a vector at once, and otherwise eight at a time.
     /// </summary>
     /// <param name="source">The source.</param>
     /// <param name="pos">The offset at which the run begins.</param>
@@ -120,11 +203,28 @@ public ref partial struct Utf8TomlReader
     /// The offset of the first byte after the run, or the source's length when the run reaches its end.
     /// </returns>
     /// <remarks>
-    /// A run still going after <see cref="WordRunLength" /> bytes is finished by the vectorized search, and the last
-    /// bytes of the source, fewer than a word, are tested one at a time against the masks of the same bytes.
+    /// A run still going after <see cref="VectorRunLength" /> bytes tested as vectors, or <see cref="WordRunLength" />
+    /// bytes tested as words, is finished by the vectorized search; the last bytes of the source, fewer than a vector,
+    /// are tested as words, and the last of those, fewer than a word, one at a time against the masks of the same
+    /// bytes.
     /// </remarks>
-    private static int SkipPlainBasicString(ReadOnlySpan<byte> source, int pos)
+    internal static int SkipPlainBasicString(ReadOnlySpan<byte> source, int pos)
     {
+        if (Vector128.IsHardwareAccelerated)
+        {
+            int vectorLimit = pos + VectorRunLength;
+            while (source.Length - pos >= Vector128<byte>.Count)
+            {
+                int count = CountPlainBasicStringLanes(Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(source), (nuint)(uint)pos));
+                pos += count;
+                if (count < Vector128<byte>.Count)
+                    return pos;
+
+                if (pos >= vectorLimit)
+                    return SkipPlainBytes(source, pos, s_plainBasicStringBytes);
+            }
+        }
+
         int limit = pos + WordRunLength;
         while (source.Length - pos >= sizeof(ulong))
         {
