@@ -39,6 +39,15 @@ internal static class SimpleBlockDocumentGenerator
         "ap-southeast-2", "9876543210", "638000000000000000", "42", "3", "17", "12", "42405",
     ];
 
+    /// <summary>The quoted scalars a value or item is drawn from: empty, looking like other types, holding indicators, with every escape and doubled apostrophes, and some that do not close on their line or hold an escape the decoding rejects.</summary>
+    private static readonly string[] s_quotedScalars =
+    [
+        "\"\"", "''", "\"a\"", "'a'", "\"true\"", "\"123\"", "\"1.0\"", "\"null\"", "'yes'", "\"~\"", "\"a: b\"", "'a # b'",
+        "\"- a\"", "\"a\\tb\"", "\"\\\"q\\\"\"", "'it''s'", "''''", "\"\\\\\"", "\"\\u263A\"", "\"\\x41\\x7f\\xFF\"",
+        "\"\\uD83D\\uDE00\"", "\"\\U0001F600\"", "\"\\U0010FFFF\"", "\"\\0\\a\\b\\v\\f\\r\\e\\ \\/\\N\\_\\L\\P\\n\"",
+        "\"\\q\"", "\"\\uDC00\"", "\"a\\\"", "\"open", "'open", "\"a\" b", "\"a\"#c", "'a'#c", "\"a\"  ", "'tail' ",
+    ];
+
     /// <summary>The stems a key is drawn from.</summary>
     private static readonly string[] s_keyStems =
     [
@@ -61,7 +70,9 @@ internal static class SimpleBlockDocumentGenerator
         "k: v", "k:", "- v", "-", "- k: v", "- k:", "k: 1", "k: true", "k: null", "- 1", "k:  v", "k: v  ", "-  v", "k :v",
         "k: - v", "- - v", "k: v: w", "k: v #c", "#c", "k#: v", "k: a:b", "- a:b", "- a: b", "k:v", "v", "- ", "k: ", "k2: v",
         "k3: v", "k: k: v", "---", "--- ", "--- v", "---v", "...", "... ", "... v", "....", "# k: v", "- # c", "k: # c",
-        "- v # c", "- k: v # c", "- k: # c", "k: v#c", "k: v # c: d", "--- # c", "... # c", "...# c",
+        "- v # c", "- k: v # c", "- k: # c", "k: v#c", "k: v # c: d", "--- # c", "... # c", "...# c", "\"k\": v", "k: \"v\"",
+        "'k': 'v'", "- \"v\"", "- 'v'", "- \"k\": v", "- 'k':", "k: \"v\" # c", "k: \"open", "\"k\":v", "\"k\\t\": \"v\\n\"",
+        "k: 'it''s'", "\"k\" : v", "k: \"\"", "- \"\"",
     ];
 
     /// <summary>The comments a line may hold or end with: empty, glued to their number sign or not, holding colons, number signs and dashes, and holding bytes the one-pass reading's prescan rejects.</summary>
@@ -186,16 +197,32 @@ internal static class SimpleBlockDocumentGenerator
             return used[random.Next(used.Count)] + (random.Next(2) == 0 ? "x" : "0");
 
         string stem = s_keyStems[random.Next(s_keyStems.Length)];
-        return random.Next(3) == 0 ? stem : stem + used.Count.ToString(CultureInfo.InvariantCulture);
+        string key = random.Next(3) == 0 ? stem : stem + used.Count.ToString(CultureInfo.InvariantCulture);
+
+        // A quoted key, sometimes one whose text must be decoded, which may repeat a plain key by its text.
+        return random.Next(10) switch
+        {
+            0 => "\"" + key + "\"",
+            1 => "'" + key + "'",
+            2 when random.Next(3) == 0 => "\"" + key + "\\t\"",
+            3 when random.Next(3) == 0 => "'" + key + "''x'",
+            4 when random.Next(3) == 0 => "\"" + key[..^1] + "\\x" + ((int)key[^1]).ToString("X2", CultureInfo.InvariantCulture) + "\"",
+            _ => key,
+        };
     }
 
     /// <summary>
-    /// Draws a plain scalar.
+    /// Draws a scalar: mostly plain, sometimes quoted.
     /// </summary>
     /// <param name="random">The source of the scalar's choices.</param>
     /// <returns>The scalar.</returns>
     private static string Scalar(Random random) =>
-        random.Next(6) == 0 ? "v" + random.Next(100000).ToString(CultureInfo.InvariantCulture) : s_scalars[random.Next(s_scalars.Length)];
+        random.Next(6) switch
+        {
+            0 => "v" + random.Next(100000).ToString(CultureInfo.InvariantCulture),
+            1 => s_quotedScalars[random.Next(s_quotedScalars.Length)],
+            _ => s_scalars[random.Next(s_scalars.Length)],
+        };
 
     /// <summary>
     /// Draws a comment.

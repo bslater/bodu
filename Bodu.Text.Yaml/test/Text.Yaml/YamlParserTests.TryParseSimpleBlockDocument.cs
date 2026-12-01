@@ -72,8 +72,6 @@ public partial class YamlParserTests
     /// </summary>
     /// <param name="tail">The text after the simple lines, with <c>\n</c> for each line feed.</param>
     [TestMethod]
-    [DataRow("x: \"q\"\n")]
-    [DataRow("x: 'q'\n")]
     [DataRow("x: [1]\n")]
     [DataRow("x: []\n")]
     [DataRow("x: {}\n")]
@@ -88,7 +86,6 @@ public partial class YamlParserTests
     [DataRow("? x\n")]
     [DataRow("x: @q\n")]
     [DataRow("x: `q\n")]
-    [DataRow("x: a\\b\n")]
     [DataRow("x:\tq\n")]
     [DataRow("x: q\r\n")]
     [DataRow("x: \u00e9\n")]
@@ -309,8 +306,6 @@ public partial class YamlParserTests
     [DataRow("\ta: 1\n")]
     [DataRow("\uFEFFa: 1\n")]
     [DataRow("a: \u00E9\n")]
-    [DataRow("a: 'x'\n")]
-    [DataRow("a: \"x\"\n")]
     [DataRow("a: [1]\n")]
     [DataRow("a: {b: 1}\n")]
     [DataRow("a: &x 1\n")]
@@ -557,7 +552,7 @@ public partial class YamlParserTests
     /// <param name="b">The byte.</param>
     /// <returns><see langword="true" /> when the byte is rejected.</returns>
     private static bool IsRejectedByPrescan(byte b) =>
-        b >= 0x7F || (b < 0x20 && b != '\n') || "!\"%&'*>?@[\\]`{|}".Contains((char)b, StringComparison.Ordinal);
+        b >= 0x7F || (b < 0x20 && b != '\n') || "!%&*>?@[]`{|}".Contains((char)b, StringComparison.Ordinal);
 
     /// <summary>
     /// Determines whether a store holds a mapping marked as indexed.

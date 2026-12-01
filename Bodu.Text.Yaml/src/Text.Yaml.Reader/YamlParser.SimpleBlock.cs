@@ -87,7 +87,7 @@ internal sealed partial class YamlParser
     /// </summary>
     /// <returns>
     /// <see langword="true" /> when the document was read; <see langword="false" /> when it is not in the simple block
-    /// form, with the store's rows emptied and nothing else changed.
+    /// form, with the store's rows and decoded text emptied and the cursor where <see cref="Begin" /> left it.
     /// </returns>
     /// <exception cref="YamlFormatException">
     /// The composition of a document read in the simple block form fails, as it fails for the general parse.
@@ -99,6 +99,7 @@ internal sealed partial class YamlParser
         if (length == 0 || !IsSimpleBlockSource(source))
             return false;
 
+        int textLength = _store.TextLength;
         _simpleCollisionBudget = SimpleBlockCollisionLimit;
         _simpleProbeBudget = length + 1024;
         _simpleNonStringLetters = _version == YamlSpecVersion.V1_1 ? SimpleNonStringLetters11 : SimpleNonStringLetters12;
@@ -109,7 +110,13 @@ internal sealed partial class YamlParser
         _simpleRows = [];
         if (!read)
         {
+            // The quoted scalars read before the document was declined moved the cursor and decoded text, which the
+            // general parse, reading the document from its start, must find as Begin left them.
             _store.ClearRows();
+            _store.TextLength = textLength;
+            _pos = 0;
+            _line = 0;
+            _lineStart = 0;
             return false;
         }
 
@@ -156,8 +163,8 @@ internal sealed partial class YamlParser
 
         bool read = line.Kind switch
         {
-            SimpleLineEntry => ReadSimpleMapping(source, ref line, 1, 0, -1),
-            SimpleLineItem => ReadSimpleSequence(source, ref line, 1, 0, -1),
+            SimpleLineEntry => ReadSimpleMapping(source, ref line, 1, SimpleNoKey),
+            SimpleLineItem => ReadSimpleSequence(source, ref line, 1, SimpleNoKey),
             _ => false,
         };
 
@@ -215,20 +222,20 @@ internal sealed partial class YamlParser
     /// <see langword="true" />, the first line after the mapping that is not blank, or the end of the document.
     /// </param>
     /// <param name="depth">The mapping's nesting depth, the root's being one.</param>
-    /// <param name="keyStart">The byte offset of the key that names the mapping, or zero for none.</param>
-    /// <param name="keyLength">The byte length of that key, or <c>-1</c> for none.</param>
+    /// <param name="key">The key that names the mapping, or <see cref="SimpleNoKey" /> for none.</param>
     /// <returns>
     /// <see langword="true" /> when the mapping was read; <see langword="false" /> when it, or a node in it, is not in
     /// the simple block form.
     /// </returns>
-    private bool ReadSimpleMapping(ReadOnlySpan<byte> source, ref SimpleBlockLine line, int depth, int keyStart, int keyLength)
+    private bool ReadSimpleMapping(ReadOnlySpan<byte> source, ref SimpleBlockLine line, int depth, YamlText key)
     {
         if (depth > _maxDepth)
             return false;
 
         int indent = line.KeyStart - line.LineStart;
         int row = NewSimpleRow();
-        _simpleRows[row].SetContainer(YamlReaderNodeKind.Mapping, line.KeyStart, keyStart, keyLength);
+        _simpleRows[row].SetContainer(YamlReaderNodeKind.Mapping, line.KeyStart, key.Start, key.Length);
+        MarkSimpleKeyDecoded(ref _simpleRows[row], key);
         SimpleBlockFrame frame = default;
         frame.FirstChild = -1;
         frame.LastChild = -1;
@@ -236,21 +243,36 @@ internal sealed partial class YamlParser
         while (true)
         {
             // The line is an entry at the mapping's column; its key is new to the mapping.
-            int entryKeyStart = line.KeyStart;
-            int entryKeyLength = line.KeyEnd - entryKeyStart;
-            if (!AddSimpleKey(source, ref frame, depth - 1, entryKeyStart, entryKeyLength))
+            YamlText entryKey;
+            if ((line.Flags & SimpleLineQuotedKey) == 0)
+            {
+                entryKey = new YamlText(line.KeyStart, line.KeyEnd - line.KeyStart, decoded: false);
+                if (!AddSimpleKey(source, source, ref frame, depth - 1, entryKey.Start, entryKey.Length, decoded: false))
+                    return false;
+            }
+            else if (!AddSimpleQuotedKey(source, ref frame, depth - 1, line.KeyStart, out entryKey))
+            {
                 return false;
+            }
 
             bool pending = line.ValueStart == line.End;
             if (!pending)
             {
-                int entry = NewSimpleRow();
-                SetSimpleScalar(ref _simpleRows[entry], source, line.ValueStart, line.ValueEnd, entryKeyStart, entryKeyLength);
-                AppendSimpleChild(ref frame, entry);
+                if ((line.Flags & SimpleLineSpecialValue) == 0)
+                {
+                    int entry = NewSimpleRow();
+                    SetSimpleScalar(ref _simpleRows[entry], source, line.ValueStart, line.ValueEnd, entryKey.Start, entryKey.Length);
+                    MarkSimpleKeyDecoded(ref _simpleRows[entry], entryKey);
+                    AppendSimpleChild(ref frame, entry);
+                }
+                else
+                {
+                    AddSimpleSpecialValue(source, ref frame, line.ValueStart, entryKey);
+                }
             }
 
             ReadSimpleContentLine(source, line.End == source.Length ? line.End : line.End + 1, ref line);
-            if (pending && !ReadSimpleValue(source, ref line, ref frame, indent, depth, entryKeyStart, entryKeyLength, sequenceAtColumn: true))
+            if (pending && !ReadSimpleValue(source, ref line, ref frame, indent, depth, entryKey, sequenceAtColumn: true))
                 return false;
 
             // The next line is the mapping's next entry, at its column, or ends it, at a lesser one.
@@ -280,20 +302,20 @@ internal sealed partial class YamlParser
     /// sequence that is not blank, or the end of the document.
     /// </param>
     /// <param name="depth">The sequence's nesting depth, the root's being one.</param>
-    /// <param name="keyStart">The byte offset of the key that names the sequence, or zero for none.</param>
-    /// <param name="keyLength">The byte length of that key, or <c>-1</c> for none.</param>
+    /// <param name="key">The key that names the sequence, or <see cref="SimpleNoKey" /> for none.</param>
     /// <returns>
     /// <see langword="true" /> when the sequence was read; <see langword="false" /> when it, or a node in it, is not in
     /// the simple block form.
     /// </returns>
-    private bool ReadSimpleSequence(ReadOnlySpan<byte> source, ref SimpleBlockLine line, int depth, int keyStart, int keyLength)
+    private bool ReadSimpleSequence(ReadOnlySpan<byte> source, ref SimpleBlockLine line, int depth, YamlText key)
     {
         if (depth > _maxDepth)
             return false;
 
         int indent = line.Start - line.LineStart;
         int row = NewSimpleRow();
-        _simpleRows[row].SetContainer(YamlReaderNodeKind.Sequence, line.Start, keyStart, keyLength);
+        _simpleRows[row].SetContainer(YamlReaderNodeKind.Sequence, line.Start, key.Start, key.Length);
+        MarkSimpleKeyDecoded(ref _simpleRows[row], key);
         SimpleBlockFrame frame = default;
         frame.FirstChild = -1;
         frame.LastChild = -1;
@@ -301,10 +323,10 @@ internal sealed partial class YamlParser
         while (true)
         {
             // The line is an item at the sequence's column.
-            if (line.MappingItem)
+            if ((line.Flags & SimpleLineMappingItem) != 0)
             {
                 int map = _simpleRowCount;
-                if (!ReadSimpleMapping(source, ref line, depth + 1, 0, -1))
+                if (!ReadSimpleMapping(source, ref line, depth + 1, SimpleNoKey))
                     return false;
 
                 AppendSimpleChild(ref frame, map);
@@ -314,13 +336,20 @@ internal sealed partial class YamlParser
                 bool pending = line.ValueStart == line.End;
                 if (!pending)
                 {
-                    int item = NewSimpleRow();
-                    SetSimpleScalar(ref _simpleRows[item], source, line.ValueStart, line.ValueEnd, 0, -1);
-                    AppendSimpleChild(ref frame, item);
+                    if ((line.Flags & SimpleLineSpecialValue) == 0)
+                    {
+                        int item = NewSimpleRow();
+                        SetSimpleScalar(ref _simpleRows[item], source, line.ValueStart, line.ValueEnd, 0, -1);
+                        AppendSimpleChild(ref frame, item);
+                    }
+                    else
+                    {
+                        AddSimpleSpecialValue(source, ref frame, line.ValueStart, SimpleNoKey);
+                    }
                 }
 
                 ReadSimpleContentLine(source, line.End == source.Length ? line.End : line.End + 1, ref line);
-                if (pending && !ReadSimpleValue(source, ref line, ref frame, indent, depth, 0, -1, sequenceAtColumn: false))
+                if (pending && !ReadSimpleValue(source, ref line, ref frame, indent, depth, SimpleNoKey, sequenceAtColumn: false))
                     return false;
             }
 
@@ -356,8 +385,7 @@ internal sealed partial class YamlParser
     /// <param name="frame">The container that holds the entry or item.</param>
     /// <param name="indent">The column of the container's entries or items.</param>
     /// <param name="depth">The container's nesting depth.</param>
-    /// <param name="keyStart">The byte offset of the entry's key, or zero for an item.</param>
-    /// <param name="keyLength">The byte length of the entry's key, or <c>-1</c> for an item.</param>
+    /// <param name="key">The entry's key, or <see cref="SimpleNoKey" /> for an item.</param>
     /// <param name="sequenceAtColumn">
     /// Whether a sequence at the container's own column is the value, as it is an entry's.
     /// </param>
@@ -371,8 +399,7 @@ internal sealed partial class YamlParser
         ref SimpleBlockFrame frame,
         int indent,
         int depth,
-        int keyStart,
-        int keyLength,
+        YamlText key,
         bool sequenceAtColumn)
     {
         int column = line.Start - line.LineStart;
@@ -381,8 +408,8 @@ internal sealed partial class YamlParser
             int container = _simpleRowCount;
             bool read = line.Kind switch
             {
-                SimpleLineItem => ReadSimpleSequence(source, ref line, depth + 1, keyStart, keyLength),
-                SimpleLineEntry => ReadSimpleMapping(source, ref line, depth + 1, keyStart, keyLength),
+                SimpleLineItem => ReadSimpleSequence(source, ref line, depth + 1, key),
+                SimpleLineEntry => ReadSimpleMapping(source, ref line, depth + 1, key),
                 _ => false,
             };
 
@@ -395,9 +422,28 @@ internal sealed partial class YamlParser
         // The null stands where the general parse's cursor stands: at the next line's first byte, at a document marker,
         // or at the end of the input.
         int value = NewSimpleRow();
-        _simpleRows[value].SetPlainScalar(line.Start, YamlValueKind.Null, 0, 0, keyStart, keyLength);
+        _simpleRows[value].SetPlainScalar(line.Start, YamlValueKind.Null, 0, 0, key.Start, key.Length);
+        MarkSimpleKeyDecoded(ref _simpleRows[value], key);
         AppendSimpleChild(ref frame, value);
         return true;
+    }
+
+    /// <summary>
+    /// Gets the key a root or a sequence item has, which is none.
+    /// </summary>
+    /// <value>A key of length <c>-1</c>, at offset zero, as a row that no key names holds it.</value>
+    private static YamlText SimpleNoKey => new(0, -1, decoded: false);
+
+    /// <summary>
+    /// Marks a row whose key the reading decoded as the general parse's <see cref="YamlReaderRow.SetKey" /> marks it.
+    /// </summary>
+    /// <param name="row">The row, whose key fields are written.</param>
+    /// <param name="key">The key that names the row.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void MarkSimpleKeyDecoded(ref YamlReaderRow row, YamlText key)
+    {
+        if (key.Decoded)
+            row.Flags |= YamlReaderRowFlags.KeyDecoded;
     }
 
     /// <summary>
@@ -571,25 +617,28 @@ internal sealed partial class YamlParser
     /// Adds a key to an open mapping unless the mapping already holds it.
     /// </summary>
     /// <param name="source">The document's source.</param>
+    /// <param name="text">The buffer that holds the key's text: the source, or the store's decoded text.</param>
     /// <param name="frame">The mapping.</param>
     /// <param name="level">The mapping's nesting depth less one.</param>
-    /// <param name="start">The byte offset of the key.</param>
-    /// <param name="length">The byte length of the key.</param>
+    /// <param name="start">The byte offset of the key's text in its buffer.</param>
+    /// <param name="length">The byte length of the key's text.</param>
+    /// <param name="decoded">Whether the key's text lies in the store's decoded text.</param>
     /// <returns>
     /// <see langword="true" /> when the key was added; <see langword="false" /> when the mapping already holds it, or
     /// when the reading has compared more colliding keys than it allows.
     /// </returns>
     /// <remarks>
     /// Each key sets two bits of its mapping's filter, chosen by its hash, so that a key whose bits are not both set
-    /// cannot be one the mapping holds, and only a key whose bits are is compared with the mapping's keys.
+    /// cannot be one the mapping holds, and only a key whose bits are is compared with the mapping's keys. Keys are
+    /// compared by their text, wherever it lies, as the general parse compares them.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool AddSimpleKey(ReadOnlySpan<byte> source, ref SimpleBlockFrame frame, int level, int start, int length)
+    private bool AddSimpleKey(ReadOnlySpan<byte> source, ReadOnlySpan<byte> text, ref SimpleBlockFrame frame, int level, int start, int length, bool decoded)
     {
-        int hash = SimpleKeyHash(source, start, length);
+        int hash = SimpleKeyHash(text, start, length);
         ulong bits = (1UL << hash) | (1UL << (hash >> 6));
         int keyTop = _simpleKeyTop;
-        if ((frame.Table is not null || (frame.Filter & bits) == bits) && !IsNewSimpleKey(source, ref frame, keyTop, hash, start, length))
+        if ((frame.Table is not null || (frame.Filter & bits) == bits) && !IsNewSimpleKey(source, ref frame, keyTop, hash, text.Slice(start, length)))
             return false;
 
         frame.Filter |= bits;
@@ -601,6 +650,7 @@ internal sealed partial class YamlParser
         key.Hash = hash;
         key.Start = start;
         key.Length = length;
+        key.Decoded = decoded;
         _simpleKeyTop = ++keyTop;
         if (frame.Table is not null || keyTop - frame.KeyBase > SimpleBlockScanLimit)
             HoldSimpleKey(ref frame, level, keyTop, hash);
@@ -632,22 +682,21 @@ internal sealed partial class YamlParser
     /// <param name="frame">The mapping.</param>
     /// <param name="keyTop">The height of the key stack, above the mapping's last key.</param>
     /// <param name="hash">The key's hash.</param>
-    /// <param name="start">The byte offset of the key.</param>
-    /// <param name="length">The byte length of the key.</param>
+    /// <param name="key">The key's text.</param>
     /// <returns>
     /// <see langword="true" /> when the mapping does not hold the key; <see langword="false" /> when it does, or when
     /// the reading has probed or compared more than it allows.
     /// </returns>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool IsNewSimpleKey(ReadOnlySpan<byte> source, ref SimpleBlockFrame frame, int keyTop, int hash, int start, int length)
+    private bool IsNewSimpleKey(ReadOnlySpan<byte> source, ref SimpleBlockFrame frame, int keyTop, int hash, ReadOnlySpan<byte> key)
     {
         SimpleBlockKey[] keys = _simpleKeys;
         if (frame.Table is null)
         {
             for (int i = frame.KeyBase; i < keyTop; i++)
             {
-                ref SimpleBlockKey key = ref keys[i];
-                if (key.Hash == hash && !IsDifferentSimpleKey(source, ref key, start, length))
+                ref SimpleBlockKey held = ref keys[i];
+                if (held.Hash == hash && !IsDifferentSimpleKey(source, ref held, key))
                     return false;
             }
 
@@ -662,8 +711,8 @@ internal sealed partial class YamlParser
             if (entry == 0)
                 return true;
 
-            ref SimpleBlockKey key = ref keys[entry - 1];
-            if ((key.Hash == hash && !IsDifferentSimpleKey(source, ref key, start, length)) || --_simpleProbeBudget < 0)
+            ref SimpleBlockKey held = ref keys[entry - 1];
+            if ((held.Hash == hash && !IsDifferentSimpleKey(source, ref held, key)) || --_simpleProbeBudget < 0)
                 return false;
         }
     }
@@ -674,15 +723,15 @@ internal sealed partial class YamlParser
     /// </summary>
     /// <param name="source">The document's source.</param>
     /// <param name="held">The held key.</param>
-    /// <param name="start">The byte offset of the new key.</param>
-    /// <param name="length">The byte length of the new key.</param>
+    /// <param name="key">The new key's text.</param>
     /// <returns>
     /// <see langword="true" /> when the keys differ and the budget allows the comparison; <see langword="false" /> when
     /// they are the same key, or the budget is spent.
     /// </returns>
-    private bool IsDifferentSimpleKey(ReadOnlySpan<byte> source, ref SimpleBlockKey held, int start, int length)
+    private bool IsDifferentSimpleKey(ReadOnlySpan<byte> source, ref SimpleBlockKey held, ReadOnlySpan<byte> key)
     {
-        if (held.Length == length && source.Slice(held.Start, length).SequenceEqual(source.Slice(start, length)))
+        ReadOnlySpan<byte> heldText = held.Decoded ? _store.TextBuffer.AsSpan(held.Start, held.Length) : source.Slice(held.Start, held.Length);
+        if (heldText.SequenceEqual(key))
             return false;
 
         return --_simpleCollisionBudget >= 0;
@@ -754,9 +803,9 @@ internal sealed partial class YamlParser
     /// <summary>
     /// Computes the hash of a key's bytes.
     /// </summary>
-    /// <param name="source">The document's source.</param>
+    /// <param name="source">The buffer that holds the key's text.</param>
     /// <param name="start">The byte offset of the key.</param>
-    /// <param name="length">The byte length of the key.</param>
+    /// <param name="length">The byte length of the key, which may be zero for a quoted key.</param>
     /// <returns>The hash.</returns>
     /// <remarks>
     /// Every byte of the key contributes, eight at a time, and the hash is the high half of the last product, which
@@ -773,13 +822,16 @@ internal sealed partial class YamlParser
         for (; length - i > 8; i += 8)
             hash = (hash ^ BinaryPrimitives.ReadUInt64LittleEndian(source.Slice(start + i))) * Multiplier;
 
-        // The last one to eight bytes, read as eight when the source holds them and masked to the key's.
+        // The last zero to eight bytes, read as eight when the buffer holds them and masked to the key's. The mask is
+        // shifted in two halves, since a shift of a 64-bit value by 64 shifts it by none, and an empty key's mask must
+        // keep no byte.
         int rest = length - i;
         int at = start + i;
         ulong last;
         if (source.Length - at >= 8)
         {
-            last = BinaryPrimitives.ReadUInt64LittleEndian(source.Slice(at)) & (ulong.MaxValue >> ((8 - rest) * 8));
+            int clear = (8 - rest) * 4;
+            last = BinaryPrimitives.ReadUInt64LittleEndian(source.Slice(at)) & ((ulong.MaxValue >> clear) >> clear);
         }
         else
         {

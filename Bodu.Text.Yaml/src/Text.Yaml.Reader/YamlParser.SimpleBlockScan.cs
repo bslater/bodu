@@ -12,7 +12,7 @@ namespace Bodu.Text.Yaml.Reader;
 
 /// <summary>
 /// Reads one line of a document in the simple block form from its bytes alone: whether it is blank, a mapping entry, a
-/// sequence item, or not in the form, and where its key and value lie.
+/// sequence item, the end of the document, or not in the form, and where its key and value lie.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -21,13 +21,17 @@ namespace Bodu.Text.Yaml.Reader;
 /// form gives a meaning to comes from bit operations rather than a search; any other line, a longer one or one near the
 /// end of the source, is read byte by byte. The two readings decide every line alike.
 /// </para>
+/// <para>
+/// Both readings leave what does not begin a plain scalar to the same helpers, which read it byte by byte: a comment
+/// line, a quoted key, a quoted value, a comment after a value indicator or a dash, and a document marker line.
+/// </para>
 /// </remarks>
 internal sealed partial class YamlParser
 {
     /// <summary>The number of bytes from a line's start that its bit masks describe.</summary>
     private const int SimpleBlockWindow = 64;
 
-    /// <summary>A blank line: spaces alone, or nothing.</summary>
+    /// <summary>A blank line: spaces alone, nothing, or a comment.</summary>
     private const int SimpleLineBlank = 0;
 
     /// <summary>A mapping entry: a key, its value indicator, and its value, or nothing when the value follows on later lines.</summary>
@@ -41,6 +45,15 @@ internal sealed partial class YamlParser
 
     /// <summary>The end of the document: the end of the input, or a line that begins with a document marker that ends the document.</summary>
     private const int SimpleLineEnd = 4;
+
+    /// <summary>A flag of a line whose item's content is a mapping entry, which begins a mapping as the item.</summary>
+    private const int SimpleLineMappingItem = 1;
+
+    /// <summary>A flag of a line whose entry's key is a quoted scalar, which the general parse's own decoding reads.</summary>
+    private const int SimpleLineQuotedKey = 2;
+
+    /// <summary>A flag of a line whose value, an entry's or a scalar item's, is not a plain scalar: a quoted scalar, which the general parse's own decoding reads.</summary>
+    private const int SimpleLineSpecialValue = 4;
 
     /// <summary>
     /// Reads a line byte by byte.
@@ -57,7 +70,7 @@ internal sealed partial class YamlParser
 
         line.LineStart = lineStart;
         line.Start = start;
-        line.MappingItem = false;
+        line.Flags = 0;
         if (start == length || source[start] == (byte)'\n')
         {
             line.Kind = SimpleLineBlank;
@@ -83,15 +96,8 @@ internal sealed partial class YamlParser
 
             if (!IsSimpleValueStart(source, content))
             {
-                // A comment after the dash leaves the item to the lines after it, as a dash alone does.
-                if (source[content] == (byte)'#')
-                {
-                    line.End = SimpleLineEndAt(source, content);
-                    line.ValueStart = line.End;
-                    return;
-                }
-
-                line.Kind = SimpleLineOther;
+                line.End = SimpleLineEndAt(source, content);
+                ReadSimpleSpecialItem(source, ref line);
                 return;
             }
 
@@ -112,22 +118,14 @@ internal sealed partial class YamlParser
                 return;
             }
 
-            line.MappingItem = true;
+            line.Flags = SimpleLineMappingItem;
             ReadSimpleEntry(source, content, ref line);
             return;
         }
 
         if (!IsWordByte(first))
         {
-            // A comment line is blank to the structure, as the general parse's skip of blank and comment lines reads it.
-            if (first == (byte)'#')
-            {
-                line.Kind = SimpleLineBlank;
-                line.End = SimpleLineEndAt(source, start);
-                return;
-            }
-
-            line.Kind = start == lineStart && IsSimpleDocumentEnd(source, lineStart) ? SimpleLineEnd : SimpleLineOther;
+            ReadSimpleOtherLine(source, start, ref line);
             return;
         }
 
@@ -136,9 +134,37 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
-    /// Reads a mapping entry byte by byte: its key, which ends at the first colon, number sign or line feed and must
-    /// end at a colon before a space, a line feed or the end of the input, as the general parse's key scan ends it;
-    /// then its value, if the line holds one.
+    /// Reads a line whose first byte that is not a space is neither a word byte nor the dash of an item: a comment
+    /// line, which is blank to the structure, as the general parse's skip of blank and comment lines reads it; an entry
+    /// whose key is quoted; a document marker line that ends the document; or a line not in the form.
+    /// </summary>
+    /// <param name="source">The document's source.</param>
+    /// <param name="start">The byte offset of the line's first byte that is not a space.</param>
+    /// <param name="line">The line, whose start is set, filled in.</param>
+    private static void ReadSimpleOtherLine(ReadOnlySpan<byte> source, int start, ref SimpleBlockLine line)
+    {
+        byte first = source[start];
+        if (first == (byte)'#')
+        {
+            line.Kind = SimpleLineBlank;
+            line.End = SimpleLineEndAt(source, start);
+            return;
+        }
+
+        if (first is (byte)'"' or (byte)'\'')
+        {
+            line.Kind = SimpleLineEntry;
+            ReadSimpleQuotedKeyEntry(source, start, ref line);
+            return;
+        }
+
+        line.Kind = start == line.LineStart && IsSimpleDocumentEnd(source, start) ? SimpleLineEnd : SimpleLineOther;
+    }
+
+    /// <summary>
+    /// Reads a mapping entry whose key is plain byte by byte: its key, which ends at the first colon, number sign or
+    /// line feed and must end at a colon before a space, a line feed or the end of the input, as the general parse's
+    /// key scan ends it; then its value.
     /// </summary>
     /// <param name="source">The document's source.</param>
     /// <param name="keyStart">The byte offset of the key's first byte, a word byte.</param>
@@ -150,9 +176,7 @@ internal sealed partial class YamlParser
         while (colon < length && source[colon] is not ((byte)':' or (byte)'#' or (byte)'\n'))
             colon++;
 
-        int after = colon + 1;
-        if (colon == length || source[colon] != (byte)':' || colon - keyStart > YamlLimits.MaxImplicitKeyLength
-            || (after < length && source[after] is not ((byte)' ' or (byte)'\n')))
+        if (colon - keyStart > YamlLimits.MaxImplicitKeyLength || !IsSimpleValueIndicator(source, colon))
         {
             line.Kind = SimpleLineOther;
             return;
@@ -160,10 +184,49 @@ internal sealed partial class YamlParser
 
         line.KeyStart = keyStart;
         line.KeyEnd = TrimmedSimpleEnd(source, keyStart, colon);
-        int valueStart = after;
-        while (valueStart < length && source[valueStart] == (byte)' ')
-            valueStart++;
+        ReadSimpleEntryValue(source, colon + 1, ref line);
+    }
 
+    /// <summary>
+    /// Reads a mapping entry whose key is quoted byte by byte: its key, a quoted scalar that closes on its line, then
+    /// spaces and the value indicator, followed by a space, a line feed or the end of the input, as the general parse's
+    /// probe for a mapping and its key reading require; then its value.
+    /// </summary>
+    /// <param name="source">The document's source.</param>
+    /// <param name="quote">The byte offset of the key's opening quote.</param>
+    /// <param name="line">The line, whose key and value are filled in, or whose kind becomes other.</param>
+    /// <remarks>
+    /// An implicit key may hold no more than <see cref="YamlLimits.MaxImplicitKeyLength" /> characters counted from its
+    /// opening quote to its value indicator, as <see cref="ThrowIfImplicitKeyTooLong" /> counts them; a longer key is
+    /// left to the general parse, which rejects it.
+    /// </remarks>
+    private static void ReadSimpleQuotedKeyEntry(ReadOnlySpan<byte> source, int quote, ref SimpleBlockLine line)
+    {
+        int close = FindSimpleQuoteEnd(source, quote);
+        int colon = close < 0 ? -1 : SkipSimpleSpaces(source, close);
+        if (colon < 0 || colon - quote > YamlLimits.MaxImplicitKeyLength || !IsSimpleValueIndicator(source, colon))
+        {
+            line.Kind = SimpleLineOther;
+            return;
+        }
+
+        line.KeyStart = quote;
+        line.KeyEnd = close;
+        line.Flags |= SimpleLineQuotedKey;
+        ReadSimpleEntryValue(source, colon + 1, ref line);
+    }
+
+    /// <summary>
+    /// Reads the value of a mapping entry byte by byte, after its value indicator: nothing, when the value follows on
+    /// later lines; a plain scalar, which a comment may end; or what <see cref="ReadSimpleSpecialValue" /> reads.
+    /// </summary>
+    /// <param name="source">The document's source.</param>
+    /// <param name="after">The byte offset just past the value indicator.</param>
+    /// <param name="line">The line, whose value and end are filled in, or whose kind becomes other.</param>
+    private static void ReadSimpleEntryValue(ReadOnlySpan<byte> source, int after, ref SimpleBlockLine line)
+    {
+        int length = source.Length;
+        int valueStart = SkipSimpleSpaces(source, after);
         line.ValueStart = valueStart;
         if (valueStart == length || source[valueStart] == (byte)'\n')
         {
@@ -171,15 +234,14 @@ internal sealed partial class YamlParser
             return;
         }
 
-        // A comment after the value indicator, which a space precedes, leaves the entry's value to the lines after it.
-        if (source[valueStart] == (byte)'#')
+        if (!IsSimpleValueStart(source, valueStart))
         {
             line.End = SimpleLineEndAt(source, valueStart);
-            line.ValueStart = line.End;
+            ReadSimpleSpecialValue(source, ref line);
             return;
         }
 
-        int end = IsSimpleValueStart(source, valueStart) ? FindSimpleValueEnd(source, valueStart) : -1;
+        int end = FindSimpleValueEnd(source, valueStart);
         if (end < 0)
         {
             line.Kind = SimpleLineOther;
@@ -188,6 +250,60 @@ internal sealed partial class YamlParser
 
         line.End = end < length && source[end] == (byte)'#' ? SimpleLineEndAt(source, end) : end;
         line.ValueEnd = TrimmedSimpleEnd(source, valueStart, end);
+    }
+
+    /// <summary>
+    /// Reads a value that does not begin a plain scalar, at the line's value start, after a value indicator or a dash
+    /// and the spaces after it: a comment, which leaves the value to the lines after it, or a quoted scalar that closes
+    /// on its line, after which only spaces and a comment may follow, as the general parse's reading of the line's
+    /// trailing space and comment requires; anything else is not in the form.
+    /// </summary>
+    /// <param name="source">The document's source.</param>
+    /// <param name="line">The line, whose value start and end are set, filled in.</param>
+    private static void ReadSimpleSpecialValue(ReadOnlySpan<byte> source, ref SimpleBlockLine line)
+    {
+        byte first = source[line.ValueStart];
+        if (first == (byte)'#')
+        {
+            line.ValueStart = line.End;
+            return;
+        }
+
+        if (first is (byte)'"' or (byte)'\'')
+        {
+            int close = FindSimpleQuoteEnd(source, line.ValueStart);
+            if (close >= 0 && IsSimpleLineTail(source, close))
+            {
+                line.Flags |= SimpleLineSpecialValue;
+                return;
+            }
+        }
+
+        line.Kind = SimpleLineOther;
+    }
+
+    /// <summary>
+    /// Reads an item whose content does not begin a plain scalar: a quoted scalar that a value indicator follows, the
+    /// key of a mapping that begins on the dash's line, as the general parse's probe for a mapping finds it; or what
+    /// <see cref="ReadSimpleSpecialValue" /> reads as the item's scalar.
+    /// </summary>
+    /// <param name="source">The document's source.</param>
+    /// <param name="line">The line, an item whose content start and end are set, filled in.</param>
+    private static void ReadSimpleSpecialItem(ReadOnlySpan<byte> source, ref SimpleBlockLine line)
+    {
+        int content = line.ValueStart;
+        if (source[content] is (byte)'"' or (byte)'\'')
+        {
+            int close = FindSimpleQuoteEnd(source, content);
+            if (close >= 0 && IsSimpleValueIndicator(source, SkipSimpleSpaces(source, close)))
+            {
+                line.Flags = SimpleLineMappingItem;
+                ReadSimpleQuotedKeyEntry(source, content, ref line);
+                return;
+            }
+        }
+
+        ReadSimpleSpecialValue(source, ref line);
     }
 
     /// <summary>
@@ -221,7 +337,7 @@ internal sealed partial class YamlParser
         line.End = lineStart + end;
         line.LineStart = lineStart;
         line.Start = lineStart + start;
-        line.MappingItem = false;
+        line.Flags = 0;
         if (start == end)
         {
             line.Kind = SimpleLineBlank;
@@ -241,12 +357,7 @@ internal sealed partial class YamlParser
 
             if (!IsSimpleValueStart(source, lineStart + content))
             {
-                // A comment after the dash leaves the item to the lines after it, as a dash alone does.
-                if (source[lineStart + content] == (byte)'#')
-                    line.ValueStart = line.End;
-                else
-                    line.Kind = SimpleLineOther;
-
+                ReadSimpleSpecialItem(source, ref line);
                 return true;
             }
 
@@ -273,29 +384,27 @@ internal sealed partial class YamlParser
                 return true;
             }
 
-            line.MappingItem = true;
-            ReadSimpleWindowEntry(lineStart, content, end, spaces, breaks, colons, hashes, ref line);
-            return IsSimpleWindowValueStart(source, ref line);
+            line.Flags = SimpleLineMappingItem;
+            ReadSimpleWindowEntry(source, lineStart, content, end, spaces, breaks, colons, hashes, ref line);
+            return true;
         }
 
         if (!IsWordByte(first))
         {
-            // A comment line is blank to the structure, as the general parse's skip of blank and comment lines reads it.
-            line.Kind = first == (byte)'#' ? SimpleLineBlank
-                : start == 0 && IsSimpleDocumentEnd(source, lineStart) ? SimpleLineEnd
-                : SimpleLineOther;
+            ReadSimpleOtherLine(source, lineStart + start, ref line);
             return true;
         }
 
         line.Kind = SimpleLineEntry;
-        ReadSimpleWindowEntry(lineStart, start, end, spaces, breaks, colons, hashes, ref line);
-        return IsSimpleWindowValueStart(source, ref line);
+        ReadSimpleWindowEntry(source, lineStart, start, end, spaces, breaks, colons, hashes, ref line);
+        return true;
     }
 
     /// <summary>
-    /// Reads a mapping entry from the bit masks of its line, as <see cref="ReadSimpleEntry" /> reads it byte by byte,
-    /// except that it leaves the value's first byte to <see cref="IsSimpleWindowValueStart" />.
+    /// Reads a mapping entry whose key is plain from the bit masks of its line, as <see cref="ReadSimpleEntry" /> reads
+    /// it byte by byte.
     /// </summary>
+    /// <param name="source">The document's source.</param>
     /// <param name="lineStart">The byte offset at which the line begins.</param>
     /// <param name="key">The key's first byte, a word byte, relative to the line's start.</param>
     /// <param name="end">The line feed that ends the line, relative to the line's start, below 64.</param>
@@ -305,7 +414,16 @@ internal sealed partial class YamlParser
     /// <param name="hashes">The mask of the window's number signs.</param>
     /// <param name="line">The line, whose key and value are filled in, or whose kind becomes other.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void ReadSimpleWindowEntry(int lineStart, int key, int end, ulong spaces, ulong breaks, ulong colons, ulong hashes, ref SimpleBlockLine line)
+    private static void ReadSimpleWindowEntry(
+        ReadOnlySpan<byte> source,
+        int lineStart,
+        int key,
+        int end,
+        ulong spaces,
+        ulong breaks,
+        ulong colons,
+        ulong hashes,
+        ref SimpleBlockLine line)
     {
         // The key ends at the first colon, number sign or line feed after its first byte; it must be a colon, followed
         // by a space or the line feed.
@@ -325,19 +443,20 @@ internal sealed partial class YamlParser
         if (value == end)
             return;
 
-        // A number sign after a space begins a comment, which ends the value; a value that is itself a comment leaves
-        // the entry's value to the lines after it. The value's bytes are those before the first comment, or the line's
-        // bytes when it holds none: the comment bits less one, less the comment bits, are every bit below the first.
-        ulong lineBits = (1UL << end) - 1;
-        ulong comments = hashes & (spaces << 1) & lineBits & (~0UL << value);
-        if (((comments >> value) & 1) != 0)
+        if (!IsSimpleValueStart(source, lineStart + value))
         {
-            line.ValueStart = line.End;
+            ReadSimpleSpecialValue(source, ref line);
             return;
         }
 
-        // A colon before a space in the value, which the general parse rejects, leaves the line to the general parse.
+        // A number sign after a space begins a comment, which ends the value. The value's bytes are those before the
+        // first comment, or the line's bytes when it holds none: the comment bits less one, less the comment bits, are
+        // every bit below the first.
+        ulong lineBits = (1UL << end) - 1;
+        ulong comments = hashes & (spaces << 1) & lineBits & (~0UL << (value + 1));
         ulong valueBits = lineBits & (comments - 1) & ~comments;
+
+        // A colon before a space in the value, which the general parse rejects, leaves the line to the general parse.
         if ((colons & (spaces >> 1) & valueBits & (~0UL << (value + 1))) != 0)
         {
             line.Kind = SimpleLineOther;
@@ -345,21 +464,6 @@ internal sealed partial class YamlParser
         }
 
         line.ValueEnd = lineStart + SimpleBlockWindow - BitOperations.LeadingZeroCount(nonSpaces & valueBits);
-    }
-
-    /// <summary>
-    /// Settles whether the value a window entry found begins as <see cref="IsPlainValueStart(int)" /> requires.
-    /// </summary>
-    /// <param name="source">The document's source.</param>
-    /// <param name="line">The line, whose kind becomes other when its value cannot begin it.</param>
-    /// <returns>Always <see langword="true" />, for the caller to return.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsSimpleWindowValueStart(ReadOnlySpan<byte> source, ref SimpleBlockLine line)
-    {
-        if (line.Kind != SimpleLineOther && line.ValueStart != line.End && !IsSimpleValueStart(source, line.ValueStart))
-            line.Kind = SimpleLineOther;
-
-        return true;
     }
 
     /// <summary>
@@ -509,6 +613,31 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
+    /// Determines whether a value indicator stands at a byte offset: a colon followed by a space, a line feed or the
+    /// end of the input, as the general parse's probe for a mapping and its key reading require.
+    /// </summary>
+    /// <param name="source">The document's source.</param>
+    /// <param name="offset">The byte offset, at most the source length.</param>
+    /// <returns><see langword="true" /> when a value indicator stands there.</returns>
+    private static bool IsSimpleValueIndicator(ReadOnlySpan<byte> source, int offset) =>
+        offset < source.Length && source[offset] == (byte)':'
+        && (offset + 1 == source.Length || source[offset + 1] is (byte)' ' or (byte)'\n');
+
+    /// <summary>
+    /// Returns the offset of the first byte at or after a byte offset that is not a space.
+    /// </summary>
+    /// <param name="source">The document's source.</param>
+    /// <param name="offset">The byte offset, at most the source length.</param>
+    /// <returns>The offset of that byte, or the source length.</returns>
+    private static int SkipSimpleSpaces(ReadOnlySpan<byte> source, int offset)
+    {
+        while (offset < source.Length && source[offset] == (byte)' ')
+            offset++;
+
+        return offset;
+    }
+
+    /// <summary>
     /// Finds the end of the line that holds a byte offset.
     /// </summary>
     /// <param name="source">The document's source.</param>
@@ -572,10 +701,7 @@ internal sealed partial class YamlParser
     /// </returns>
     private static bool IsSimpleLineTail(ReadOnlySpan<byte> source, int offset)
     {
-        int p = offset;
-        while (p < source.Length && source[p] == (byte)' ')
-            p++;
-
+        int p = SkipSimpleSpaces(source, offset);
         return p == source.Length || source[p] == (byte)'\n' || (source[p] == (byte)'#' && p > offset);
     }
 

@@ -18,13 +18,13 @@ namespace Bodu.Text.Yaml.Reader;
 /// <remarks>
 /// <para>
 /// The form holds printable ASCII characters and line feeds, less every character that begins, anywhere in a line, a
-/// construct the reading leaves to the general parse: a quotation mark or apostrophe (a quoted scalar), a bracket or
-/// brace (a flow collection), a vertical bar or greater-than sign (a block scalar), an ampersand, asterisk or
-/// exclamation mark (an anchor, alias or tag), a percent sign (a directive), a question mark (a complex key), a
-/// commercial at or grave accent (reserved indicators), and the backslash between the brackets. A plain scalar that
-/// merely contains one of them is declined with them, as is a comment that does; the general parse reads it as it
-/// always has. A number sign, which begins a comment after a space and is part of a plain scalar otherwise, and a line
-/// that begins with a document marker, which ends the document, are the line reading's to decide.
+/// construct the reading leaves to the general parse: a bracket or brace (a flow collection), a vertical bar or
+/// greater-than sign (a block scalar), an ampersand, asterisk or exclamation mark (an anchor, alias or tag), a percent
+/// sign (a directive), a question mark (a complex key), and a commercial at or grave accent (reserved indicators). A
+/// plain scalar, a quoted scalar or a comment that merely contains one of them is declined with them; the general parse
+/// reads it as it always has. A quotation mark or apostrophe, which begins a quoted scalar, a backslash, which begins
+/// an escape in a double-quoted one, a number sign, which begins a comment after a space, each part of a plain scalar
+/// elsewhere, and a line that begins with a document marker, which ends the document, are the line reading's to decide.
 /// </para>
 /// <para>
 /// A byte is classified by two lookups in tables of sixteen entries, one by its low four bits and one by its high four,
@@ -47,8 +47,8 @@ internal sealed partial class YamlParser
     private static ReadOnlySpan<byte> SimpleByteClasses =>
     [
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-        0, 1, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1,
-        1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0,
+        0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1,
+        1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0,
         1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 1,
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -240,7 +240,7 @@ internal sealed partial class YamlParser
     /// <returns>The sixteen classes, indexed by the low four bits.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<byte> SimpleLowNibbleClasses() =>
-        Vector128.Create((byte)0x13, 0x07, 0x07, 0x03, 0x03, 0x07, 0x07, 0x07, 0x03, 0x03, 0x06, 0x63, 0x63, 0x63, 0x0B, 0x4B);
+        Vector128.Create((byte)0x13, 0x07, 0x03, 0x03, 0x03, 0x07, 0x07, 0x03, 0x03, 0x03, 0x06, 0x63, 0x43, 0x63, 0x0B, 0x4B);
 
     /// <summary>
     /// Gets the classes of the high four bits of a byte: the row pattern of the bytes that share them.
@@ -305,10 +305,11 @@ internal sealed partial class YamlParser
         Vector128<byte> rejected = Vector128.AndNot(
                 Vector128.GreaterThan(bytes - Vector128.Create((byte)' '), Vector128.Create((byte)('~' - ' '))),
                 Vector128.Equals(bytes, Vector128.Create((byte)'\n')))
-            | Vector128.LessThanOrEqual(bytes - Vector128.Create((byte)'!'), Vector128<byte>.One)
-            | Vector128.LessThanOrEqual(bytes - Vector128.Create((byte)'%'), two)
+            | Vector128.Equals(bytes, Vector128.Create((byte)'!'))
+            | Vector128.LessThanOrEqual(bytes - Vector128.Create((byte)'%'), Vector128<byte>.One)
             | Vector128.LessThanOrEqual(bytes - Vector128.Create((byte)'>'), two)
-            | Vector128.LessThanOrEqual(bytes - Vector128.Create((byte)'['), two)
+            | Vector128.Equals(bytes, Vector128.Create((byte)'['))
+            | Vector128.Equals(bytes, Vector128.Create((byte)']'))
             | Vector128.LessThanOrEqual(bytes - Vector128.Create((byte)'{'), two)
             | Vector128.Equals(bytes, Vector128.Create((byte)'*'))
             | Vector128.Equals(bytes, Vector128.Create((byte)'`'));
