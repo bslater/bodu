@@ -315,7 +315,13 @@ output:
   allocates nothing. The document models hold their rows unmanaged in
   reused stores and decode a string or key when it is read, each distinct
   key once a parse, and the readers scan runs of plain bytes, comments,
-  flow scalars, and Bencode lengths and integers in one pass. Code the
+  flow scalars, and Bencode lengths and integers in one pass. YAML reads
+  a document of plain block mappings and sequences, the form its
+  serializer writes when no value needs quoting, in one pass in front of
+  its general parser; TOML reads a document of plain key/value pairs
+  straight into an object whose members are built-in scalars; and both
+  read their commonest numbers and dates by exact fast paths that leave
+  every other spelling to the general code. Code the
   three formats repeated (the object, collection and dictionary
   converters' binding, the public converter bases, the write stack, the
   Bencode and TOML document enumerators and node array, and the TOML and
@@ -324,6 +330,9 @@ output:
   accessors replace the string round trips and reflection, keys are
   matched on their UTF-8 bytes, and records bind from byte ranges, so a
   write allocates nothing and a read allocates little beyond its result.
+  A simple DotEnv or INI entry is read in one pass, plain numbers,
+  Booleans and enumeration names without the BCL parsers, and round-trip
+  dates and times by an exact parser before the lenient one.
 - **The Numerics and Financial JSON converters** match property names
   and parse numbers, compact forms and dates on their tokens' UTF-8 in
   place, and write without intermediate strings, through token helpers
