@@ -55,6 +55,14 @@ internal sealed partial class YamlParser
     /// <summary>The letters, as offsets from <c>a</c> in either case, that begin a null or Boolean form of the YAML 1.1 schema: those of the core schema and <c>o</c> and <c>y</c>.</summary>
     private const uint SimpleNonStringLetters11 = SimpleNonStringLetters12 | (1u << ('o' - 'a')) | (1u << ('y' - 'a'));
 
+    /// <summary>The bytes below 64 the simple block form may not hold, one bit each: the control characters other than the line feed, and <c>! " # % &amp; ' * &gt; ?</c>.</summary>
+    private const ulong SimpleRejectedLow = (0xFFFFFFFFUL & ~(1UL << '\n'))
+        | (1UL << '!') | (1UL << '"') | (1UL << '#') | (1UL << '%') | (1UL << '&') | (1UL << '\'') | (1UL << '*') | (1UL << '>') | (1UL << '?');
+
+    /// <summary>The bytes from 64 to 127 the simple block form may not hold, one bit each at the byte less 64: <c>@ [ \ ] ` { | }</c> and the delete character.</summary>
+    private const ulong SimpleRejectedHigh = (1UL << ('@' - 0x40)) | (1UL << ('[' - 0x40)) | (1UL << ('\\' - 0x40)) | (1UL << (']' - 0x40))
+        | (1UL << ('`' - 0x40)) | (1UL << ('{' - 0x40)) | (1UL << ('|' - 0x40)) | (1UL << ('}' - 0x40)) | (1UL << (0x7F - 0x40));
+
     /// <summary>The keys of the open mappings, each mapping's above its parent's, reused by each document.</summary>
     private SimpleBlockKey[] _simpleKeys = [];
 
@@ -120,15 +128,28 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
-    /// Determines whether every byte of a source is a printable ASCII character, from space to tilde, or a line feed,
-    /// the bytes a document in the simple block form may hold.
+    /// Determines whether a source holds only bytes the simple block form may hold and no line that marks the start or
+    /// end of a document, so that a document the one-pass reading cannot read is declined before any row is written.
     /// </summary>
     /// <param name="source">The source.</param>
-    /// <returns><see langword="true" /> when every byte is one of them; otherwise <see langword="false" />.</returns>
+    /// <returns>
+    /// <see langword="true" /> when the source may be in the simple block form; otherwise <see langword="false" />.
+    /// </returns>
     /// <remarks>
-    /// A byte is outside the printable range exactly when, less the space, it exceeds the distance from space to tilde
-    /// as an unsigned byte, so that one subtraction and one comparison classify each byte, and the line feeds, which
-    /// that comparison also selects, are then let through.
+    /// <para>
+    /// The form holds printable ASCII characters and line feeds, less every character that begins, anywhere in a line,
+    /// a construct the reading leaves to the general parse: a quotation mark or apostrophe (a quoted scalar), a bracket
+    /// or brace (a flow collection), a vertical bar or greater-than sign (a block scalar), an ampersand, asterisk or
+    /// exclamation mark (an anchor, alias or tag), a number sign (a comment), a percent sign (a directive), a question
+    /// mark (a complex key), a commercial at or grave accent (reserved indicators), and the backslash between the
+    /// brackets. A plain scalar that merely contains one of them is declined with them; the general parse reads it as
+    /// it always has.
+    /// </para>
+    /// <para>
+    /// Each vector of bytes is classified by six unsigned range tests and two equality tests, and the scalar tail by
+    /// two bitmaps of the same bytes. A line that begins with three dashes or three dots, which the line reading
+    /// declines only when it reaches it, is found by a search for it after a line feed.
+    /// </para>
     /// </remarks>
     private static bool IsSimpleBlockSource(ReadOnlySpan<byte> source)
     {
@@ -137,37 +158,25 @@ internal sealed partial class YamlParser
         int i = 0;
         if (Vector512.IsHardwareAccelerated && length >= Vector512<byte>.Count)
         {
-            Vector512<byte> space = Vector512.Create((byte)' ');
-            Vector512<byte> range = Vector512.Create((byte)('~' - ' '));
-            Vector512<byte> lineFeed = Vector512.Create((byte)'\n');
             for (; i <= length - Vector512<byte>.Count; i += Vector512<byte>.Count)
             {
-                Vector512<byte> bytes = Vector512.LoadUnsafe(ref origin, (nuint)i);
-                if (Vector512.AndNot(Vector512.GreaterThan(bytes - space, range), Vector512.Equals(bytes, lineFeed)) != Vector512<byte>.Zero)
+                if (HasNonSimpleByte(Vector512.LoadUnsafe(ref origin, (nuint)i)))
                     return false;
             }
         }
         else if (Vector256.IsHardwareAccelerated && length >= Vector256<byte>.Count)
         {
-            Vector256<byte> space = Vector256.Create((byte)' ');
-            Vector256<byte> range = Vector256.Create((byte)('~' - ' '));
-            Vector256<byte> lineFeed = Vector256.Create((byte)'\n');
             for (; i <= length - Vector256<byte>.Count; i += Vector256<byte>.Count)
             {
-                Vector256<byte> bytes = Vector256.LoadUnsafe(ref origin, (nuint)i);
-                if (Vector256.AndNot(Vector256.GreaterThan(bytes - space, range), Vector256.Equals(bytes, lineFeed)) != Vector256<byte>.Zero)
+                if (HasNonSimpleByte(Vector256.LoadUnsafe(ref origin, (nuint)i)))
                     return false;
             }
         }
         else if (Vector128.IsHardwareAccelerated && length >= Vector128<byte>.Count)
         {
-            Vector128<byte> space = Vector128.Create((byte)' ');
-            Vector128<byte> range = Vector128.Create((byte)('~' - ' '));
-            Vector128<byte> lineFeed = Vector128.Create((byte)'\n');
             for (; i <= length - Vector128<byte>.Count; i += Vector128<byte>.Count)
             {
-                Vector128<byte> bytes = Vector128.LoadUnsafe(ref origin, (nuint)i);
-                if (Vector128.AndNot(Vector128.GreaterThan(bytes - space, range), Vector128.Equals(bytes, lineFeed)) != Vector128<byte>.Zero)
+                if (HasNonSimpleByte(Vector128.LoadUnsafe(ref origin, (nuint)i)))
                     return false;
             }
         }
@@ -175,11 +184,77 @@ internal sealed partial class YamlParser
         for (; i < length; i++)
         {
             byte b = Unsafe.Add(ref origin, i);
-            if ((byte)(b - ' ') > '~' - ' ' && b != (byte)'\n')
+            if (b >= 0x80 || (((b < 0x40 ? SimpleRejectedLow >> b : SimpleRejectedHigh >> (b - 0x40)) & 1) != 0))
                 return false;
         }
 
-        return true;
+        return source.IndexOf("\n---"u8) < 0 && source.IndexOf("\n..."u8) < 0;
+    }
+
+    /// <summary>
+    /// Determines whether a vector holds a byte the simple block form may not hold.
+    /// </summary>
+    /// <param name="bytes">The bytes.</param>
+    /// <returns><see langword="true" /> when one of the bytes is rejected.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool HasNonSimpleByte(Vector512<byte> bytes)
+    {
+        Vector512<byte> two = Vector512.Create((byte)2);
+        Vector512<byte> rejected = Vector512.AndNot(
+                Vector512.GreaterThan(bytes - Vector512.Create((byte)' '), Vector512.Create((byte)('~' - ' '))),
+                Vector512.Equals(bytes, Vector512.Create((byte)'\n')))
+            | Vector512.LessThanOrEqual(bytes - Vector512.Create((byte)'!'), two)
+            | Vector512.LessThanOrEqual(bytes - Vector512.Create((byte)'%'), two)
+            | Vector512.LessThanOrEqual(bytes - Vector512.Create((byte)'>'), two)
+            | Vector512.LessThanOrEqual(bytes - Vector512.Create((byte)'['), two)
+            | Vector512.LessThanOrEqual(bytes - Vector512.Create((byte)'{'), two)
+            | Vector512.Equals(bytes, Vector512.Create((byte)'*'))
+            | Vector512.Equals(bytes, Vector512.Create((byte)'`'));
+        return rejected != Vector512<byte>.Zero;
+    }
+
+    /// <summary>
+    /// Determines whether a vector holds a byte the simple block form may not hold.
+    /// </summary>
+    /// <param name="bytes">The bytes.</param>
+    /// <returns><see langword="true" /> when one of the bytes is rejected.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool HasNonSimpleByte(Vector256<byte> bytes)
+    {
+        Vector256<byte> two = Vector256.Create((byte)2);
+        Vector256<byte> rejected = Vector256.AndNot(
+                Vector256.GreaterThan(bytes - Vector256.Create((byte)' '), Vector256.Create((byte)('~' - ' '))),
+                Vector256.Equals(bytes, Vector256.Create((byte)'\n')))
+            | Vector256.LessThanOrEqual(bytes - Vector256.Create((byte)'!'), two)
+            | Vector256.LessThanOrEqual(bytes - Vector256.Create((byte)'%'), two)
+            | Vector256.LessThanOrEqual(bytes - Vector256.Create((byte)'>'), two)
+            | Vector256.LessThanOrEqual(bytes - Vector256.Create((byte)'['), two)
+            | Vector256.LessThanOrEqual(bytes - Vector256.Create((byte)'{'), two)
+            | Vector256.Equals(bytes, Vector256.Create((byte)'*'))
+            | Vector256.Equals(bytes, Vector256.Create((byte)'`'));
+        return rejected != Vector256<byte>.Zero;
+    }
+
+    /// <summary>
+    /// Determines whether a vector holds a byte the simple block form may not hold.
+    /// </summary>
+    /// <param name="bytes">The bytes.</param>
+    /// <returns><see langword="true" /> when one of the bytes is rejected.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool HasNonSimpleByte(Vector128<byte> bytes)
+    {
+        Vector128<byte> two = Vector128.Create((byte)2);
+        Vector128<byte> rejected = Vector128.AndNot(
+                Vector128.GreaterThan(bytes - Vector128.Create((byte)' '), Vector128.Create((byte)('~' - ' '))),
+                Vector128.Equals(bytes, Vector128.Create((byte)'\n')))
+            | Vector128.LessThanOrEqual(bytes - Vector128.Create((byte)'!'), two)
+            | Vector128.LessThanOrEqual(bytes - Vector128.Create((byte)'%'), two)
+            | Vector128.LessThanOrEqual(bytes - Vector128.Create((byte)'>'), two)
+            | Vector128.LessThanOrEqual(bytes - Vector128.Create((byte)'['), two)
+            | Vector128.LessThanOrEqual(bytes - Vector128.Create((byte)'{'), two)
+            | Vector128.Equals(bytes, Vector128.Create((byte)'*'))
+            | Vector128.Equals(bytes, Vector128.Create((byte)'`'));
+        return rejected != Vector128<byte>.Zero;
     }
 
     /// <summary>

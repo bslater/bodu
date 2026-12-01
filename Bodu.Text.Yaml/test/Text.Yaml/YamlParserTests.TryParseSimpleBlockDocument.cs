@@ -41,7 +41,7 @@ public partial class YamlParserTests
     [DataRow("a:\n\n\n  b: 1\n")]
     [DataRow("a: 1\n\n   \nb: 2\n\n  ")]
     [DataRow("  a: 1\n  b: 2\n")]
-    [DataRow("a: http://x.y/z?q=1#frag\n")]
+    [DataRow("a: http://x.y/z\n")]
     [DataRow("- 2025-04-01T09:30:15Z\n")]
     [DataRow("a: value:\n")]
     [DataRow("key with spaces: v\n")]
@@ -54,7 +54,7 @@ public partial class YamlParserTests
     [DataRow("a: 9223372036854775807\nb: 9223372036854775808\nc: -9223372036854775809\nd: 1.7976931348623157e308\n")]
     [DataRow("a: 123456789012345678\nb: 1234567890123456789\nc: 0\nd: 00\n")]
     [DataRow("a:\n b:\n  c:\n   d: 1\n")]
-    [DataRow("a: C#\nb: a#\nc: a,b\nd: a[b]\ne: a'b\nf: a&b\n")]
+    [DataRow("a: C+\nb: a-\nc: a,b\nd: a=b\ne: a;b\nf: a~b\n")]
     [DataRow("- -5\n- .5e3\n- +0x1\n- 1-2\n")]
     [DataRow("1: a\n12: b\n007: c\ntrue: d\nnull: e\n")]
     public void TryParseSimpleBlockDocument_WhenDocumentIsInTheSimpleBlockForm_ShouldReadTheRowsOfTheGeneralParse(string document)
@@ -66,6 +66,50 @@ public partial class YamlParserTests
     }
 
     /// <summary>
+    /// Verifies that a document in the simple block form but for one byte, or one marker line, that the one-pass
+    /// reading cannot accept, at its end, is declined before any row is written, so that the decline costs only the
+    /// prescan.
+    /// </summary>
+    /// <param name="tail">The text after the simple lines, with <c>\n</c> for each line feed.</param>
+    [TestMethod]
+    [DataRow("x: \"q\"\n")]
+    [DataRow("x: 'q'\n")]
+    [DataRow("x: [1]\n")]
+    [DataRow("x: []\n")]
+    [DataRow("x: {}\n")]
+    [DataRow("x: a]\n")]
+    [DataRow("x: a}\n")]
+    [DataRow("x: |\n  q\n")]
+    [DataRow("x: >\n  q\n")]
+    [DataRow("x: &a q\n")]
+    [DataRow("x: *a\n")]
+    [DataRow("x: !t q\n")]
+    [DataRow("x: q # c\n")]
+    [DataRow("%TAG ! t\n")]
+    [DataRow("? x\n")]
+    [DataRow("x: @q\n")]
+    [DataRow("x: `q\n")]
+    [DataRow("x: a\\b\n")]
+    [DataRow("x:\tq\n")]
+    [DataRow("x: q\r\n")]
+    [DataRow("x: \u00e9\n")]
+    [DataRow("x: \u007f\n")]
+    [DataRow("---\nx: q\n")]
+    [DataRow("...\n")]
+    public void TryParseSimpleBlockDocument_WhenALateLineHoldsARejectedByte_ShouldDeclineBeforeWritingARow(string tail)
+    {
+        var document = new StringBuilder();
+        for (int i = 0; i < 200; i++)
+            document.Append('k').Append(i.ToString(CultureInfo.InvariantCulture)).Append(": v\n");
+
+        YamlReaderStore store = CreateStore(Encoding.UTF8.GetBytes(document.Append(tail).ToString()));
+        bool read = YamlParser.TryParseSimpleBlockDocument(store, YamlSpecVersion.V1_2, 64, YamlDuplicateKeyBehavior.Throw, YamlMergeKeyBehavior.Expand);
+
+        Assert.IsFalse(read);
+        Assert.IsEmpty(store.Rows, "A row was written before the document was declined.");
+    }
+
+    /// <summary>
     /// Verifies that a document outside the simple block form is declined, with nothing left in the store, so that the
     /// general parse reads it, or rejects it, from its start.
     /// </summary>
@@ -73,6 +117,8 @@ public partial class YamlParserTests
     [TestMethod]
     [DataRow("")]
     [DataRow("\n\n")]
+    [DataRow("a: http://x.y/z?q=1#frag\n")]
+    [DataRow("a: C#\nb: a#\nc: a,b\nd: a[b]\ne: a'b\nf: a&b\n")]
     [DataRow("   ")]
     [DataRow("a")]
     [DataRow("a\nb\n")]
