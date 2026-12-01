@@ -591,8 +591,9 @@ TOML and YAML share) compiles into Bencode, TOML and YAML under their
 format symbols; the line formats compile every file of `flat/src/` as-is
 (`InvariantScalarCodec`, `FlatScalarKind`, `FlatScalarCodec<T>`,
 `FlatMemberAccessor<T>`, `FlatNameLookup`, `FlatMemberDescriptor`,
-`FlatMemberDiscovery`, `FlatMemberCache`, `FlatBinding`, `Utf8LineCursor`
-and `Utf8OutputSink`), and their test projects one copy of `flat/test/`. For
+`FlatMemberDiscovery`, `FlatMemberCache`, `FlatBinding`,
+`RoundTripDateTimeParser`, `Utf8LineCursor` and `Utf8OutputSink`), and
+their test projects one copy of `flat/test/`. For
 1.3.0 the shared binding's handling of `[Include]` and
 `ObjectCreationHandling.Populate` was fixed; for 1.4.0 the engine, the
 readers, the writers and the document models were made faster without
