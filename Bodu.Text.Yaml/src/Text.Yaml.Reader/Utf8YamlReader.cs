@@ -77,10 +77,10 @@ public ref struct Utf8YamlReader
     /// </remarks>
     public Utf8YamlReader(ReadOnlySpan<byte> utf8Yaml, YamlReaderOptions options)
     {
-        YamlReaderStore store = YamlReaderStore.CreateForReader(utf8Yaml, options);
+        YamlReaderStore store = YamlReaderStore.CreateForReader(utf8Yaml);
         YamlParser.ParseDocument(store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
         store.TrimToSize();
-        YamlReaderStore.KeepReaderRows(store);
+        YamlReaderStore.KeepReaderRows(store, options);
         _store = store;
         _stack = store.TakeFrames();
         _depth = 0;

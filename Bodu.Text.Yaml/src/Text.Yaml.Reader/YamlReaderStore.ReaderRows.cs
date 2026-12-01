@@ -6,6 +6,7 @@
 
 using System.Buffers;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
 namespace Bodu.Text.Yaml.Reader;
@@ -29,11 +30,25 @@ namespace Bodu.Text.Yaml.Reader;
 /// <para>
 /// The thread holds the earlier store and its row buffer weakly, so that neither outlives the readers that use them:
 /// the buffer serves the next reader while the garbage collector has not reclaimed it, even once the earlier store is
-/// gone.
+/// gone. The thread also holds, for that store alone, the options it was read under and whether a reader of it has read
+/// to the end, since only the store the thread holds can give its rows up; a store that gives them up keeps its options
+/// in its row count, which counts no rows until it reads its source again, and its row buffer is
+/// <see cref="s_rowsGivenUp" />. A store therefore holds nothing for the handoff, and costs what a store that is never
+/// handed off costs.
 /// </para>
 /// </remarks>
 internal sealed partial class YamlReaderStore
 {
+    /// <summary>The bits of a packed option that hold each value: the maximum depth, the specification version, and the duplicate-key and merge-key policies, from the lowest byte up.</summary>
+    private const int PackedOptionMask = 0xFF;
+
+    /// <summary>The largest merge-key policy value a store's row count can hold with the other options, which keeps the packed value non-negative.</summary>
+    private const int PackedMergeLimit = 0x7F;
+
+    /// <summary>The row buffer of a store that gave its rows up, a buffer of no rows distinct from every other, so that the store's rows tell it to read its source again.</summary>
+    [SuppressMessage("Performance", "CA1825:Avoid zero-length array allocations", Justification = "The sentinel must be distinct from the shared empty array, which a store without rows holds.")]
+    private static readonly YamlReaderRow[] s_rowsGivenUp = new YamlReaderRow[0];
+
     /// <summary>The store of the reader most recently made on this thread whose row buffer was allocated for it, held weakly; <see langword="null" /> until one is kept.</summary>
     [ThreadStatic]
     private static WeakReference<YamlReaderStore>? s_readerStore;
@@ -42,14 +57,13 @@ internal sealed partial class YamlReaderStore
     [ThreadStatic]
     private static WeakReference<YamlReaderRow[]>? s_readerRows;
 
-    /// <summary>The options a reader's store was read under, with which it reads its source again after giving its rows up.</summary>
-    private YamlReaderOptions _readerOptions;
+    /// <summary>The options that store was read under, which it keeps in its row count should it give its rows up.</summary>
+    [ThreadStatic]
+    private static YamlReaderOptions s_readerOptions;
 
-    /// <summary>Indicates whether the store gave its row buffer to a later reader, and must read its source again before its rows are read.</summary>
-    private bool _rowsGivenUp;
-
-    /// <summary>Indicates whether a reader of the store has read to the end of its document, after which the store may give its row buffer up.</summary>
-    private bool _readToEnd;
+    /// <summary>Indicates whether a reader of that store, on this thread, has read to the end of its document, after which the store may give its row buffer up.</summary>
+    [ThreadStatic]
+    private static bool s_readerReadToEnd;
 
     /// <summary>
     /// Gets the row buffer of a reader's store, reading the store's source again first when the store gave its rows up
@@ -59,7 +73,7 @@ internal sealed partial class YamlReaderStore
     internal YamlReaderRow[] ReaderRows
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _rowsGivenUp ? ReadRowsAgain() : _rows;
+        get => _rows != s_rowsGivenUp ? _rows : ReadRowsAgain();
     }
 
     /// <summary>
@@ -67,11 +81,10 @@ internal sealed partial class YamlReaderStore
     /// the thread's previous reader holds, when it fits the document, or one allocated for it.
     /// </summary>
     /// <param name="source">The UTF-8 source, which the store copies.</param>
-    /// <param name="options">The options the source is read under.</param>
     /// <returns>The store, holding its own copy of the source and no rows.</returns>
-    internal static YamlReaderStore CreateForReader(ReadOnlySpan<byte> source, YamlReaderOptions options)
+    internal static YamlReaderStore CreateForReader(ReadOnlySpan<byte> source)
     {
-        var store = new YamlReaderStore(pooled: false) { _readerOptions = options };
+        var store = new YamlReaderStore(pooled: false);
         byte[] buffer = GC.AllocateUninitializedArray<byte>(source.Length);
         source.CopyTo(buffer);
         store.SetSource(buffer, buffer.Length);
@@ -84,7 +97,8 @@ internal sealed partial class YamlReaderStore
     /// the next reader on the thread may take its row buffer, when the buffer is one allocated rather than rented.
     /// </summary>
     /// <param name="store">The store <see cref="CreateForReader" /> created, holding the rows of its source.</param>
-    internal static void KeepReaderRows(YamlReaderStore store)
+    /// <param name="options">The options the store's source was read under.</param>
+    internal static void KeepReaderRows(YamlReaderStore store, YamlReaderOptions options)
     {
         YamlReaderRow[] rows = store._rows;
         if (rows.Length < AllocatedRowBufferLength)
@@ -100,14 +114,39 @@ internal sealed partial class YamlReaderStore
             s_readerStore = new WeakReference<YamlReaderStore>(store);
             s_readerRows = new WeakReference<YamlReaderRow[]>(rows);
         }
+
+        s_readerOptions = options;
+        s_readerReadToEnd = false;
     }
 
     /// <summary>
     /// Records that a reader of the store has read to the end of its document, so that a later reader on the thread may
-    /// take the store's row buffer.
+    /// take the store's row buffer, when the store is the one the thread holds.
     /// </summary>
-    internal void MarkReadToEnd() =>
-        _readToEnd = true;
+    internal void MarkReadToEnd()
+    {
+        // Only the store the thread holds, whose rows are long enough to be held, can give its rows up.
+        if (_rows.Length >= AllocatedRowBufferLength && s_readerStore is { } kept && kept.TryGetTarget(out YamlReaderStore? store) && store == this)
+            s_readerReadToEnd = true;
+    }
+
+    /// <summary>
+    /// Packs the options a store's source was read under into a non-negative value, which the store keeps in its row
+    /// count while it holds no rows.
+    /// </summary>
+    /// <param name="options">The options.</param>
+    /// <returns>The packed options; or <c>-1</c> when an option holds a value too large to pack.</returns>
+    private static int PackReaderOptions(YamlReaderOptions options)
+    {
+        int version = (int)options.SpecVersion;
+        int duplicates = (int)options.DuplicateKeyBehavior;
+        int merge = (int)options.MergeKeyBehavior;
+        if ((uint)version > PackedOptionMask || (uint)duplicates > PackedOptionMask || (uint)merge > PackedMergeLimit)
+            return -1;
+
+        // The effective depth is at most the implementation ceiling, which a byte holds.
+        return options.EffectiveMaxDepth | (version << 8) | (duplicates << 16) | (merge << 24);
+    }
 
     /// <summary>
     /// Takes the row buffer the thread's previous reader holds, when it holds the estimated number of rows and at most
@@ -129,10 +168,8 @@ internal sealed partial class YamlReaderStore
         // it, which reads the buffer for as long as the document lives. The buffer is then taken once.
         if (s_readerStore!.TryGetTarget(out YamlReaderStore? store) && store._rows == rows)
         {
-            if (store._shared || !store._readToEnd)
+            if (store._shared || !s_readerReadToEnd || !store.GiveRowsUp(s_readerOptions))
                 return null;
-
-            store.GiveRowsUp();
         }
 
         keptRows.SetTarget([]);
@@ -140,14 +177,24 @@ internal sealed partial class YamlReaderStore
     }
 
     /// <summary>
-    /// Gives the store's row buffer up to a later reader; the store reads its source again before its rows are next
-    /// read.
+    /// Gives the store's row buffer up to a later reader, keeping the options its source was read under in its row
+    /// count; the store reads its source again before its rows are next read.
     /// </summary>
-    private void GiveRowsUp()
+    /// <param name="options">The options the store's source was read under.</param>
+    /// <returns>
+    /// <see langword="true" /> when the store gave its rows up; <see langword="false" /> when it keeps them, because
+    /// its options cannot be packed.
+    /// </returns>
+    private bool GiveRowsUp(YamlReaderOptions options)
     {
-        _rows = [];
+        int packed = PackReaderOptions(options);
+        if (packed < 0)
+            return false;
+
+        _rows = s_rowsGivenUp;
+        _rowCount = packed;
         _rowsRented = false;
-        _rowsGivenUp = true;
+        return true;
     }
 
     /// <summary>
@@ -164,6 +211,7 @@ internal sealed partial class YamlReaderStore
     [MethodImpl(MethodImplOptions.NoInlining)]
     private YamlReaderRow[] ReadRowsAgain()
     {
+        int packed = _rowCount;
         string[]? names = _names;
         int nameCount = _nameCount;
         byte[] text = _text;
@@ -175,8 +223,12 @@ internal sealed partial class YamlReaderStore
         _nameCount = 0;
         _propertyCount = 0;
         ReserveRows(takeEarlierReaderRows: false);
-        YamlReaderOptions options = _readerOptions;
-        YamlParser.ParseDocument(this, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
+        YamlParser.ParseDocument(
+            this,
+            (YamlSpecVersion)((packed >> 8) & PackedOptionMask),
+            packed & PackedOptionMask,
+            (YamlDuplicateKeyBehavior)((packed >> 16) & PackedOptionMask),
+            (YamlMergeKeyBehavior)(packed >> 24));
         Debug.Assert(_nameCount == nameCount, "A second reading of the same source reads the same names.");
         Debug.Assert(
             _text.AsSpan(0, _textLength).SequenceEqual(text.AsSpan(0, textLength)),
@@ -191,7 +243,6 @@ internal sealed partial class YamlReaderStore
         _names = names;
         _nameCount = nameCount;
         TrimRows();
-        _rowsGivenUp = false;
         return _rows;
     }
 }

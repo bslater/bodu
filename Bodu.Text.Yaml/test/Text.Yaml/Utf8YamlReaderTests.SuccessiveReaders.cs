@@ -221,6 +221,48 @@ public partial class Utf8YamlReaderTests
     }
 
     /// <summary>
+    /// Verifies that a reader made with option values beyond the defined ones keeps its rows when another reader is
+    /// made on the same thread if the store cannot hold those values while it has no rows, and gives them up and reads
+    /// its source again under exactly those values if it can, reading every token as it reads them alone either way.
+    /// </summary>
+    /// <param name="version">The specification version's value.</param>
+    /// <param name="duplicates">The duplicate-key policy's value.</param>
+    /// <param name="merge">The merge-key policy's value.</param>
+    /// <param name="givesRowsUp">Whether the store can hold the values, and so gives its rows up.</param>
+    [TestMethod]
+    [DataRow(0, 2, 127, true)]
+    [DataRow(255, 2, 1, true)]
+    [DataRow(0, 2, 128, false)]
+    [DataRow(256, 2, 0, false)]
+    [DataRow(1, 256, 0, false)]
+    [DataRow(1, 255, 0, true)]
+    [DataRow(-1, 2, 0, false)]
+    public void Read_WhenAReaderIsMadeWithUndefinedOptionValues_ShouldReadItsSourceAgainOnlyUnderThoseValues(int version, int duplicates, int merge, bool givesRowsUp)
+    {
+        var options = new YamlReaderOptions
+        {
+            SpecVersion = (YamlSpecVersion)version,
+            DuplicateKeyBehavior = (YamlDuplicateKeyBehavior)duplicates,
+            MergeKeyBehavior = (YamlMergeKeyBehavior)merge,
+        };
+        // A duplicate-key policy beyond the defined ones rejects a duplicate key, so its documents hold none.
+        bool duplicateKeys = (uint)duplicates <= (uint)YamlDuplicateKeyBehavior.UseLast && duplicates != 0;
+        byte[] first = BuildOptionSensitiveDocument(SuccessiveReaderItems, 33, duplicateKeys);
+        byte[] second = BuildOptionSensitiveDocument(SuccessiveReaderItems, 34, duplicateKeys);
+        List<string> firstAlone = ReadAllTokens(first, options);
+
+        var firstReader = new Utf8YamlReader(first, options);
+        Utf8YamlReader copy = firstReader;
+        _ = ReadTokens(ref firstReader, int.MaxValue);
+        var secondReader = new Utf8YamlReader(second, options);
+        Assert.AreEqual(givesRowsUp, copy.Store.Rows.Length == 0, "Whether the first reader gave its rows up.");
+        List<string> copyTokens = ReadTokens(ref copy, int.MaxValue);
+        _ = ReadTokens(ref secondReader, int.MaxValue);
+
+        CollectionAssert.AreEqual(firstAlone, copyTokens);
+    }
+
+    /// <summary>
     /// Verifies that a document viewing a reader's value, made after another reader was made on the same thread, and a
     /// document viewing the later reader's value, read their values as they are after further readers are made.
     /// </summary>
@@ -315,13 +357,14 @@ public partial class Utf8YamlReaderTests
 
     /// <summary>
     /// Builds a sequence of mappings, three containers deep, whose tokens depend on the reader's options: Booleans and
-    /// an octal integer of YAML 1.1, a duplicate key, and a merge key, written so that the rows of documents of the
-    /// same number of items fit the same buffer.
+    /// an octal integer of YAML 1.1, a duplicate key, unless left out, and a merge key, written so that the rows of
+    /// documents of the same number of items fit the same buffer.
     /// </summary>
     /// <param name="items">The number of items.</param>
     /// <param name="seed">The value that varies the document's scalars.</param>
+    /// <param name="duplicateKeys">Whether each item repeats a key.</param>
     /// <returns>The UTF-8 YAML bytes.</returns>
-    private static byte[] BuildOptionSensitiveDocument(int items, int seed)
+    private static byte[] BuildOptionSensitiveDocument(int items, int seed, bool duplicateKeys = true)
     {
         var yaml = new StringBuilder();
         for (int i = 0; i < items; i++)
@@ -331,7 +374,7 @@ public partial class Utf8YamlReaderTests
             yaml.Append("  flag: ").Append(i % 2 == 0 ? "yes" : "off").Append('\n');
             yaml.Append("  octal: 0").Append(i % 8).Append("17\n");
             yaml.Append("  dup: first").Append(n).Append('\n');
-            yaml.Append("  dup: last").Append(n).Append('\n');
+            yaml.Append(duplicateKeys ? "  dup: last" : "  pud: last").Append(n).Append('\n');
             yaml.Append("  base: &b").Append(n).Append('\n');
             yaml.Append("    x: ").Append(n).Append('\n');
             yaml.Append("  merged:\n");

@@ -553,7 +553,7 @@ internal sealed partial class YamlReaderStore
     /// </remarks>
     internal void MarkShared()
     {
-        if (_rowsGivenUp)
+        if (_rows == s_rowsGivenUp)
             _ = ReadRowsAgain();
 
         _shared = true;
