@@ -298,7 +298,7 @@ public ref partial struct Utf8TomlWriter
                         {
                             byte[] key = level.Keys!.Encoded[_pendingIndex]!;
                             span = _document.Reserve(key.Length + maxLength + 4);
-                            key.CopyTo(span);
+                            TomlTextEncoder.CopyShort(key, span);
                             keyLength = key.Length;
                         }
                         else

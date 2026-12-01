@@ -107,7 +107,9 @@ public ref partial struct Utf8TomlWriter
             EnsureLevelCapacity();
             if (depth == 0)
             {
-                Push(new Level { Kind = LevelKind.Table, SectionStart = -1, LateStart = -1, SegmentStart = -1 });
+                // The root opens before any key or segment is written, so its restore points are those of an empty
+                // document.
+                _ = ref PushLevel(LevelKind.Table, 0);
                 return;
             }
 
@@ -579,25 +581,14 @@ public ref partial struct Utf8TomlWriter
             if (parent.SectionStart < 0)
                 parent.SectionStart = _document.Length;
 
-            if (_document.Length > 0)
-                _document.Append((byte)'\n');
+            WriteHeader(arrayOfTables: false);
 
-            _document.Append((byte)'[');
-            _document.Append(_segments.WrittenSpan);
-            _document.Append("]\n"u8);
-
-            Push(new Level
-            {
-                Kind = LevelKind.Table,
-                SectionStart = -1,
-                LateStart = -1,
-                SegmentStart = restore == 0 ? 0 : restore + 1,
-                SegmentLength = _segments.Length - (restore == 0 ? 0 : restore + 1),
-                SegmentRestore = restore,
-                KeyStart = _keysLength,
-                KeyIndex = _pendingIndex + 1,
-                Key = _pendingKey,
-            });
+            ref Level section = ref PushLevel(LevelKind.Table, restore);
+            int start = restore == 0 ? 0 : restore + 1;
+            section.SegmentStart = start;
+            section.SegmentLength = _segments.Length - start;
+            section.KeyIndex = _pendingIndex + 1;
+            section.Key = _pendingKey;
             ClearPendingKey();
         }
 
@@ -621,18 +612,11 @@ public ref partial struct Utf8TomlWriter
                 start = restore == 0 ? 0 : restore + 1;
             }
 
-            Push(new Level
-            {
-                Kind = kind,
-                SectionStart = -1,
-                LateStart = -1,
-                SegmentStart = start,
-                SegmentLength = start < 0 ? 0 : _segments.Length - start,
-                SegmentRestore = restore,
-                KeyStart = _keysLength,
-                KeyIndex = _pendingIndex + 1,
-                Key = _pendingKey,
-            });
+            ref Level array = ref PushLevel(kind, restore);
+            array.SegmentStart = start;
+            array.SegmentLength = start < 0 ? 0 : _segments.Length - start;
+            array.KeyIndex = _pendingIndex + 1;
+            array.Key = _pendingKey;
             ClearPendingKey();
         }
 
@@ -647,23 +631,43 @@ public ref partial struct Utf8TomlWriter
             if (table.SectionStart < 0)
                 table.SectionStart = _document.Length;
 
-            if (_document.Length > 0)
-                _document.Append((byte)'\n');
-
-            _document.Append("[["u8);
-            _document.Append(_segments.WrittenSpan);
-            _document.Append("]]\n"u8);
+            WriteHeader(arrayOfTables: true);
 
             array.Count++;
-            Push(new Level
-            {
-                Kind = LevelKind.Table,
-                SectionStart = -1,
-                LateStart = -1,
-                SegmentStart = -1,
-                SegmentRestore = _segments.Length,
-                KeyStart = _keysLength,
-            });
+            _ = ref PushLevel(LevelKind.Table, _segments.Length);
+        }
+
+        /// <summary>
+        /// Writes the header line of a section, <c>[path]</c>, or of an element of an array of tables, <c>[[path]]</c>,
+        /// whose path is the segment stack, after the blank line that separates it from the content before it.
+        /// </summary>
+        /// <param name="arrayOfTables">Whether the header opens an element of an array of tables.</param>
+        /// <remarks>
+        /// The line is reserved once and written in place, as the bytes the line's parts would be appended as.
+        /// </remarks>
+        private void WriteHeader(bool arrayOfTables)
+        {
+            ReadOnlySpan<byte> path = _segments.WrittenSpan;
+            int brackets = arrayOfTables ? 2 : 1;
+            int blank = _document.Length > 0 ? 1 : 0;
+            int length = blank + brackets + path.Length + brackets + 1;
+            Span<byte> line = _document.Reserve(length);
+            int written = 0;
+            if (blank != 0)
+                line[written++] = (byte)'\n';
+
+            line[written++] = (byte)'[';
+            if (arrayOfTables)
+                line[written++] = (byte)'[';
+
+            path.CopyTo(line[written..]);
+            written += path.Length;
+            line[written++] = (byte)']';
+            if (arrayOfTables)
+                line[written++] = (byte)']';
+
+            line[written] = (byte)'\n';
+            _document.Advance(length);
         }
 
         /// <summary>
@@ -672,32 +676,14 @@ public ref partial struct Utf8TomlWriter
         /// <param name="kind">The level kind.</param>
         /// <param name="late">Whether the container is written to the late buffer.</param>
         private void PushInline(LevelKind kind, bool late) =>
-            Push(new Level
-            {
-                Kind = kind,
-                Late = late,
-                SectionStart = -1,
-                LateStart = -1,
-                SegmentStart = -1,
-                SegmentRestore = _segments.Length,
-                KeyStart = _keysLength,
-            });
+            PushLevel(kind, _segments.Length).Late = late;
 
         /// <summary>
         /// Opens a buffered container.
         /// </summary>
         /// <param name="frame">The frame building the container's part of the value tree.</param>
         private void PushBuffered(Frame frame) =>
-            Push(new Level
-            {
-                Kind = LevelKind.Buffered,
-                SectionStart = -1,
-                LateStart = -1,
-                SegmentStart = -1,
-                SegmentRestore = _segments.Length,
-                KeyStart = _keysLength,
-                Buffered = frame,
-            });
+            PushLevel(LevelKind.Buffered, _segments.Length).Buffered = frame;
 
         /// <summary>
         /// Adds the pending key of a table to the header path, after a dot when the path has a key already.
@@ -868,11 +854,30 @@ public ref partial struct Utf8TomlWriter
         }
 
         /// <summary>
-        /// Pushes a level, whose room <see cref="EnsureLevelCapacity" /> has ensured.
+        /// Opens a level in the slot past the innermost one, whose room <see cref="EnsureLevelCapacity" /> has ensured,
+        /// setting the fields every level opens with.
         /// </summary>
-        /// <param name="level">The level.</param>
-        private void Push(Level level) =>
-            _levels[_depth++] = level;
+        /// <param name="kind">The level kind.</param>
+        /// <param name="segmentRestore">The length the segment stack is restored to when the level closes.</param>
+        /// <returns>The level opened, for its opener to set the fields that differ from their defaults.</returns>
+        /// <remarks>
+        /// Every slot past the innermost level holds a level at its defaults, since <see cref="Pop" /> resets the slot
+        /// it leaves and ending a rendering resets every slot in use, so the level is set field by field in its slot:
+        /// building it whole and copying it into the stack would copy every field, and every reference through a write
+        /// barrier.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private ref Level PushLevel(LevelKind kind, int segmentRestore)
+        {
+            ref Level level = ref _levels[_depth++];
+            level.Kind = kind;
+            level.SectionStart = -1;
+            level.LateStart = -1;
+            level.SegmentStart = -1;
+            level.SegmentRestore = segmentRestore;
+            level.KeyStart = _keysLength;
+            return ref level;
+        }
 
         /// <summary>
         /// Closes the innermost level, releasing its part of the segment, key and key-set stacks and the references it
@@ -885,8 +890,11 @@ public ref partial struct Utf8TomlWriter
             if (_segments.Length > level.SegmentRestore)
                 _segments.Truncate(level.SegmentRestore);
 
-            if (level.KeyStackCount > 0)
-                Array.Clear(_keys, level.KeyStart, level.KeyStackCount);
+            // A table holds few keys in the stack, so they are cleared one by one rather than through a call.
+            string?[] keys = _keys;
+            int end = level.KeyStart + level.KeyStackCount;
+            for (int i = level.KeyStart; i < end; i++)
+                keys[i] = null;
 
             _keysLength = level.KeyStart;
             if (level.HasKeySet)

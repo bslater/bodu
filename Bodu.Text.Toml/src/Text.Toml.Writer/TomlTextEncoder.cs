@@ -8,6 +8,7 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Bodu.Text.Toml.Writer;
@@ -221,6 +222,44 @@ internal static class TomlTextEncoder
     {
         int plain = value.IndexOfAnyExcept(s_plainChars);
         return plain < 0 ? value.Length : plain;
+    }
+
+    /// <summary>
+    /// Copies bytes, such as an encoded key, to the start of a destination that holds them.
+    /// </summary>
+    /// <param name="source">The bytes, which do not overlap the destination.</param>
+    /// <param name="destination">The destination, at least as long as <paramref name="source" />.</param>
+    /// <remarks>
+    /// Most keys are a few bytes long, so one of four to sixteen bytes is copied in two overlapping loads and stores
+    /// rather than through a call, and any other through the span copy.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void CopyShort(byte[] source, Span<byte> destination)
+    {
+        nuint length = (uint)source.Length;
+        if ((uint)destination.Length >= length && length - 4 <= 12)
+        {
+            ref byte from = ref MemoryMarshal.GetArrayDataReference(source);
+            ref byte to = ref MemoryMarshal.GetReference(destination);
+            if (length >= 8)
+            {
+                ulong head = Unsafe.ReadUnaligned<ulong>(ref from);
+                ulong tail = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref from, length - 8));
+                Unsafe.WriteUnaligned(ref to, head);
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref to, length - 8), tail);
+            }
+            else
+            {
+                uint head = Unsafe.ReadUnaligned<uint>(ref from);
+                uint tail = Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref from, length - 4));
+                Unsafe.WriteUnaligned(ref to, head);
+                Unsafe.WriteUnaligned(ref Unsafe.Add(ref to, length - 4), tail);
+            }
+
+            return;
+        }
+
+        source.CopyTo(destination);
     }
 
     /// <summary>
