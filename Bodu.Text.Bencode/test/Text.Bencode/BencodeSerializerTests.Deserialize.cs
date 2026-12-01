@@ -9,6 +9,9 @@ using Bodu.Test.Assertions;
 using Bodu.Test.IO;
 using Bodu.Test.Kat;
 using Bodu.Text.Bencode.Document;
+using Bodu.Text.Bencode.Reader;
+using Bodu.Text.Bencode.Serialization;
+using Bodu.Text.Bencode.Writer;
 
 namespace Bodu.Text.Bencode;
 
@@ -562,4 +565,66 @@ public partial class BencodeSerializerTests
             "Int128" => BencodeSerializer.Deserialize<SingleValueModel<Int128>>(bytes),
             _ => throw new ArgumentOutOfRangeException(nameof(memberType), memberType, null),
         };
+
+    /// <summary>
+    /// Verifies that a custom converter of a reference type is passed that type, the instance <c>typeof</c> gives, as
+    /// the type to convert whenever it reads a member, an array element or a dictionary value.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenCustomConverterReadsMemberElementAndEntry_ShouldPassTheDeclaredType()
+    {
+        var converter = new DeclaredTypeRecordingConverter();
+        var options = new BencodeSerializerOptions { Converters = { converter } };
+
+        DeclaredTypeModel model = BencodeSerializer.Deserialize<DeclaredTypeModel>("d8:Elementsli2ei3ee7:Entriesd1:ai4ee6:Memberi1ee"u8, options);
+
+        Assert.IsNotNull(model);
+        Assert.AreEqual(4, converter.Types.Count, "The number of reads.");
+        foreach (Type type in converter.Types)
+            Assert.AreSame(typeof(DeclaredTypeValue), type);
+    }
+
+    /// <summary>A value a custom converter reads from an integer.</summary>
+    private sealed class DeclaredTypeValue
+    {
+        /// <summary>Gets or sets the integer read for it.</summary>
+        /// <value>The integer.</value>
+        public long Value { get; set; }
+    }
+
+    /// <summary>A model holding a <see cref="DeclaredTypeValue" /> as a member, as array elements and as table values.</summary>
+    private sealed class DeclaredTypeModel
+    {
+        /// <summary>Gets or sets the member value.</summary>
+        /// <value>The member value.</value>
+        public DeclaredTypeValue? Member { get; set; }
+
+        /// <summary>Gets or sets the array elements.</summary>
+        /// <value>The elements.</value>
+        public List<DeclaredTypeValue> Elements { get; set; } = [];
+
+        /// <summary>Gets or sets the table values.</summary>
+        /// <value>The entries.</value>
+        public Dictionary<string, DeclaredTypeValue> Entries { get; set; } = [];
+    }
+
+    /// <summary>Reads a <see cref="DeclaredTypeValue" /> from an integer and records the type it is asked to convert.</summary>
+    private sealed class DeclaredTypeRecordingConverter
+        : BencodeConverter<DeclaredTypeValue>
+    {
+        /// <summary>Gets the types the converter was asked to convert, in the order of its reads.</summary>
+        /// <value>The types.</value>
+        public List<Type> Types { get; } = [];
+
+        /// <inheritdoc />
+        public override DeclaredTypeValue Read(ref Utf8BencodeReader reader, Type typeToConvert, BencodeSerializerOptions options)
+        {
+            Types.Add(typeToConvert);
+            return new DeclaredTypeValue { Value = reader.GetInt64() };
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8BencodeWriter writer, DeclaredTypeValue value, BencodeSerializerOptions options) =>
+            writer.WriteInteger(value.Value);
+    }
 }

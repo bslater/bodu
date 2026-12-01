@@ -6,6 +6,9 @@
 
 using System.Text;
 using Bodu.Text.Serialization;
+using Bodu.Text.Yaml.Reader;
+using Bodu.Text.Yaml.Serialization;
+using Bodu.Text.Yaml.Writer;
 
 namespace Bodu.Text.Yaml;
 
@@ -262,11 +265,73 @@ public partial class YamlSerializerTests
         StringAssert.Contains(ex.Message, typeof(Uri).FullName!);
     }
 
+    /// <summary>
+    /// Verifies that a custom converter of a reference type is passed that type, the instance <c>typeof</c> gives, as
+    /// the type to convert whenever it reads a member, a sequence element or a mapping value.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenCustomConverterReadsMemberElementAndEntry_ShouldPassTheDeclaredType()
+    {
+        var converter = new DeclaredTypeRecordingConverter();
+        var options = new YamlSerializerOptions { Converters = { converter } };
+
+        DeclaredTypeModel? model = YamlSerializer.Deserialize<DeclaredTypeModel>("Member: 1\nElements: [2, 3]\nEntries:\n  a: 4\n", options);
+
+        Assert.IsNotNull(model);
+        Assert.AreEqual(4, converter.Types.Count, "The number of reads.");
+        foreach (Type type in converter.Types)
+            Assert.AreSame(typeof(DeclaredTypeValue), type);
+    }
+
     /// <summary>A model holding a timestamp.</summary>
     private sealed class BirthRecord
     {
         /// <summary>Gets or sets the moment of birth.</summary>
         /// <value>The moment of birth.</value>
         public DateTime MomentOfBirth { get; set; }
+    }
+
+    /// <summary>A value a custom converter reads from an integer.</summary>
+    private sealed class DeclaredTypeValue
+    {
+        /// <summary>Gets or sets the integer read for it.</summary>
+        /// <value>The integer.</value>
+        public long Value { get; set; }
+    }
+
+    /// <summary>A model holding a <see cref="DeclaredTypeValue" /> as a member, as sequence elements and as mapping values.</summary>
+    private sealed class DeclaredTypeModel
+    {
+        /// <summary>Gets or sets the member value.</summary>
+        /// <value>The member value.</value>
+        public DeclaredTypeValue? Member { get; set; }
+
+        /// <summary>Gets or sets the sequence elements.</summary>
+        /// <value>The elements.</value>
+        public List<DeclaredTypeValue> Elements { get; set; } = [];
+
+        /// <summary>Gets or sets the mapping values.</summary>
+        /// <value>The entries.</value>
+        public Dictionary<string, DeclaredTypeValue> Entries { get; set; } = [];
+    }
+
+    /// <summary>Reads a <see cref="DeclaredTypeValue" /> from an integer and records the type it is asked to convert.</summary>
+    private sealed class DeclaredTypeRecordingConverter
+        : YamlConverter<DeclaredTypeValue>
+    {
+        /// <summary>Gets the types the converter was asked to convert, in the order of its reads.</summary>
+        /// <value>The types.</value>
+        public List<Type> Types { get; } = [];
+
+        /// <inheritdoc />
+        public override DeclaredTypeValue Read(ref Utf8YamlReader reader, Type typeToConvert, YamlSerializerOptions options)
+        {
+            Types.Add(typeToConvert);
+            return new DeclaredTypeValue { Value = reader.GetInt64() };
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8YamlWriter writer, DeclaredTypeValue value, YamlSerializerOptions options) =>
+            writer.WriteInteger(value.Value);
     }
 }

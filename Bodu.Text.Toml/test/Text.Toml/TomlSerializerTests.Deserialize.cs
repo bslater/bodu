@@ -1157,4 +1157,66 @@ public partial class TomlSerializerTests
         public static FactoryOnlyModel Create(int value) =>
             new(value);
     }
+
+    /// <summary>
+    /// Verifies that a custom converter of a reference type is passed that type, the instance <c>typeof</c> gives, as
+    /// the type to convert whenever it reads a member, an array element or a table value.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenCustomConverterReadsMemberElementAndEntry_ShouldPassTheDeclaredType()
+    {
+        var converter = new DeclaredTypeRecordingConverter();
+        var options = new TomlSerializerOptions { Converters = { converter } };
+
+        DeclaredTypeModel model = TomlSerializer.Deserialize<DeclaredTypeModel>("Member = 1\nElements = [2, 3]\n\n[Entries]\na = 4\n", options);
+
+        Assert.IsNotNull(model);
+        Assert.AreEqual(4, converter.Types.Count, "The number of reads.");
+        foreach (Type type in converter.Types)
+            Assert.AreSame(typeof(DeclaredTypeValue), type);
+    }
+
+    /// <summary>A value a custom converter reads from an integer.</summary>
+    private sealed class DeclaredTypeValue
+    {
+        /// <summary>Gets or sets the integer read for it.</summary>
+        /// <value>The integer.</value>
+        public long Value { get; set; }
+    }
+
+    /// <summary>A model holding a <see cref="DeclaredTypeValue" /> as a member, as array elements and as table values.</summary>
+    private sealed class DeclaredTypeModel
+    {
+        /// <summary>Gets or sets the member value.</summary>
+        /// <value>The member value.</value>
+        public DeclaredTypeValue? Member { get; set; }
+
+        /// <summary>Gets or sets the array elements.</summary>
+        /// <value>The elements.</value>
+        public List<DeclaredTypeValue> Elements { get; set; } = [];
+
+        /// <summary>Gets or sets the table values.</summary>
+        /// <value>The entries.</value>
+        public Dictionary<string, DeclaredTypeValue> Entries { get; set; } = [];
+    }
+
+    /// <summary>Reads a <see cref="DeclaredTypeValue" /> from an integer and records the type it is asked to convert.</summary>
+    private sealed class DeclaredTypeRecordingConverter
+        : TomlConverter<DeclaredTypeValue>
+    {
+        /// <summary>Gets the types the converter was asked to convert, in the order of its reads.</summary>
+        /// <value>The types.</value>
+        public List<Type> Types { get; } = [];
+
+        /// <inheritdoc />
+        public override DeclaredTypeValue Read(ref TomlDocumentReader reader, Type typeToConvert, TomlSerializerOptions options)
+        {
+            Types.Add(typeToConvert);
+            return new DeclaredTypeValue { Value = reader.GetInt64() };
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8TomlWriter writer, DeclaredTypeValue value, TomlSerializerOptions options) =>
+            writer.WriteInteger(value.Value);
+    }
 }
