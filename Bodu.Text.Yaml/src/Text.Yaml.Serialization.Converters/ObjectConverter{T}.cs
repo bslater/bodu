@@ -85,19 +85,42 @@ internal sealed partial class ObjectConverter<T>
         // overwrites the earlier read value rather than failing here.
         extensionEntries = null;
         int cursor = 0;
-        while (reader.Read() && reader.TokenType != YamlTokenType.EndMapping)
+        while (true)
         {
             // A key that matches the member expected next is matched on its UTF-8 bytes and not decoded; any other key
             // is decoded and looked up by name, so the name is known in every branch below but the first, which
             // decodes it from the bytes only for a failure's path.
             string? name = null;
-            if (!reader.TryGetPropertyNameUtf8(out ReadOnlySpan<byte> utf8Name) || !metadata.TryGetProperty(utf8Name, ref cursor, out PropertyMetadata? property))
+            ReadOnlySpan<byte> utf8Name;
+            PropertyMetadata? property;
+            if (reader.IsBetweenMappingEntries)
             {
-                name = reader.GetString();
-                _ = metadata.TryGetProperty(name, ref cursor, out property);
-            }
+                // The reader steps from the end of one member's value to the next member's value at once; the name
+                // between them is looked up afterwards, which reads nothing from the reader but the name.
+                if (!reader.ReadPropertyValue(out utf8Name, out int nameRow))
+                    break;
 
-            reader.Read();
+                if (!metadata.TryGetProperty(utf8Name, ref cursor, out property))
+                {
+                    name = reader.GetPropertyName(nameRow);
+                    _ = metadata.TryGetProperty(name, ref cursor, out property);
+                }
+            }
+            else
+            {
+                // A converter that left the reader elsewhere than between this mapping's entries is followed token by
+                // token, as it always was.
+                if (!reader.Read() || reader.TokenType == YamlTokenType.EndMapping)
+                    break;
+
+                if (!reader.TryGetPropertyNameUtf8(out utf8Name) || !metadata.TryGetProperty(utf8Name, ref cursor, out property))
+                {
+                    name = reader.GetString();
+                    _ = metadata.TryGetProperty(name, ref cursor, out property);
+                }
+
+                reader.Read();
+            }
 
             if (property is not null)
             {

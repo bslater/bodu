@@ -279,6 +279,68 @@ public ref struct Utf8YamlReader
     }
 
     /// <summary>
+    /// Gets a value indicating whether the token after the current one is a property name or the end of a mapping: the
+    /// innermost open container is a mapping whose last property, if it has one, has been read to its value's end.
+    /// </summary>
+    /// <value>
+    /// <see langword="true" /> when <see cref="ReadPropertyValue" /> may be called; otherwise <see langword="false" />.
+    /// </value>
+    internal readonly bool IsBetweenMappingEntries =>
+        _depth > 0 && _stack[_depth - 1] is { IsMapping: true, AwaitingValue: false };
+
+    /// <summary>
+    /// Advances the reader past the next property name of the innermost open mapping to that property's value, as two
+    /// calls of <see cref="Read" /> would, and gives the name; or, when the mapping has no more properties, to its end
+    /// token, as one call would.
+    /// </summary>
+    /// <param name="utf8Name">
+    /// When the method returns <see langword="true" />, the property name's UTF-8 bytes, those
+    /// <see cref="TryGetPropertyNameUtf8" /> gives on the name's token; otherwise empty.
+    /// </param>
+    /// <param name="nameRow">
+    /// When the method returns <see langword="true" />, the row of the property name, whose name
+    /// <see cref="GetPropertyName" /> decodes; otherwise <c>-1</c>.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when the reader is on the property's value; <see langword="false" /> when it is on the
+    /// mapping's end token.
+    /// </returns>
+    /// <remarks>
+    /// The caller checks <see cref="IsBetweenMappingEntries" /> first. The reader ends in the state the two calls leave
+    /// it in, and the name token between them, which the calls would make current, is passed over: nothing is read from
+    /// the reader at it but its name, which the name row gives afterwards.
+    /// </remarks>
+    internal bool ReadPropertyValue(out ReadOnlySpan<byte> utf8Name, out int nameRow)
+    {
+        YamlReaderRow[] rows = _store.ReaderRows;
+        ref Frame frame = ref _stack[_depth - 1];
+        int next = frame.Current < 0 ? rows[frame.Container].FirstChild : rows[frame.Current].NextSibling;
+        if (next < 0)
+        {
+            _tokenType = YamlTokenType.EndMapping;
+            _currentRow = frame.Container;
+            _depth--;
+            utf8Name = default;
+            nameRow = -1;
+            return false;
+        }
+
+        frame.Current = next;
+        utf8Name = _store.GetSpan(rows[next].GetKey());
+        nameRow = next;
+        return BeginNode(rows, next);
+    }
+
+    /// <summary>
+    /// Returns the name of the property whose name row <see cref="ReadPropertyValue" /> gave, as
+    /// <see cref="GetString" /> returns it on the name's token.
+    /// </summary>
+    /// <param name="nameRow">The row of the property name.</param>
+    /// <returns>The decoded name, through the reader's key cache.</returns>
+    internal readonly string GetPropertyName(int nameRow) =>
+        _store.GetKeyString(_store.ReaderRows[nameRow].GetKey());
+
+    /// <summary>
     /// Returns the string value of the current property name or string scalar token.
     /// </summary>
     /// <returns>The decoded string.</returns>
