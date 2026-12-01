@@ -7,6 +7,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using Bodu.Text.Yaml.Serialization;
 
@@ -171,15 +172,21 @@ public ref partial struct Utf8YamlWriter
         /// </exception>
         internal void WriteString(scoped ReadOnlySpan<char> value)
         {
-            if (!TryClassify(value, out bool plain, out bool printableAscii))
-                ThrowUnpairedSurrogate(value);
+            // Most strings are printable ASCII without a colon or a number sign, which one search establishes, and are
+            // written here; any other string is classified and dispatched where the rarer forms are written, so that
+            // this method stays small enough for its line to be written inline.
+            int stop = value.IndexOfAnyExcept(s_plainAscii);
+            if (stop < 0)
+            {
+                if (IsPlainSafePrintableAscii(value, hasColonOrNumberSign: false))
+                    EmitAsciiScalar(value);
+                else
+                    EmitQuoted(value);
 
-            if (!plain)
-                EmitQuoted(value);
-            else if (printableAscii)
-                EmitAsciiScalar(value);
-            else
-                EmitScalar(value);
+                return;
+            }
+
+            WriteClassifiedString(value, stop);
         }
 
         /// <summary>
@@ -192,11 +199,19 @@ public ref partial struct Utf8YamlWriter
         internal void WriteInteger(long value)
         {
             LinePrefix prefix = BeginScalar();
-            Span<byte> span = _output.GetSpan(prefix.MaxLength + MaxInt64Length + NewLineLength);
-            int written = prefix.WriteTo(span, _crLf);
+            int size = prefix.MaxLength + MaxInt64Length + NewLineLength;
+            Span<byte> span = _output.GetSpan(size);
+            if (span.Length < size)
+            {
+                WriteIntegerToShortSpan(prefix, span, value);
+                return;
+            }
+
+            // The span holds the longest line the value can take, so nothing below can run out of room.
+            int written = prefix.WriteToUnchecked(span, _crLf);
             _ = value.TryFormat(span[written..], out int digits, default, CultureInfo.InvariantCulture);
             written += digits;
-            written += WriteNewLine(span[written..]);
+            written += WriteLineBreak(ref Unsafe.Add(ref MemoryMarshal.GetReference(span), written), _crLf);
             _output.Advance(written);
         }
 
@@ -210,10 +225,17 @@ public ref partial struct Utf8YamlWriter
         internal void WriteDouble(double value)
         {
             LinePrefix prefix = BeginScalar();
-            Span<byte> span = _output.GetSpan(prefix.MaxLength + MaxDoubleLength + NewLineLength);
-            int written = prefix.WriteTo(span, _crLf);
+            int size = prefix.MaxLength + MaxDoubleLength + NewLineLength;
+            Span<byte> span = _output.GetSpan(size);
+            if (span.Length < size)
+            {
+                WriteDoubleToShortSpan(prefix, span, value);
+                return;
+            }
+
+            int written = prefix.WriteToUnchecked(span, _crLf);
             written += FormatDouble(value, span[written..]);
-            written += WriteNewLine(span[written..]);
+            written += WriteLineBreak(ref Unsafe.Add(ref MemoryMarshal.GetReference(span), written), _crLf);
             _output.Advance(written);
         }
 
@@ -227,37 +249,17 @@ public ref partial struct Utf8YamlWriter
         internal void EmitScalar(scoped ReadOnlySpan<char> text)
         {
             LinePrefix prefix = BeginScalar();
-            Span<byte> span = _output.GetSpan(prefix.MaxLength + Encoding.UTF8.GetMaxByteCount(text.Length) + NewLineLength);
-            int written = prefix.WriteTo(span, _crLf);
+            int size = prefix.MaxLength + MaxUtf8ByteCount(text.Length) + NewLineLength;
+            Span<byte> span = _output.GetSpan(size);
+            if (span.Length < size)
+            {
+                EmitScalarToShortSpan(prefix, span, text);
+                return;
+            }
+
+            int written = prefix.WriteToUnchecked(span, _crLf);
             written += Encoding.UTF8.GetBytes(text, span[written..]);
-            written += WriteNewLine(span[written..]);
-            _output.Advance(written);
-        }
-
-        /// <summary>
-        /// Emits a scalar of printable ASCII characters at the current value position, prefixing the mapping key or
-        /// sequence dash, as <see cref="EmitScalar(ReadOnlySpan{char})" /> emits it.
-        /// </summary>
-        /// <param name="text">The scalar literal, every character of which is in the range U+0020 to U+007E.</param>
-        /// <exception cref="InvalidOperationException">
-        /// The document root has already been written, or the current container is a mapping with no pending key.
-        /// </exception>
-        /// <remarks>
-        /// Each character of the text is one byte of UTF-8, so the text is narrowed into the line rather than encoded,
-        /// through a span sized as it is for the encoding. A destination that returns a shorter span than it was asked
-        /// for, which the narrowing reports rather than throws, has the text encoded into it, so that it fails as the
-        /// encoder fails it.
-        /// </remarks>
-        private void EmitAsciiScalar(scoped ReadOnlySpan<char> text)
-        {
-            LinePrefix prefix = BeginScalar();
-            Span<byte> span = _output.GetSpan(prefix.MaxLength + Encoding.UTF8.GetMaxByteCount(text.Length) + NewLineLength);
-            int written = prefix.WriteTo(span, _crLf);
-            if (Ascii.FromUtf16(text, span[written..], out int length) != OperationStatus.Done)
-                length = Encoding.UTF8.GetBytes(text, span[written..]);
-
-            written += length;
-            written += WriteNewLine(span[written..]);
+            written += WriteLineBreak(ref Unsafe.Add(ref MemoryMarshal.GetReference(span), written), _crLf);
             _output.Advance(written);
         }
 
@@ -281,13 +283,167 @@ public ref partial struct Utf8YamlWriter
         internal void EmitScalar(scoped ReadOnlySpan<byte> utf8, int length)
         {
             LinePrefix prefix = BeginScalar();
-            Span<byte> span = _output.GetSpan(prefix.MaxLength + Encoding.UTF8.GetMaxByteCount(length) + NewLineLength);
+            int maxScalarLength = MaxUtf8ByteCount(length);
+            int size = prefix.MaxLength + maxScalarLength + NewLineLength;
+            Span<byte> span = _output.GetSpan(size);
+            if (span.Length < size || utf8.Length > maxScalarLength)
+            {
+                EmitScalarToShortSpan(prefix, span, utf8);
+                return;
+            }
+
+            // The literal's bytes number at most three for each of its code units, which the span holds.
+            int written = prefix.WriteToUnchecked(span, _crLf);
+            ref byte line = ref MemoryMarshal.GetReference(span);
+            utf8.CopyTo(MemoryMarshal.CreateSpan(ref Unsafe.Add(ref line, written), utf8.Length));
+            written += utf8.Length;
+            written += WriteLineBreak(ref Unsafe.Add(ref line, written), _crLf);
+            _output.Advance(written);
+        }
+
+        /// <summary>
+        /// Writes a string that is not printable ASCII free of colons and number signs, classifying it as
+        /// <see cref="TryClassify(ReadOnlySpan{char}, out bool, out bool)" /> does: plain or double-quoted, and whether
+        /// its characters are one byte each.
+        /// </summary>
+        /// <param name="value">The string value.</param>
+        /// <param name="stop">
+        /// The index of the first character that is not printable ASCII, or is a colon or a number sign.
+        /// </param>
+        /// <exception cref="ArgumentException"><paramref name="value" /> contains an unpaired surrogate.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// The document root has already been written, or the current container is a mapping with no pending key.
+        /// </exception>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void WriteClassifiedString(scoped ReadOnlySpan<char> value, int stop)
+        {
+            if (!TryClassify(value, stop, out bool plain, out bool printableAscii))
+                ThrowUnpairedSurrogate(value);
+
+            if (!plain)
+                EmitQuoted(value);
+            else if (printableAscii)
+                EmitAsciiScalar(value);
+            else
+                EmitScalar(value);
+        }
+
+        /// <summary>
+        /// Emits a scalar of printable ASCII characters at the current value position, prefixing the mapping key or
+        /// sequence dash, as <see cref="EmitScalar(ReadOnlySpan{char})" /> emits it.
+        /// </summary>
+        /// <param name="text">The scalar literal, every character of which is in the range U+0020 to U+007E.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The document root has already been written, or the current container is a mapping with no pending key.
+        /// </exception>
+        /// <remarks>
+        /// Each character of the text is one byte of UTF-8, so the text is narrowed into the line rather than encoded,
+        /// through a span sized as it is for the encoding. A destination that returns a shorter span than it was asked
+        /// for, which the narrowing reports rather than throws, has the text encoded into it, so that it fails as the
+        /// encoder fails it.
+        /// </remarks>
+        private void EmitAsciiScalar(scoped ReadOnlySpan<char> text)
+        {
+            LinePrefix prefix = BeginScalar();
+            int size = prefix.MaxLength + MaxUtf8ByteCount(text.Length) + NewLineLength;
+            Span<byte> span = _output.GetSpan(size);
+            if (span.Length < size)
+            {
+                EmitAsciiScalarToShortSpan(prefix, span, text);
+                return;
+            }
+
+            // The span holds a byte for every character, so the narrowing writes them all.
+            int written = prefix.WriteToUnchecked(span, _crLf);
+            _ = Ascii.FromUtf16(text, span[written..], out int length);
+            written += length;
+            written += WriteLineBreak(ref Unsafe.Add(ref MemoryMarshal.GetReference(span), written), _crLf);
+            _output.Advance(written);
+        }
+
+        /// <summary>
+        /// Writes an integer scalar's line to a span shorter than the writer asked for, as the writer always wrote it.
+        /// </summary>
+        /// <param name="prefix">The line's prefix.</param>
+        /// <param name="span">The span the destination returned.</param>
+        /// <param name="value">The integer value.</param>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void WriteIntegerToShortSpan(in LinePrefix prefix, Span<byte> span, long value)
+        {
+            int written = prefix.WriteTo(span, _crLf);
+            _ = value.TryFormat(span[written..], out int digits, default, CultureInfo.InvariantCulture);
+            written += digits;
+            written += WriteNewLine(span[written..]);
+            _output.Advance(written);
+        }
+
+        /// <summary>
+        /// Writes a floating-point scalar's line to a span shorter than the writer asked for, as the writer always
+        /// wrote it.
+        /// </summary>
+        /// <param name="prefix">The line's prefix.</param>
+        /// <param name="span">The span the destination returned.</param>
+        /// <param name="value">The floating-point value.</param>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void WriteDoubleToShortSpan(in LinePrefix prefix, Span<byte> span, double value)
+        {
+            int written = prefix.WriteTo(span, _crLf);
+            written += FormatDouble(value, span[written..]);
+            written += WriteNewLine(span[written..]);
+            _output.Advance(written);
+        }
+
+        /// <summary>
+        /// Writes a formatted scalar's line, given as its characters, to a span shorter than the writer asked for, as
+        /// the writer always wrote it.
+        /// </summary>
+        /// <param name="prefix">The line's prefix.</param>
+        /// <param name="span">The span the destination returned.</param>
+        /// <param name="text">The scalar literal.</param>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void EmitScalarToShortSpan(in LinePrefix prefix, Span<byte> span, scoped ReadOnlySpan<char> text)
+        {
+            int written = prefix.WriteTo(span, _crLf);
+            written += Encoding.UTF8.GetBytes(text, span[written..]);
+            written += WriteNewLine(span[written..]);
+            _output.Advance(written);
+        }
+
+        /// <summary>
+        /// Writes a formatted scalar's line, given as its UTF-8 bytes, to a span shorter than the writer asked for, as
+        /// the writer always wrote it.
+        /// </summary>
+        /// <param name="prefix">The line's prefix.</param>
+        /// <param name="span">The span the destination returned.</param>
+        /// <param name="utf8">The UTF-8 bytes of the scalar literal.</param>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void EmitScalarToShortSpan(in LinePrefix prefix, Span<byte> span, scoped ReadOnlySpan<byte> utf8)
+        {
             int written = prefix.WriteTo(span, _crLf);
             if (utf8.TryCopyTo(span[written..]))
                 written += utf8.Length;
             else
                 written += Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(utf8), span[written..]);
 
+            written += WriteNewLine(span[written..]);
+            _output.Advance(written);
+        }
+
+        /// <summary>
+        /// Writes a printable ASCII scalar's line to a span shorter than the writer asked for, as the writer always
+        /// wrote it.
+        /// </summary>
+        /// <param name="prefix">The line's prefix.</param>
+        /// <param name="span">The span the destination returned.</param>
+        /// <param name="text">The scalar literal, every character of which is in the range U+0020 to U+007E.</param>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void EmitAsciiScalarToShortSpan(in LinePrefix prefix, Span<byte> span, scoped ReadOnlySpan<char> text)
+        {
+            int written = prefix.WriteTo(span, _crLf);
+            if (Ascii.FromUtf16(text, span[written..], out int length) != OperationStatus.Done)
+                length = Encoding.UTF8.GetBytes(text, span[written..]);
+
+            written += length;
             written += WriteNewLine(span[written..]);
             _output.Advance(written);
         }
@@ -401,11 +557,26 @@ public ref partial struct Utf8YamlWriter
                     ? KeyPrefix(leadKey, top.LeadIndent)
                     : new LinePrefix(PrefixKind.Entry, top.LeadIndent, null, null);
 
-            Span<byte> span = _output.GetSpan(prefix.MaxLength + empty.Length + NewLineLength);
-            int written = prefix.WriteTo(span, _crLf);
-            empty.CopyTo(span[written..]);
-            written += empty.Length;
-            written += WriteNewLine(span[written..]);
+            int size = prefix.MaxLength + empty.Length + NewLineLength;
+            Span<byte> span = _output.GetSpan(size);
+            int written;
+            if (span.Length < size)
+            {
+                written = prefix.WriteTo(span, _crLf);
+                empty.CopyTo(span[written..]);
+                written += empty.Length;
+                written += WriteNewLine(span[written..]);
+            }
+            else
+            {
+                written = prefix.WriteToUnchecked(span, _crLf);
+                ref byte line = ref MemoryMarshal.GetReference(span);
+                Unsafe.Add(ref line, written) = empty[0];
+                Unsafe.Add(ref line, written + 1) = empty[1];
+                written += 2;
+                written += WriteLineBreak(ref Unsafe.Add(ref line, written), _crLf);
+            }
+
             _output.Advance(written);
         }
 
@@ -612,9 +783,20 @@ public ref partial struct Utf8YamlWriter
         /// <param name="prefix">The lead's key or dash, as a scalar's line would begin.</param>
         private void WriteLead(in LinePrefix prefix)
         {
-            Span<byte> span = _output.GetSpan(prefix.MaxLength + NewLineLength);
-            int written = prefix.WriteLeadTo(span, _crLf);
-            written += WriteNewLine(span[written..]);
+            int size = prefix.MaxLength + NewLineLength;
+            Span<byte> span = _output.GetSpan(size);
+            int written;
+            if (span.Length < size)
+            {
+                written = prefix.WriteLeadTo(span, _crLf);
+                written += WriteNewLine(span[written..]);
+            }
+            else
+            {
+                written = prefix.WriteLeadToUnchecked(span, _crLf);
+                written += WriteLineBreak(ref Unsafe.Add(ref MemoryMarshal.GetReference(span), written), _crLf);
+            }
+
             _output.Advance(written);
         }
 

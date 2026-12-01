@@ -137,11 +137,35 @@ public ref partial struct Utf8YamlWriter
     /// for the two where they rule a plain scalar out. Any other string is checked for an unpaired surrogate and
     /// decided by <see cref="IsPlainSafe" />, which gives the same answer for a printable ASCII string.
     /// </remarks>
-    private static bool TryClassify(scoped ReadOnlySpan<char> value, out bool plain, out bool printableAscii)
+    private static bool TryClassify(scoped ReadOnlySpan<char> value, out bool plain, out bool printableAscii) =>
+        TryClassify(value, value.IndexOfAnyExcept(s_plainAscii), out plain, out printableAscii);
+
+    /// <summary>
+    /// Determines whether a string can be written, and whether it is written plain or double-quoted, as
+    /// <see cref="TryClassify(ReadOnlySpan{char}, out bool, out bool)" /> determines it, given where its first
+    /// character that is not printable ASCII, or is a colon or a number sign, stands.
+    /// </summary>
+    /// <param name="value">The string value.</param>
+    /// <param name="stop">
+    /// The index of the first character of <paramref name="value" /> outside <see cref="s_plainAscii" />, or a negative
+    /// number when there is none.
+    /// </param>
+    /// <param name="plain">
+    /// When this method returns <see langword="true" />, whether the string is written as a plain scalar rather than a
+    /// double-quoted one.
+    /// </param>
+    /// <param name="printableAscii">
+    /// When this method returns <see langword="true" />, whether every character of the string is printable ASCII, so
+    /// that each is one byte of UTF-8.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when the string holds no unpaired surrogate; otherwise <see langword="false" />, when
+    /// the string cannot be encoded as valid UTF-8.
+    /// </returns>
+    private static bool TryClassify(scoped ReadOnlySpan<char> value, int stop, out bool plain, out bool printableAscii)
     {
-        // The search stops at the first character that is not printable ASCII or is a colon or a number sign, which
+        // The search stopped at the first character that is not printable ASCII or is a colon or a number sign, which
         // only a string holding one needs searched for again.
-        int stop = value.IndexOfAnyExcept(s_plainAscii);
         if (stop < 0)
         {
             plain = IsPlainSafePrintableAscii(value, hasColonOrNumberSign: false);

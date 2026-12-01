@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Bodu.Text.Yaml.Writer;
@@ -66,7 +68,7 @@ public ref partial struct Utf8YamlWriter
         /// Gets the most bytes the key encodes to.
         /// </summary>
         /// <value>The key's byte length when encoded once; otherwise the encoding's worst case.</value>
-        private int KeyMaxLength => _keyUtf8?.Length ?? Encoding.UTF8.GetMaxByteCount(_key!.Length);
+        private int KeyMaxLength => _keyUtf8?.Length ?? MaxUtf8ByteCount(_key!.Length);
 
         /// <summary>
         /// Writes the prefix of a value's line: the indentation and the dash or value indicator, each followed by a
@@ -122,6 +124,77 @@ public ref partial struct Utf8YamlWriter
                     destination[written] = (byte)':';
                     return written + 1;
             }
+        }
+
+        /// <summary>
+        /// Writes the prefix of a value's line, as <see cref="WriteTo" /> writes it, to a span known to hold at least
+        /// <see cref="MaxLength" /> bytes.
+        /// </summary>
+        /// <param name="destination">The span, at least <see cref="MaxLength" /> bytes long.</param>
+        /// <param name="crLf">Whether a line ends with a carriage return and a line feed.</param>
+        /// <returns>The number of bytes written.</returns>
+        /// <remarks>
+        /// Every byte written lies within <see cref="MaxLength" /> bytes of the start, so a dash or an implicit key is
+        /// written without a bounds check, and the indentation without a call; an explicit key, which is rare, is
+        /// written through <see cref="WriteTo" />.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal int WriteToUnchecked(Span<byte> destination, bool crLf)
+        {
+            if (_kind == PrefixKind.Root)
+                return 0;
+
+            if (_kind == PrefixKind.ExplicitKey)
+                return WriteTo(destination, crLf);
+
+            int written = WriteLeadToUnchecked(destination);
+            Unsafe.Add(ref MemoryMarshal.GetReference(destination), written) = (byte)' ';
+            return written + 1;
+        }
+
+        /// <summary>
+        /// Writes the prefix of a container's lead line, as <see cref="WriteLeadTo" /> writes it, to a span known to
+        /// hold at least <see cref="MaxLength" /> bytes.
+        /// </summary>
+        /// <param name="destination">The span, at least <see cref="MaxLength" /> bytes long.</param>
+        /// <param name="crLf">Whether a line ends with a carriage return and a line feed.</param>
+        /// <returns>The number of bytes written.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal int WriteLeadToUnchecked(Span<byte> destination, bool crLf) =>
+            _kind is PrefixKind.Entry or PrefixKind.ImplicitKey
+                ? WriteLeadToUnchecked(destination)
+                : WriteLeadTo(destination, crLf);
+
+        /// <summary>
+        /// Writes the indentation and the dash, or the indentation, the implicit key and the value indicator, to a span
+        /// known to hold at least <see cref="MaxLength" /> bytes.
+        /// </summary>
+        /// <param name="destination">The span, at least <see cref="MaxLength" /> bytes long.</param>
+        /// <returns>The number of bytes written.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private int WriteLeadToUnchecked(Span<byte> destination)
+        {
+            ref byte start = ref MemoryMarshal.GetReference(destination);
+            int written = _indent;
+            WriteSpaces(ref start, written);
+            if (_kind == PrefixKind.Entry)
+            {
+                Unsafe.Add(ref start, written) = (byte)'-';
+                return written + 1;
+            }
+
+            if (_keyUtf8 is { } keyUtf8)
+            {
+                CopyBytes(ref Unsafe.Add(ref start, written), keyUtf8);
+                written += keyUtf8.Length;
+            }
+            else
+            {
+                written += Encoding.UTF8.GetBytes(_key!, destination[written..]);
+            }
+
+            Unsafe.Add(ref start, written) = (byte)':';
+            return written + 1;
         }
 
         /// <summary>
