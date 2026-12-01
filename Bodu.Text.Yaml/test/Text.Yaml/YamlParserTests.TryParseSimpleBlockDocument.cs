@@ -84,7 +84,6 @@ public partial class YamlParserTests
     [DataRow("x: &a q\n")]
     [DataRow("x: *a\n")]
     [DataRow("x: !t q\n")]
-    [DataRow("x: q # c\n")]
     [DataRow("%TAG ! t\n")]
     [DataRow("? x\n")]
     [DataRow("x: @q\n")]
@@ -105,6 +104,86 @@ public partial class YamlParserTests
 
         Assert.IsFalse(read);
         Assert.IsEmpty(store.Rows, "A row was written before the document was declined.");
+    }
+
+    /// <summary>
+    /// Verifies that a document with comments, on lines of their own at any indentation, before its first line and
+    /// after its last, after a value, after a value indicator or a dash with nothing else on the line, and after a
+    /// document marker, is read in one pass, under every option set, into the rows the general parse produces for it.
+    /// </summary>
+    /// <param name="document">The document, with <c>\n</c> for each line feed.</param>
+    [TestMethod]
+    [DataRow("# c\na: 1\n")]
+    [DataRow("#\n#c\n  # c\na: 1\n")]
+    [DataRow("a: 1\n# c")]
+    [DataRow("a: 1\n# c\n")]
+    [DataRow("a: 1\n    # c\n")]
+    [DataRow("a: 1 # c\n")]
+    [DataRow("a: 1   # c\n")]
+    [DataRow("a: 1 #\n")]
+    [DataRow("a: 1 #c: d\n")]
+    [DataRow("a: 1 # c: d # e\n")]
+    [DataRow("a: b#c\n")]
+    [DataRow("a: b#c # d\n")]
+    [DataRow("a: b:c # d: e\n")]
+    [DataRow("a: true # c\nb: null # c\nc: 1.5 # c\nd: 0x1F # c\n")]
+    [DataRow("a: # c\n  b: 1\n")]
+    [DataRow("a:   #\n  b: 1\n")]
+    [DataRow("a: # c\nb: 1\n")]
+    [DataRow("a: # c\n# d\n  - 1 # e\n")]
+    [DataRow("a:\n# c\n  b: 1\n")]
+    [DataRow("a:\n  # c\n\n  b: 1\n# d\nc: 2\n")]
+    [DataRow("- a # c\n- b\n")]
+    [DataRow("- # c\n  a: 1\n")]
+    [DataRow("- # c\n- 1\n")]
+    [DataRow("-   # c\n")]
+    [DataRow("- a # c: d\n")]
+    [DataRow("- a: 1 # c\n  b: # d\n    - 2\n")]
+    [DataRow("- a: # c\n    b: 1\n")]
+    [DataRow("--- # c\na: 1\n")]
+    [DataRow("---   #c\n- 1\n")]
+    [DataRow("a: 1\n... # c\nb: 2\n")]
+    [DataRow("a: 1\n--- # c\n")]
+    [DataRow("key with spaces: value with spaces # and a comment\n")]
+    public void TryParseSimpleBlockDocument_WhenTheDocumentHoldsComments_ShouldReadTheRowsOfTheGeneralParse(string document)
+    {
+        Assert.IsTrue(AssertReadsAsGeneralParse(Encoding.UTF8.GetBytes(document), default, document), "The document was declined.");
+        _ = AssertReadsAsGeneralParseUnderEveryOption(document, document);
+    }
+
+    /// <summary>
+    /// Verifies that a document whose comments the general parse reads otherwise, or rejects, is declined, with nothing
+    /// left in the store: a number sign in a key, a colon before a space ahead of a comment, a comment glued to a
+    /// marker, and a line that continues a scalar a comment ended.
+    /// </summary>
+    /// <param name="document">The document, with <c>\n</c> for each line feed.</param>
+    [TestMethod]
+    [DataRow("a#b: c\n")]
+    [DataRow("- a#b: c # d\n")]
+    [DataRow("a #b: c\n")]
+    [DataRow("a: b: c # d\n")]
+    [DataRow("- a: b: c # d\n")]
+    [DataRow("a:# c\n")]
+    [DataRow("-# c\n")]
+    [DataRow("---# c\na: 1\n")]
+    [DataRow("a: 1\n...# c\n")]
+    [DataRow("a: 1 # c\n  d\n")]
+    [DataRow("a: 1\n  # c\n  d\n")]
+    [DataRow("# c\n")]
+    [DataRow("# c\n\n# d")]
+    [DataRow("--- # c\n# d\n")]
+    public void TryParseSimpleBlockDocument_WhenACommentIsReadOtherwise_ShouldDeclineAndLeaveNoRows(string document)
+    {
+        byte[] source = Encoding.UTF8.GetBytes(document);
+        foreach (YamlReaderOptions options in CrossCheckOptions)
+        {
+            YamlReaderStore store = CreateStore(source);
+            bool read = YamlParser.TryParseSimpleBlockDocument(
+                store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
+
+            Assert.IsFalse(read, $"The document was read under options with maximum depth {options.EffectiveMaxDepth}.");
+            Assert.AreEqual(0, store.RowCount);
+        }
     }
 
     /// <summary>
@@ -230,9 +309,6 @@ public partial class YamlParserTests
     [DataRow("\ta: 1\n")]
     [DataRow("\uFEFFa: 1\n")]
     [DataRow("a: \u00E9\n")]
-    [DataRow("# c\na: 1\n")]
-    [DataRow("a: 1 # c\n")]
-    [DataRow("a: # c\n  b: 1\n")]
     [DataRow("a: 'x'\n")]
     [DataRow("a: \"x\"\n")]
     [DataRow("a: [1]\n")]
@@ -262,7 +338,6 @@ public partial class YamlParserTests
     [DataRow("- a: 1\n b: 2\n")]
     [DataRow("a:\n  b\n")]
     [DataRow("- a: b: c\n")]
-    [DataRow("- a #c\n")]
     [DataRow("- a\u0000\n")]
     [DataRow("a: 1\n\u007F\n")]
     public void TryParseSimpleBlockDocument_WhenDocumentIsOutsideTheSimpleBlockForm_ShouldDeclineAndLeaveNoRows(string document)
@@ -482,7 +557,7 @@ public partial class YamlParserTests
     /// <param name="b">The byte.</param>
     /// <returns><see langword="true" /> when the byte is rejected.</returns>
     private static bool IsRejectedByPrescan(byte b) =>
-        b >= 0x7F || (b < 0x20 && b != '\n') || "!\"#%&'*>?@[\\]`{|}".Contains((char)b, StringComparison.Ordinal);
+        b >= 0x7F || (b < 0x20 && b != '\n') || "!\"%&'*>?@[\\]`{|}".Contains((char)b, StringComparison.Ordinal);
 
     /// <summary>
     /// Determines whether a store holds a mapping marked as indexed.

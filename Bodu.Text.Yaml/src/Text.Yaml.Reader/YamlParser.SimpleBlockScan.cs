@@ -83,22 +83,25 @@ internal sealed partial class YamlParser
 
             if (!IsSimpleValueStart(source, content))
             {
+                // A comment after the dash leaves the item to the lines after it, as a dash alone does.
+                if (source[content] == (byte)'#')
+                {
+                    line.End = SimpleLineEndAt(source, content);
+                    line.ValueStart = line.End;
+                    return;
+                }
+
                 line.Kind = SimpleLineOther;
                 return;
             }
 
             // The item is a mapping when a colon before a space, a line feed or the end of the input follows its key on
-            // the line, as the general parse's probe for a mapping finds it; it is otherwise a scalar.
+            // the line, as the general parse's probe for a mapping finds it, before any comment; it is otherwise a
+            // scalar, which a comment ends.
             int stop = FindSimpleItemStop(source, content, out bool mapping);
-            if (stop < 0)
-            {
-                line.Kind = SimpleLineOther;
-                return;
-            }
-
             if (!mapping)
             {
-                line.End = stop;
+                line.End = stop < length && source[stop] == (byte)'#' ? SimpleLineEndAt(source, stop) : stop;
                 line.ValueEnd = TrimmedSimpleEnd(source, content, stop);
                 return;
             }
@@ -116,6 +119,14 @@ internal sealed partial class YamlParser
 
         if (!IsWordByte(first))
         {
+            // A comment line is blank to the structure, as the general parse's skip of blank and comment lines reads it.
+            if (first == (byte)'#')
+            {
+                line.Kind = SimpleLineBlank;
+                line.End = SimpleLineEndAt(source, start);
+                return;
+            }
+
             line.Kind = start == lineStart && IsSimpleDocumentEnd(source, lineStart) ? SimpleLineEnd : SimpleLineOther;
             return;
         }
@@ -160,6 +171,14 @@ internal sealed partial class YamlParser
             return;
         }
 
+        // A comment after the value indicator, which a space precedes, leaves the entry's value to the lines after it.
+        if (source[valueStart] == (byte)'#')
+        {
+            line.End = SimpleLineEndAt(source, valueStart);
+            line.ValueStart = line.End;
+            return;
+        }
+
         int end = IsSimpleValueStart(source, valueStart) ? FindSimpleValueEnd(source, valueStart) : -1;
         if (end < 0)
         {
@@ -167,7 +186,7 @@ internal sealed partial class YamlParser
             return;
         }
 
-        line.End = end;
+        line.End = end < length && source[end] == (byte)'#' ? SimpleLineEndAt(source, end) : end;
         line.ValueEnd = TrimmedSimpleEnd(source, valueStart, end);
     }
 
@@ -222,18 +241,23 @@ internal sealed partial class YamlParser
 
             if (!IsSimpleValueStart(source, lineStart + content))
             {
-                line.Kind = SimpleLineOther;
+                // A comment after the dash leaves the item to the lines after it, as a dash alone does.
+                if (source[lineStart + content] == (byte)'#')
+                    line.ValueStart = line.End;
+                else
+                    line.Kind = SimpleLineOther;
+
                 return true;
             }
 
             // The first colon before a space or line feed makes the item a mapping, unless a number sign after a space,
-            // a comment, comes first.
+            // a comment, comes first, which ends the item's scalar.
             ulong rest = lineBits & (~0UL << (content + 1));
             int mappingColon = BitOperations.TrailingZeroCount(colons & ((spaces | breaks) >> 1) & rest);
             int comment = BitOperations.TrailingZeroCount(hashes & (spaces << 1) & rest);
             if (comment < mappingColon)
             {
-                line.Kind = SimpleLineOther;
+                line.ValueEnd = lineStart + SimpleBlockWindow - BitOperations.LeadingZeroCount(nonSpaces & lineBits & ((1UL << comment) - 1));
                 return true;
             }
 
@@ -256,7 +280,10 @@ internal sealed partial class YamlParser
 
         if (!IsWordByte(first))
         {
-            line.Kind = start == 0 && IsSimpleDocumentEnd(source, lineStart) ? SimpleLineEnd : SimpleLineOther;
+            // A comment line is blank to the structure, as the general parse's skip of blank and comment lines reads it.
+            line.Kind = first == (byte)'#' ? SimpleLineBlank
+                : start == 0 && IsSimpleDocumentEnd(source, lineStart) ? SimpleLineEnd
+                : SimpleLineOther;
             return true;
         }
 
@@ -298,16 +325,26 @@ internal sealed partial class YamlParser
         if (value == end)
             return;
 
-        // A colon before a space, which the general parse rejects, or a number sign after a space, which begins a
-        // comment, leaves the line to the general parse.
+        // A number sign after a space begins a comment, which ends the value; a value that is itself a comment leaves
+        // the entry's value to the lines after it. The value's bytes are those before the first comment, or the line's
+        // bytes when it holds none: the comment bits less one, less the comment bits, are every bit below the first.
         ulong lineBits = (1UL << end) - 1;
-        if ((((colons & (spaces >> 1)) | (hashes & (spaces << 1))) & lineBits & (~0UL << (value + 1))) != 0)
+        ulong comments = hashes & (spaces << 1) & lineBits & (~0UL << value);
+        if (((comments >> value) & 1) != 0)
+        {
+            line.ValueStart = line.End;
+            return;
+        }
+
+        // A colon before a space in the value, which the general parse rejects, leaves the line to the general parse.
+        ulong valueBits = lineBits & (comments - 1) & ~comments;
+        if ((colons & (spaces >> 1) & valueBits & (~0UL << (value + 1))) != 0)
         {
             line.Kind = SimpleLineOther;
             return;
         }
 
-        line.ValueEnd = lineStart + SimpleBlockWindow - BitOperations.LeadingZeroCount(nonSpaces & lineBits);
+        line.ValueEnd = lineStart + SimpleBlockWindow - BitOperations.LeadingZeroCount(nonSpaces & valueBits);
     }
 
     /// <summary>
@@ -410,8 +447,9 @@ internal sealed partial class YamlParser
     /// <param name="source">The document's source.</param>
     /// <param name="start">The byte offset of the value's first byte, which cannot stop it.</param>
     /// <returns>
-    /// The byte offset of the line feed that ends the value, or the source length; or <c>-1</c> when a colon before a
-    /// space, which the general parse rejects, or a number sign after a space, which begins a comment, is on the line.
+    /// The byte offset of the line feed that ends the value, or the source length, or of the number sign after a space
+    /// that begins a comment, which ends the value; or <c>-1</c> when a colon before a space, which the general parse
+    /// rejects, comes first.
     /// </returns>
     private static int FindSimpleValueEnd(ReadOnlySpan<byte> source, int start)
     {
@@ -420,10 +458,10 @@ internal sealed partial class YamlParser
         while (p < length)
         {
             byte b = source[p];
-            if (b == (byte)'\n')
+            if (b == (byte)'\n' || (b == (byte)'#' && source[p - 1] == (byte)' '))
                 return p;
 
-            if ((b == (byte)':' && p + 1 < length && source[p + 1] == (byte)' ') || (b == (byte)'#' && source[p - 1] == (byte)' '))
+            if (b == (byte)':' && p + 1 < length && source[p + 1] == (byte)' ')
                 return -1;
 
             p++;
@@ -443,8 +481,9 @@ internal sealed partial class YamlParser
     /// input makes the item a mapping, whose key ends at the returned offset.
     /// </param>
     /// <returns>
-    /// The byte offset of the colon that makes the item a mapping, or of the line feed that ends a scalar item, or the
-    /// source length; or <c>-1</c> when a number sign after a space, which begins a comment, comes first.
+    /// The byte offset of the colon that makes the item a mapping; or, for a scalar item, of the line feed that ends
+    /// it, or the source length, or of the number sign after a space that begins a comment, which ends the scalar
+    /// before any colon after it could make the item a mapping.
     /// </returns>
     private static int FindSimpleItemStop(ReadOnlySpan<byte> source, int start, out bool mapping)
     {
@@ -453,19 +492,13 @@ internal sealed partial class YamlParser
         while (p < length)
         {
             byte b = source[p];
-            if (b == (byte)'\n')
+            if (b == (byte)'\n' || (b == (byte)'#' && source[p - 1] == (byte)' '))
                 break;
 
             if (b == (byte)':' && (p + 1 == length || source[p + 1] is (byte)' ' or (byte)'\n'))
             {
                 mapping = true;
                 return p;
-            }
-
-            if (b == (byte)'#' && source[p - 1] == (byte)' ')
-            {
-                mapping = false;
-                return -1;
             }
 
             p++;
@@ -476,9 +509,21 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
+    /// Finds the end of the line that holds a byte offset.
+    /// </summary>
+    /// <param name="source">The document's source.</param>
+    /// <param name="offset">The byte offset, below the source length.</param>
+    /// <returns>The byte offset of the line feed that ends the line, or the source length.</returns>
+    private static int SimpleLineEndAt(ReadOnlySpan<byte> source, int offset)
+    {
+        int lineBreak = source[offset..].IndexOf((byte)'\n');
+        return lineBreak < 0 ? source.Length : offset + lineBreak;
+    }
+
+    /// <summary>
     /// Determines whether the line at a byte offset is a document marker line that ends the document, as the general
     /// parse's boundary test and its reading of an end marker's line decide: three dashes, followed by a space, a line
-    /// feed or the end of the input, or three dots, followed on their line by nothing but spaces.
+    /// feed or the end of the input, or three dots, followed on their line by nothing but spaces and a comment.
     /// </summary>
     /// <param name="source">The document's source.</param>
     /// <param name="lineStart">The byte offset at which the line begins.</param>
@@ -500,31 +545,38 @@ internal sealed partial class YamlParser
         if (after == source.Length || source[after] == (byte)'\n')
             return true;
 
-        return source[after] == (byte)' ' && (marker == (byte)'-' || IsSimpleBlankRest(source, after));
+        return source[after] == (byte)' ' && (marker == (byte)'-' || IsSimpleLineTail(source, after));
     }
 
     /// <summary>
-    /// Determines whether the line at a byte offset is a document start marker alone on its line, which the general
-    /// parse consumes before the document's first node.
+    /// Determines whether the line at a byte offset is a document start marker alone on its line but for a comment,
+    /// which the general parse consumes before the document's first node.
     /// </summary>
     /// <param name="source">The document's source.</param>
     /// <param name="lineStart">The byte offset at which the line begins.</param>
-    /// <returns><see langword="true" /> when the line is three dashes followed by nothing but spaces.</returns>
+    /// <returns>
+    /// <see langword="true" /> when the line is three dashes followed by nothing but spaces and a comment.
+    /// </returns>
     private static bool IsSimpleDocumentStart(ReadOnlySpan<byte> source, int lineStart) =>
-        source.Length - lineStart >= 3 && source.Slice(lineStart, 3).SequenceEqual("---"u8) && IsSimpleBlankRest(source, lineStart + 3);
+        source.Length - lineStart >= 3 && source.Slice(lineStart, 3).SequenceEqual("---"u8) && IsSimpleLineTail(source, lineStart + 3);
 
     /// <summary>
-    /// Determines whether the rest of a line, from a byte offset, holds nothing but spaces.
+    /// Determines whether the rest of a line, from a byte offset, holds nothing but spaces and, after a space, a
+    /// comment, as the general parse's reading of a line's trailing space and comment accepts it.
     /// </summary>
     /// <param name="source">The document's source.</param>
     /// <param name="offset">The byte offset, at most the source length.</param>
-    /// <returns><see langword="true" /> when only spaces lie between the offset and the line's end.</returns>
-    private static bool IsSimpleBlankRest(ReadOnlySpan<byte> source, int offset)
+    /// <returns>
+    /// <see langword="true" /> when only spaces, and a comment after at least one of them, lie between the offset and
+    /// the line's end.
+    /// </returns>
+    private static bool IsSimpleLineTail(ReadOnlySpan<byte> source, int offset)
     {
-        while (offset < source.Length && source[offset] == (byte)' ')
-            offset++;
+        int p = offset;
+        while (p < source.Length && source[p] == (byte)' ')
+            p++;
 
-        return offset == source.Length || source[offset] == (byte)'\n';
+        return p == source.Length || source[p] == (byte)'\n' || (source[p] == (byte)'#' && p > offset);
     }
 
     /// <summary>

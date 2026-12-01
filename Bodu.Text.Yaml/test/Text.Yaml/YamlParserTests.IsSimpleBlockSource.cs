@@ -64,7 +64,7 @@ public partial class YamlParserTests
     public void IsSimpleBlockSource_WhenSourcesAreSeeded_ShouldDecideAsTheReference(string kernelName)
     {
         YamlParser.SimpleSourceKernel kernel = ParseSupportedPrescanKernel(kernelName);
-        byte[] common = "ab :-.\n"u8.ToArray();
+        byte[] common = "ab :-.#\n"u8.ToArray();
         var random = new Random(731);
         int declined = 0;
         for (int i = 0; i < 20000; i++)

@@ -18,14 +18,16 @@ namespace Bodu.Text.Yaml.Reader;
 /// <remarks>
 /// <para>
 /// A document is in the simple block form when it holds only printable ASCII characters and line feeds, and each of its
-/// lines is blank or is one of: <c>key: value</c> or <c>key:</c> in a block mapping, <c>- value</c> or <c>-</c> in a
-/// block sequence, or <c>- key: value</c> or <c>- key:</c>, which begins a mapping as an item of a sequence. Every key
-/// and value is a plain scalar on its line: a key begins with an ASCII letter, digit or underscore and holds no colon
-/// or number sign; a value begins as <see cref="IsPlainValueStart(int)" /> requires and holds no colon before a space
-/// and no number sign after one, and, as a sequence item, no colon before a space or the end of its line. A container
-/// nests by indentation as the general parse nests it, no deeper than the maximum depth, and no mapping repeats a key.
-/// A document start marker alone on its line may come before the root, and the document ends at the end of the input or
-/// at a line that begins with a document marker, as the general parse ends the first document of a stream.
+/// lines is blank, a comment, or one of: <c>key: value</c> or <c>key:</c> in a block mapping, <c>- value</c> or
+/// <c>-</c> in a block sequence, or <c>- key: value</c> or <c>- key:</c>, which begins a mapping as an item of a
+/// sequence, each of which a comment may follow. Every key and value is a plain scalar on its line: a key begins with
+/// an ASCII letter, digit or underscore and holds no colon or number sign; a value begins as
+/// <see cref="IsPlainValueStart(int)" /> requires and holds no colon before a space, and, as a sequence item, no colon
+/// before a space or the end of its line; a number sign after a space begins a comment, which ends the line's content
+/// as it ends a plain scalar. A container nests by indentation as the general parse nests it, no deeper than the
+/// maximum depth, and no mapping repeats a key. A document start marker alone on its line may come before the root, and
+/// the document ends at the end of the input or at a line that begins with a document marker, as the general parse ends
+/// the first document of a stream.
 /// </para>
 /// <para>
 /// The reading is a recursive descent over lines, as the general parse is over bytes: <see cref="ReadSimpleMapping" />

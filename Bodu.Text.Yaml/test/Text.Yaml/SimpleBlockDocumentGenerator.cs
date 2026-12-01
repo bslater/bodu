@@ -60,7 +60,15 @@ internal static class SimpleBlockDocumentGenerator
     [
         "k: v", "k:", "- v", "-", "- k: v", "- k:", "k: 1", "k: true", "k: null", "- 1", "k:  v", "k: v  ", "-  v", "k :v",
         "k: - v", "- - v", "k: v: w", "k: v #c", "#c", "k#: v", "k: a:b", "- a:b", "- a: b", "k:v", "v", "- ", "k: ", "k2: v",
-        "k3: v", "k: k: v", "---", "--- ", "--- v", "---v", "...", "... ", "... v", "....",
+        "k3: v", "k: k: v", "---", "--- ", "--- v", "---v", "...", "... ", "... v", "....", "# k: v", "- # c", "k: # c",
+        "- v # c", "- k: v # c", "- k: # c", "k: v#c", "k: v # c: d", "--- # c", "... # c", "...# c",
+    ];
+
+    /// <summary>The comments a line may hold or end with: empty, glued to their number sign or not, holding colons, number signs and dashes, and holding bytes the one-pass reading's prescan rejects.</summary>
+    private static readonly string[] s_comments =
+    [
+        "#", "# c", "#c", "#  c ", "# a: b", "#a:b", "# a # b", "#: x", "# - x", "# key: value # more", "#---", "# ...",
+        "# it's", "# \"q\"", "# [x]", "# {x}", "# a\\b", "# !x", "# &x", "# x > y",
     ];
 
     /// <summary>The document start markers a document may begin with, each alone on its line or not.</summary>
@@ -95,6 +103,13 @@ internal static class SimpleBlockDocumentGenerator
 
         if (random.Next(12) == 0)
             document += new string(' ', random.Next(1, 4));
+
+        // Comment lines before the first line and after the last, which may end the input without a line feed.
+        if (random.Next(10) == 0)
+            document = new string(' ', random.Next(0, 3)) + Comment(random) + "\n" + document;
+
+        if (random.Next(10) == 0)
+            document += (document.EndsWith('\n') ? string.Empty : "\n") + new string(' ', random.Next(0, 5)) + Comment(random) + (random.Next(2) == 0 ? "\n" : string.Empty);
 
         // Document markers: a start marker before the root, and a marker that ends the document, which another document
         // may follow.
@@ -183,7 +198,28 @@ internal static class SimpleBlockDocumentGenerator
         random.Next(6) == 0 ? "v" + random.Next(100000).ToString(CultureInfo.InvariantCulture) : s_scalars[random.Next(s_scalars.Length)];
 
     /// <summary>
-    /// Sometimes appends a blank line, empty or of spaces.
+    /// Draws a comment.
+    /// </summary>
+    /// <param name="random">The source of the comment's choices.</param>
+    /// <returns>The comment, from its number sign.</returns>
+    private static string Comment(Random random) =>
+        s_comments[random.Next(s_comments.Length)];
+
+    /// <summary>
+    /// Ends a line, sometimes with a comment after it.
+    /// </summary>
+    /// <param name="text">The document being built.</param>
+    /// <param name="random">The source of the line's choices.</param>
+    private static void EndLine(StringBuilder text, Random random)
+    {
+        if (random.Next(12) == 0)
+            text.Append(' ', random.Next(1, 4)).Append(Comment(random));
+
+        text.Append('\n');
+    }
+
+    /// <summary>
+    /// Sometimes appends a blank line, empty or of spaces, or a comment line at any indentation.
     /// </summary>
     /// <param name="text">The document being built.</param>
     /// <param name="random">The source of the line's choices.</param>
@@ -191,6 +227,8 @@ internal static class SimpleBlockDocumentGenerator
     {
         if (random.Next(25) == 0)
             text.Append(' ', random.Next(0, 9)).Append('\n');
+        else if (random.Next(25) == 0)
+            text.Append(' ', random.Next(0, 9)).Append(Comment(random)).Append('\n');
     }
 
     /// <summary>
@@ -247,23 +285,23 @@ internal static class SimpleBlockDocumentGenerator
                 if (random.Next(20) == 0)
                     text.Append(' ', random.Next(1, 3));
 
-                text.Append('\n');
+                EndLine(text, random);
             }
             else if (kind == 6)
             {
                 if (random.Next(5) == 0)
                     text.Append(' ', random.Next(1, 3));
 
-                text.Append('\n');
+                EndLine(text, random);
             }
             else if (kind == 7)
             {
-                text.Append('\n');
+                EndLine(text, random);
                 AppendMapping(text, random, indent + unit, unit, depth + 1, ref budget, null);
             }
             else
             {
-                text.Append('\n');
+                EndLine(text, random);
                 AppendSequence(text, random, indent + (kind == 8 && random.Next(3) == 0 ? 0 : unit), unit, depth + 1, ref budget);
             }
         }
@@ -289,23 +327,24 @@ internal static class SimpleBlockDocumentGenerator
             int kind = depth >= 66 ? 0 : random.Next(10);
             if (kind < 5)
             {
-                text.Append(' ', random.Next(8) == 0 ? random.Next(2, 4) : 1).Append(Scalar(random)).Append('\n');
+                text.Append(' ', random.Next(8) == 0 ? random.Next(2, 4) : 1).Append(Scalar(random));
+                EndLine(text, random);
             }
             else if (kind == 5)
             {
                 if (random.Next(4) == 0)
                     text.Append(' ', random.Next(1, 3));
 
-                text.Append('\n');
+                EndLine(text, random);
             }
             else if (kind == 6)
             {
-                text.Append('\n');
+                EndLine(text, random);
                 AppendMapping(text, random, indent + unit + (random.Next(4) == 0 ? 1 : 0), unit, depth + 1, ref budget, null);
             }
             else if (kind == 7)
             {
-                text.Append('\n');
+                EndLine(text, random);
                 AppendSequence(text, random, indent + unit, unit, depth + 1, ref budget);
             }
             else
