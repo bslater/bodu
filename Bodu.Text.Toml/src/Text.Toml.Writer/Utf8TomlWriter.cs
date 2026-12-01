@@ -354,6 +354,38 @@ public ref partial struct Utf8TomlWriter
     }
 
     /// <summary>
+    /// Writes the name of the table key whose value follows, for a key the caller knows differs from every other key it
+    /// writes to the current table, as <see cref="WritePropertyName(string)" /> writes it.
+    /// </summary>
+    /// <param name="name">The key text.</param>
+    /// <exception cref="ArgumentNullException">
+    /// Thrown when <paramref name="name" /> is <see langword="null" />.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="name" /> contains an unpaired surrogate.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the document is already complete, the innermost open container is not a table, another property name
+    /// is already pending, or <paramref name="name" /> has already been written to the current table.
+    /// </exception>
+    /// <remarks>
+    /// A dictionary converter writes its keys here when no two of them can have the same text, so that while the table
+    /// holds only those keys, a writer rendering the document need not compare each with the others. The checks and the
+    /// exceptions are those of <see cref="WritePropertyName(string)" />; a writer that buffers its document writes the
+    /// key through it.
+    /// </remarks>
+    internal readonly void WriteDistinctPropertyName(string name)
+    {
+        ThrowHelper.ThrowIfNull(name);
+
+        State state = _state;
+        if (state.Rendering)
+            state.DistinctPropertyName(name);
+        else
+            WritePropertyName(name);
+    }
+
+    /// <summary>
     /// Writes a string value.
     /// </summary>
     /// <param name="value">The string value.</param>

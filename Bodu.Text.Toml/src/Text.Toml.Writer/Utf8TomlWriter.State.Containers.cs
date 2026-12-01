@@ -83,6 +83,55 @@ public ref partial struct Utf8TomlWriter
         }
 
         /// <summary>
+        /// Writes the name of the table key whose value follows, in a rendered document, for a key its dictionary
+        /// converter knows differs from every other key it writes to the table.
+        /// </summary>
+        /// <param name="name">The key text, not <see langword="null" />.</param>
+        /// <exception cref="ArgumentException">
+        /// Thrown when <paramref name="name" /> contains an unpaired surrogate.
+        /// </exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the document is already complete, the innermost open container is not a table, another property
+        /// name is already pending, or <paramref name="name" /> has already been written to the current table.
+        /// </exception>
+        /// <remarks>
+        /// <para>
+        /// The key is written as <see cref="PropertyName" /> writes it, with the same checks in the same order, except
+        /// that while every key of the table came through here it is not compared with them: they are the distinct keys
+        /// of one dictionary. A table holding a key from anywhere else, which <see cref="PropertyNameChecked" /> marks
+        /// untrusted, has every key checked against all its keys, these included, as before.
+        /// </para>
+        /// <para>
+        /// A key written here leaves the table trusted, where <see cref="PropertyNameChecked" /> would have marked it
+        /// untrusted; a dictionary's table holds no keys of its own converter, so only the check this method skips
+        /// reads the mark.
+        /// </para>
+        /// </remarks>
+        internal void DistinctPropertyName(string name)
+        {
+            int depth = _depth;
+            if (depth > 0)
+            {
+                // A table is open, so the document is not complete; when it holds only this dictionary's keys and none is
+                // pending, every check but the surrogate check passes and the duplicate check cannot fail.
+                ref Level table = ref _levels[depth - 1];
+                if (table.Kind is LevelKind.Table or LevelKind.InlineTable && table.Keys is null && !table.Untrusted && !HasPendingKey)
+                {
+                    bool bare = TomlTextEncoder.IsBareKey(name);
+                    if (!bare && TomlTextEncoder.HasUnpairedSurrogate(name))
+                        ThrowUnpairedSurrogate(nameof(name));
+
+                    AddKey(ref table, depth - 1, name);
+                    _pendingKey = name;
+                    _pendingBare = bare;
+                    return;
+                }
+            }
+
+            PropertyNameChecked(name);
+        }
+
+        /// <summary>
         /// Writes the start of a table in a rendered document.
         /// </summary>
         /// <exception cref="TomlSerializationException">
