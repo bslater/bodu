@@ -424,12 +424,44 @@ public ref partial struct TomlDocumentReader
     /// </remarks>
     internal readonly TomlFormatException CreateFormatException(string message)
     {
-        int offset = _offset;
-        if (_tokenType == TomlTokenType.PropertyName && _keyOffsets is not null && _currentRow < _keyOffsetCount && _keyOffsets[_currentRow] >= 0)
-            offset = _keyOffsets[_currentRow];
+        if (_tokenType == TomlTokenType.PropertyName)
+            return CreatePropertyNameFormatException(_currentRow, message);
+
+        (int line, int column) = Locate(_offset);
+        return new TomlFormatException(message, line, column, _offset);
+    }
+
+    /// <summary>
+    /// Creates a <see cref="TomlFormatException" /> positioned at the property name of a row of the store, as
+    /// <see cref="CreateFormatException" /> positions one when the reader is on that property name, for a consumer that
+    /// reads the rows without moving the reader.
+    /// </summary>
+    /// <param name="row">The index of the row, which a key names.</param>
+    /// <param name="message">The error message.</param>
+    /// <returns>The exception to throw.</returns>
+    /// <remarks>
+    /// The position is where the key starts, the first segment of a dotted key, when the reader recorded key offsets;
+    /// otherwise it is where the row's node begins, which for a key/value pair is its value.
+    /// </remarks>
+    internal readonly TomlFormatException CreatePropertyNameFormatException(int row, string message)
+    {
+        int offset = _rows[row].Offset;
+        if (_keyOffsets is not null && row < _keyOffsetCount && _keyOffsets[row] >= 0)
+            offset = _keyOffsets[row];
 
         (int line, int column) = Locate(offset);
         return new TomlFormatException(message, line, column, offset);
+    }
+
+    /// <summary>
+    /// Decodes the text of a string scalar row of the store.
+    /// </summary>
+    /// <param name="row">The index of the row, which must hold a string scalar.</param>
+    /// <returns>The string's text, decoded from the source as <see cref="GetString" /> decodes it.</returns>
+    internal readonly string GetStringOfRow(int row)
+    {
+        ref readonly TomlReaderRow scalar = ref _rows[row];
+        return Utf8TomlReader.DecodeString(_source.Slice(scalar.StringContentStart, scalar.StringContentLength), scalar.StringHasEscapes);
     }
 
     /// <summary>
@@ -531,10 +563,7 @@ public ref partial struct TomlDocumentReader
             return GetKeyString(_currentRow);
 
         if (_tokenType == TomlTokenType.String)
-        {
-            ref readonly TomlReaderRow row = ref _rows[_currentRow];
-            return Utf8TomlReader.DecodeString(_source.Slice(row.StringContentStart, row.StringContentLength), row.StringHasEscapes);
-        }
+            return GetStringOfRow(_currentRow);
 
         throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_TomlReaderValueType);
     }

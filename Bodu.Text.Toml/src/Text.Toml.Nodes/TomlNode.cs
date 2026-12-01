@@ -246,7 +246,7 @@ public abstract class TomlNode
             if (!reader.Read())
                 throw new TomlFormatException(TomlResourceStrings.Format_Invalid_TomlExpectedValue);
 
-            return ReadFrom(ref reader, options);
+            return Materialize(ref reader, reader.CurrentRowIndex, options);
         }
         finally
         {
@@ -348,6 +348,78 @@ public abstract class TomlNode
             default:
                 throw new TomlSerializationException(
                     string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_ExpectedValue, reader.TokenType));
+        }
+    }
+
+    /// <summary>
+    /// Builds the node of a row of a parsed document's store, and the nodes of everything beneath it, reading the rows
+    /// directly rather than through the reader's token stream.
+    /// </summary>
+    /// <param name="reader">The reader over the store, which the method does not move.</param>
+    /// <param name="row">The index of the row of the value to build.</param>
+    /// <param name="options">The node options controlling property-name case sensitivity.</param>
+    /// <returns>The node built for the row.</returns>
+    /// <exception cref="TomlFormatException">
+    /// Thrown when <paramref name="options" /> selects case-insensitive lookups and a table holds two keys that differ
+    /// only in case.
+    /// </exception>
+    /// <remarks>
+    /// The tree is the one <see cref="ReadFrom(ref TomlDocumentReader, TomlNodeOptions)" /> builds from the same rows
+    /// through the token stream, which visits the rows in the same order: each table and array is created with room for
+    /// its children, which are read and added in order, each key decoded before its value is built, and a key that
+    /// collides with an earlier one ignoring case is reported where it starts, as the stream's property name reports
+    /// it.
+    /// </remarks>
+    private static TomlNode Materialize(ref TomlDocumentReader reader, int row, TomlNodeOptions options)
+    {
+        TomlReaderRow[] rows = reader.Rows;
+        switch (rows[row].Kind)
+        {
+            case TomlReaderNodeKind.Table:
+            {
+                var obj = new TomlObject(options, rows[row].ChildCount);
+                for (int child = rows[row].FirstChild; child >= 0; child = rows[child].NextSibling)
+                {
+                    // The parse rejects a repeated key, so a key the table already holds differs from the earlier one
+                    // only in case: keeping either value would silently lose the other.
+                    string key = reader.GetKeyString(child);
+                    if (options.PropertyNameCaseInsensitive && obj.ContainsKey(key))
+                    {
+                        throw reader.CreatePropertyNameFormatException(
+                            child,
+                            string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Format_Invalid_TomlKeyCaseCollision, key));
+                    }
+
+                    obj.AddParsed(key, Materialize(ref reader, child, options));
+                }
+
+                return obj;
+            }
+
+            case TomlReaderNodeKind.Array:
+            {
+                var array = new TomlArray();
+                array.EnsureCapacity(rows[row].ChildCount);
+                for (int child = rows[row].FirstChild; child >= 0; child = rows[child].NextSibling)
+                    array.AddParsed(Materialize(ref reader, child, options));
+
+                return array;
+            }
+
+            default:
+                return rows[row].TokenType switch
+                {
+                    TomlTokenType.String => TomlValue.Create(reader.GetStringOfRow(row)),
+                    TomlTokenType.Integer => TomlValue.Create(rows[row].AsInt64()),
+                    TomlTokenType.Float => TomlValue.Create(rows[row].AsDouble()),
+                    TomlTokenType.Boolean => TomlValue.Create(rows[row].AsBoolean()),
+                    TomlTokenType.OffsetDateTime => TomlValue.Create(rows[row].AsDateTimeOffset()),
+                    TomlTokenType.LocalDateTime => TomlValue.Create(rows[row].AsDateTime()),
+                    TomlTokenType.LocalDate => TomlValue.Create(rows[row].AsDateOnly()),
+                    TomlTokenType.LocalTime => TomlValue.Create(rows[row].AsTimeOnly()),
+                    _ => throw new TomlSerializationException(
+                        string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_ExpectedValue, rows[row].TokenType)),
+                };
         }
     }
 

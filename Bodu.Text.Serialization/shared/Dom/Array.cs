@@ -304,6 +304,21 @@ public sealed class TomlArray
     /// </remarks>
     internal void EnsureCapacity(int capacity) =>
         _items.EnsureCapacity(capacity);
+
+    /// <summary>
+    /// Adds an element a parse has read: a node just built, which no container holds and which is not this array or one
+    /// of its ancestors.
+    /// </summary>
+    /// <param name="item">The node read for the element.</param>
+    /// <remarks>
+    /// The checks <see cref="Add" /> makes cannot fail for such an element, so it is added as that method adds it,
+    /// without them.
+    /// </remarks>
+    internal void AddParsed(FormatNode item)
+    {
+        item.Parent = this;
+        _items.Add(item);
+    }
 #endif
 
     /// <summary>
