@@ -132,6 +132,7 @@ public partial class Utf8YamlReaderTests
         byte[] second = BuildSuccessiveDocument(SuccessiveReaderItems, 11, rich: true);
 
         var firstReader = new Utf8YamlReader(first);
+        Utf8YamlReader fromStart = firstReader;
         ReadOnlySpan<byte> quoted = default;
         while (firstReader.Read())
         {
@@ -143,14 +144,41 @@ public partial class Utf8YamlReaderTests
         }
 
         byte[] expected = quoted.ToArray();
+        _ = ReadTokens(ref firstReader, int.MaxValue);
         var secondReader = new Utf8YamlReader(second);
         _ = ReadTokens(ref secondReader, int.MaxValue);
         var thirdReader = new Utf8YamlReader(second);
         _ = ReadTokens(ref thirdReader, int.MaxValue);
-        _ = ReadTokens(ref firstReader, int.MaxValue);
+        List<string> again = ReadTokens(ref fromStart, int.MaxValue);
 
         Assert.IsNotEmpty(expected, "The document holds no decoded scalar with a quotation mark.");
         Assert.IsTrue(quoted.SequenceEqual(expected), "The span the first reader returned changed.");
+        CollectionAssert.AreEqual(ReadAllTokens(first), again);
+    }
+
+    /// <summary>
+    /// Verifies that a copy of a reader taken before the reader read to the end, read after another reader on the same
+    /// thread took the reader's rows, reads its source again and every token as the reader read them alone.
+    /// </summary>
+    /// <param name="rich">Whether the documents hold quoted scalars, anchors, aliases and tags.</param>
+    [TestMethod]
+    [DataRow(false, DisplayName = "documents in the simple block form")]
+    [DataRow(true, DisplayName = "documents with quoted scalars, anchors, aliases and tags")]
+    public void Read_WhenACopyIsReadAfterTheReaderReadToTheEndAndAnotherReaderWasMade_ShouldReadEveryTokenAsAlone(bool rich)
+    {
+        byte[] first = BuildSuccessiveDocument(SuccessiveReaderItems, 14, rich);
+        byte[] second = BuildSuccessiveDocument(SuccessiveReaderItems, 15, rich);
+        List<string> firstAlone = ReadAllTokens(first);
+
+        var firstReader = new Utf8YamlReader(first);
+        Utf8YamlReader copy = firstReader;
+        _ = ReadTokens(ref firstReader, int.MaxValue);
+        var secondReader = new Utf8YamlReader(second);
+        List<string> copyTokens = ReadTokens(ref copy, int.MaxValue);
+        List<string> secondTokens = ReadTokens(ref secondReader, int.MaxValue);
+
+        CollectionAssert.AreEqual(firstAlone, copyTokens);
+        CollectionAssert.AreEqual(ReadAllTokens(second), secondTokens);
     }
 
     /// <summary>

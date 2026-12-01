@@ -48,6 +48,9 @@ internal sealed partial class YamlReaderStore
     /// <summary>Indicates whether the store gave its row buffer to a later reader, and must read its source again before its rows are read.</summary>
     private bool _rowsGivenUp;
 
+    /// <summary>Indicates whether a reader of the store has read to the end of its document, after which the store may give its row buffer up.</summary>
+    private bool _readToEnd;
+
     /// <summary>
     /// Gets the row buffer of a reader's store, reading the store's source again first when the store gave its rows up
     /// to a later reader.
@@ -100,9 +103,16 @@ internal sealed partial class YamlReaderStore
     }
 
     /// <summary>
+    /// Records that a reader of the store has read to the end of its document, so that a later reader on the thread may
+    /// take the store's row buffer.
+    /// </summary>
+    internal void MarkReadToEnd() =>
+        _readToEnd = true;
+
+    /// <summary>
     /// Takes the row buffer the thread's previous reader holds, when it holds the estimated number of rows and at most
-    /// an eighth more; the previous reader's store gives it up when the store is still reachable and no document views
-    /// it.
+    /// an eighth more; the previous reader's store, when it is still reachable, gives it up once a reader of it has
+    /// read to the end of its document and when no document views it, and otherwise keeps it.
     /// </summary>
     /// <param name="estimate">The number of rows the source of the reader being made is estimated to need.</param>
     /// <returns>The row buffer, or <see langword="null" /> when there is none to take.</returns>
@@ -114,17 +124,18 @@ internal sealed partial class YamlReaderStore
             return null;
         }
 
-        // The buffer is taken once. The store, when the garbage collector has not reclaimed it, gives the buffer up,
-        // unless a document views the store, which reads the buffer for as long as the document lives.
-        keptRows.SetTarget([]);
+        // The store, when the garbage collector has not reclaimed it, gives the buffer up only once its reader has read
+        // to the end, so that readers read in step never read their sources again, and never while a document views
+        // it, which reads the buffer for as long as the document lives. The buffer is then taken once.
         if (s_readerStore!.TryGetTarget(out YamlReaderStore? store) && store._rows == rows)
         {
-            if (store._shared)
+            if (store._shared || !store._readToEnd)
                 return null;
 
             store.GiveRowsUp();
         }
 
+        keptRows.SetTarget([]);
         return rows;
     }
 

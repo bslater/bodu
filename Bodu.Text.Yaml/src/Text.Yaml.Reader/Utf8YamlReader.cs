@@ -197,14 +197,14 @@ public ref struct Utf8YamlReader
     /// </returns>
     public bool Read()
     {
-        // The rows are fetched once for the read, which touches no row after another reader could take them.
-        YamlReaderRow[] rows = _store.ReaderRows;
         if (!_started)
         {
             _started = true;
-            return BeginNode(rows, 0);
+            return BeginNode(_store.ReaderRows, 0);
         }
 
+        // The rows are fetched once for the read, which touches no row after another reader could take them.
+        YamlReaderRow[] rows = _depth > 0 ? _store.ReaderRows : [];
         while (_depth > 0)
         {
             ref Frame frame = ref _stack[_depth - 1];
@@ -247,6 +247,8 @@ public ref struct Utf8YamlReader
             }
         }
 
+        // The document is read to its end, so its store may give its rows to the next reader on the thread.
+        _store.MarkReadToEnd();
         _tokenType = YamlTokenType.None;
         return false;
     }

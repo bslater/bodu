@@ -82,23 +82,50 @@ public partial class Utf8YamlReaderTests
     }
 
     /// <summary>
-    /// Verifies that a reader takes the row buffer allocated for the reader made before it on the same thread when the
-    /// buffer fits its document, and that the earlier reader, read again, reads its rows into a buffer of its own.
+    /// Verifies that a reader takes the row buffer allocated for the reader made before it on the same thread when that
+    /// reader has read to the end and the buffer fits its document, and that a copy of the earlier reader, read
+    /// afterwards, reads its rows into a buffer of its own.
     /// </summary>
     [TestMethod]
-    public void Ctor_WhenThePreviousReaderOnTheThreadHoldsARowBufferThatFits_ShouldTakeIt()
+    public void Ctor_WhenThePreviousReaderOnTheThreadReadToTheEndAndItsRowBufferFits_ShouldTakeIt()
+    {
+        byte[] first = BuildSequence(20000, flow: false);
+        byte[] second = BuildSequence(20000, flow: false);
+
+        var firstReader = new Utf8YamlReader(first);
+        Utf8YamlReader copy = firstReader;
+        YamlReaderRow[] rows = firstReader.Rows;
+        while (firstReader.Read())
+        {
+        }
+
+        var secondReader = new Utf8YamlReader(second);
+
+        Assert.AreSame(rows, secondReader.Rows);
+        Assert.IsTrue(copy.Read());
+        Assert.AreEqual(YamlTokenType.StartSequence, copy.TokenType);
+        Assert.AreNotSame(rows, copy.Rows);
+    }
+
+    /// <summary>
+    /// Verifies that a reader leaves the row buffer of the reader made before it on the same thread while that reader
+    /// has not read to the end, so that readers read in step never read their sources again.
+    /// </summary>
+    [TestMethod]
+    public void Ctor_WhenThePreviousReaderHasNotReadToTheEnd_ShouldLeaveItsRows()
     {
         byte[] first = BuildSequence(20000, flow: false);
         byte[] second = BuildSequence(20000, flow: false);
 
         var firstReader = new Utf8YamlReader(first);
         YamlReaderRow[] rows = firstReader.Rows;
+        for (int i = 0; i < 100; i++)
+            Assert.IsTrue(firstReader.Read());
+
         var secondReader = new Utf8YamlReader(second);
 
-        Assert.AreSame(rows, secondReader.Rows);
-        Assert.AreNotSame(rows, firstReader.Rows);
-        Assert.IsTrue(firstReader.Read());
-        Assert.AreEqual(YamlTokenType.StartSequence, firstReader.TokenType);
+        Assert.AreNotSame(rows, secondReader.Rows);
+        Assert.AreSame(rows, firstReader.Rows);
     }
 
     /// <summary>
@@ -116,6 +143,7 @@ public partial class Utf8YamlReaderTests
 
         var firstReader = new Utf8YamlReader(first);
         YamlReaderRow[] rows = firstReader.Rows;
+        _ = ReadTokens(ref firstReader, int.MaxValue);
         var secondReader = new Utf8YamlReader(second);
 
         Assert.AreSame(rows, secondReader.Rows);
@@ -135,6 +163,7 @@ public partial class Utf8YamlReaderTests
         YamlReaderRow[] rows = firstReader.Rows;
         Assert.IsTrue(firstReader.Read());
         Document.YamlDocument document = Document.YamlDocument.ParseValue(ref firstReader);
+        Assert.IsFalse(firstReader.Read());
         var secondReader = new Utf8YamlReader(second);
 
         Assert.AreNotSame(rows, secondReader.Rows);
@@ -153,6 +182,7 @@ public partial class Utf8YamlReaderTests
 
         var firstReader = new Utf8YamlReader(first);
         YamlReaderRow[] rows = firstReader.Rows;
+        _ = ReadTokens(ref firstReader, int.MaxValue);
         var secondReader = new Utf8YamlReader(second);
 
         Assert.AreNotSame(rows, secondReader.Rows);
