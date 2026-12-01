@@ -65,7 +65,32 @@ internal sealed class IntegerConverter<T>
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A width a 64-bit integer holds converts without a check that could fail, so its value is written without the
+    /// handler that reports a value beyond that range; each test of <typeparamref name="T" /> is a constant once the
+    /// method is compiled for it.
+    /// </remarks>
     public override void Write(FormatWriter writer, T value, FormatOptions options)
+    {
+        if (typeof(T) == typeof(int) || typeof(T) == typeof(long) || typeof(T) == typeof(short) || typeof(T) == typeof(sbyte)
+            || typeof(T) == typeof(uint) || typeof(T) == typeof(ushort) || typeof(T) == typeof(byte))
+        {
+            writer.WriteInteger(long.CreateTruncating(value));
+            return;
+        }
+
+        WriteChecked(writer, value);
+    }
+
+    /// <summary>
+    /// Writes a value of a width a 64-bit integer may not hold, reporting one beyond that range.
+    /// </summary>
+    /// <param name="writer">The destination writer.</param>
+    /// <param name="value">The value to write.</param>
+    /// <exception cref="FormatSerializationException">
+    /// Thrown when <paramref name="value" /> lies outside the range of a 64-bit integer.
+    /// </exception>
+    private static void WriteChecked(FormatWriter writer, T value)
     {
         try
         {
