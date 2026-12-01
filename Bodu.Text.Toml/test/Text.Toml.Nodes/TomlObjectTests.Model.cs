@@ -31,12 +31,55 @@ public partial class TomlObjectTests
     [DataRow(4, true)]
     public void Operations_WhenASeededSequenceRuns_ShouldMatchTheReferenceModel(int seed, bool caseInsensitive)
     {
-        var random = new Random(seed);
         var table = new TomlObject(new TomlNodeOptions { PropertyNameCaseInsensitive = caseInsensitive });
+        StringComparer comparer = caseInsensitive ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+        RunModelSequence(seed, table, new Dictionary<string, TomlNode?>(comparer), [], comparer);
+    }
+
+    /// <summary>
+    /// Verifies that every operation of a seeded sequence run on a table a parse has built, starting from the parsed
+    /// members, gives the result and the members the reference model gives, whichever operation comes first.
+    /// </summary>
+    /// <param name="seed">The seed of the operation sequence.</param>
+    /// <param name="caseInsensitive">Whether the table compares names ignoring case.</param>
+    [TestMethod]
+    [DataRow(5, false)]
+    [DataRow(6, false)]
+    [DataRow(7, false)]
+    [DataRow(8, false)]
+    [DataRow(9, true)]
+    [DataRow(10, true)]
+    [DataRow(11, true)]
+    [DataRow(12, true)]
+    public void Operations_WhenASeededSequenceRunsOnAParsedTable_ShouldMatchTheReferenceModel(int seed, bool caseInsensitive)
+    {
+        var options = new TomlNodeOptions { PropertyNameCaseInsensitive = caseInsensitive };
+        var table = (TomlObject)TomlNode.Parse("a = 1\nb = 2\nkey = 3\nh = 4\n"u8, options)!;
         StringComparer comparer = caseInsensitive ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var map = new Dictionary<string, TomlNode?>(comparer);
         var order = new List<string>();
+        foreach (KeyValuePair<string, TomlNode?> member in table)
+        {
+            map.Add(member.Key, member.Value);
+            order.Add(member.Key);
+        }
 
+        RunModelSequence(seed, table, map, order, comparer);
+    }
+
+    /// <summary>
+    /// Runs a seeded sequence of operations on a table and on the reference model, asserting after each step that they
+    /// gave the same results and hold the same members.
+    /// </summary>
+    /// <param name="seed">The seed of the operation sequence.</param>
+    /// <param name="table">The table, holding the members of the model.</param>
+    /// <param name="map">The model's map of names to values.</param>
+    /// <param name="order">The model's names in insertion order.</param>
+    /// <param name="comparer">The comparison of names of the table and the model.</param>
+    private static void RunModelSequence(int seed, TomlObject table, Dictionary<string, TomlNode?> map, List<string> order, StringComparer comparer)
+    {
+        var random = new Random(seed);
         for (int step = 0; step < 4000; step++)
         {
             string name = ModelNames[random.Next(ModelNames.Length)];
