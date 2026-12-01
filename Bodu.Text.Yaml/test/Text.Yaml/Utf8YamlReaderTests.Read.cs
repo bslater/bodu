@@ -14,6 +14,48 @@ namespace Bodu.Text.Yaml;
 /// </summary>
 public partial class Utf8YamlReaderTests
 {
+    /// <summary>
+    /// Verifies that a document whose mappings and sequences nest as deep as, or deeper than, the first frame buffer a
+    /// reader holds is read to its innermost scalar and back out, each container's start token matched by an end token,
+    /// at every depth.
+    /// </summary>
+    /// <param name="depth">The number of nested containers.</param>
+    [TestMethod]
+    [DataRow(7)]
+    [DataRow(8)]
+    [DataRow(9)]
+    [DataRow(17)]
+    [DataRow(64)]
+    public void Read_WhenContainersNestPastTheFirstFrameBuffer_ShouldReadEveryLevel(int depth)
+    {
+        var yaml = new StringBuilder();
+        for (int level = 0; level < depth; level++)
+            yaml.Append(level % 2 == 0 ? "{a: " : "[");
+
+        yaml.Append('1');
+        for (int level = depth - 1; level >= 0; level--)
+            yaml.Append(level % 2 == 0 ? "}" : "]");
+
+        var reader = new Utf8YamlReader(Encoding.UTF8.GetBytes(yaml.ToString()), new YamlReaderOptions { MaxDepth = 128 });
+        var transcript = new StringBuilder();
+        while (reader.Read())
+            transcript.Append(reader.TokenType).Append(' ').Append(reader.CurrentDepth).Append('\n');
+
+        var expected = new StringBuilder();
+        for (int level = 0; level < depth; level++)
+        {
+            expected.Append(level % 2 == 0 ? YamlTokenType.StartMapping : YamlTokenType.StartSequence).Append(' ').Append(level + 1).Append('\n');
+            if (level % 2 == 0)
+                expected.Append(YamlTokenType.PropertyName).Append(' ').Append(level + 1).Append('\n');
+        }
+
+        expected.Append(YamlTokenType.Integer).Append(' ').Append(depth).Append('\n');
+        for (int level = depth - 1; level >= 0; level--)
+            expected.Append(level % 2 == 0 ? YamlTokenType.EndMapping : YamlTokenType.EndSequence).Append(' ').Append(level).Append('\n');
+
+        Assert.AreEqual(expected.ToString(), transcript.ToString());
+    }
+
     /// <summary>Verifies that a block mapping produces start, property-name/value, and end tokens in order.</summary>
     [TestMethod]
     public void Read_WhenBlockMapping_ShouldEmitTokensInOrder()
