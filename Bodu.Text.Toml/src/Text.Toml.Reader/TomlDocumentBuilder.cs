@@ -564,7 +564,20 @@ internal sealed partial class TomlDocumentBuilder
     /// </summary>
     /// <param name="lexer">The lexer positioned on the value's first token.</param>
     /// <returns>The row index of the materialized value.</returns>
-    private int ReadValueAtCurrent(ref Utf8TomlReader lexer)
+    /// <remarks>
+    /// A scalar, the commonest value, is written by the caller itself; only an array or an inline table enters
+    /// <see cref="ReadContainer" />, whose frame holds what reading a container needs and is cleared on every entry.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int ReadValueAtCurrent(ref Utf8TomlReader lexer) =>
+        lexer.TokenType is TomlTokenType.StartArray or TomlTokenType.StartInlineTable ? ReadContainer(ref lexer) : AddScalarRow(ref lexer);
+
+    /// <summary>
+    /// Materializes the array or the inline table whose start token is current, and every value in it.
+    /// </summary>
+    /// <param name="lexer">The lexer positioned on the container's start token.</param>
+    /// <returns>The row index of the materialized container.</returns>
+    private int ReadContainer(ref Utf8TomlReader lexer)
     {
         switch (lexer.TokenType)
         {
@@ -588,7 +601,7 @@ internal sealed partial class TomlDocumentBuilder
                 return array;
             }
 
-            case TomlTokenType.StartInlineTable:
+            default:
             {
                 EnterDepth(ref lexer);
                 int table = NewTable(lexer.TokenStartIndex, 0);
@@ -607,9 +620,6 @@ internal sealed partial class TomlDocumentBuilder
                 LeaveDepth();
                 return table;
             }
-
-            default:
-                return AddScalarRow(ref lexer);
         }
     }
 
@@ -844,12 +854,30 @@ internal sealed partial class TomlDocumentBuilder
     /// <param name="target">The row index of the table receiving the assignment.</param>
     /// <param name="lexer">The lexer, positioned on the pair's first key token.</param>
     /// <remarks>
+    /// <para>
     /// The key can be assigned only once its value has been read, so its start is recorded first: an error about the
     /// key is then reported where the key starts, not at the value the lexer has moved on to.
+    /// </para>
+    /// <para>
+    /// The commonest key, of one segment without escapes, is held where it is read rather than pushed onto the stack of
+    /// key segments, and assigned as <see cref="AssignKeyValue" /> assigns a path of one segment: its value is read,
+    /// the key is looked for among the target's children, and the value is linked under it.
+    /// </para>
     /// </remarks>
     private void ReadKeyValue(int target, ref Utf8TomlReader lexer)
     {
         var keyStart = new KeyStart(lexer.LineNumber, lexer.ColumnNumber, lexer.TokenStartIndex);
+        if (lexer.IsFinalKeySegment && !lexer.HasEscapes)
+        {
+            var key = new KeySegment(lexer.ValueStart, lexer.ValueLength);
+            int single = ReadValue(ref lexer);
+            if (FindChild(target, key, lexer.Source) >= 0)
+                throw keyStart.Error(TomlResourceStrings.Format_Invalid_TomlDuplicateKey);
+
+            Link(target, single, key, keyed: true, keyStart.Offset, lexer.Source);
+            return;
+        }
+
         int path = ReadKeyPath(ref lexer);
         int end = _segmentCount;
         int value = ReadValue(ref lexer);
@@ -926,7 +954,8 @@ internal sealed partial class TomlDocumentBuilder
     /// <returns>The row index of the new table.</returns>
     private int NewTable(int offset, int depth)
     {
-        return AddRow(new TomlReaderRow
+        int index = ReserveRow();
+        _rows[index] = new TomlReaderRow
         {
             Kind = TomlReaderNodeKind.Table,
             Offset = offset,
@@ -934,7 +963,9 @@ internal sealed partial class TomlDocumentBuilder
             FirstChild = -1,
             LastChild = -1,
             NextSibling = -1,
-        });
+        };
+
+        return index;
     }
 
     /// <summary>
@@ -944,14 +975,17 @@ internal sealed partial class TomlDocumentBuilder
     /// <returns>The row index of the new array.</returns>
     private int NewArray(int offset)
     {
-        return AddRow(new TomlReaderRow
+        int index = ReserveRow();
+        _rows[index] = new TomlReaderRow
         {
             Kind = TomlReaderNodeKind.Array,
             Offset = offset,
             FirstChild = -1,
             LastChild = -1,
             NextSibling = -1,
-        });
+        };
+
+        return index;
     }
 
     /// <summary>
@@ -980,18 +1014,19 @@ internal sealed partial class TomlDocumentBuilder
     }
 
     /// <summary>
-    /// Appends a row to the store, growing the rented buffer when it is full.
+    /// Takes the next row of the store for a row the caller writes whole, growing the rented buffer when it is full.
     /// </summary>
-    /// <param name="row">
-    /// The row to append, written whole, so that nothing a previous user of the rented buffer left in it survives.
-    /// </param>
-    /// <returns>The index of the appended row.</returns>
-    private int AddRow(TomlReaderRow row)
+    /// <returns>The index of the row, which no key names yet.</returns>
+    /// <remarks>
+    /// The caller writes the whole row in place, so that nothing a previous user of the rented buffer left in it
+    /// survives, and builds it there rather than passing it, which would copy it through the stack.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int ReserveRow()
     {
         if (_rowCount == _rows.Length)
             EnsureRowCapacity(_rowCount + 1);
 
-        _rows[_rowCount] = row;
         if (_keyStrings is { } keyStrings)
             keyStrings[_rowCount] = null;
 
