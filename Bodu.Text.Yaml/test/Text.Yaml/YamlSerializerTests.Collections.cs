@@ -182,6 +182,29 @@ public partial class YamlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that, after an element of an array or a list fails to bind part-way through its sequence, the next
+    /// sequences read on the thread, of either shape and of either size, hold every element.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenAnElementFailsPartWay_ShouldReadTheNextSequencesInFull()
+    {
+        _ = Assert.ThrowsExactly<YamlSerializationException>(() =>
+        {
+            _ = YamlSerializer.Deserialize<int[]>("[1, 2, x, 4]");
+        });
+        _ = Assert.ThrowsExactly<YamlSerializationException>(() =>
+        {
+            _ = YamlSerializer.Deserialize<List<int>>("[1, 2, x, 4]");
+        });
+
+        CollectionAssert.AreEqual(Enumerable.Range(0, 5).ToArray(), YamlSerializer.Deserialize<int[]>(FlowSequence(5)));
+        CollectionAssert.AreEqual(Enumerable.Range(0, 2000).ToArray(), YamlSerializer.Deserialize<int[]>(FlowSequence(2000)));
+        List<int> list = YamlSerializer.Deserialize<List<int>>(FlowSequence(5))!;
+        CollectionAssert.AreEqual(Enumerable.Range(0, 5).ToList(), list);
+        Assert.AreEqual(GrownCapacity(5), list.Capacity);
+    }
+
+    /// <summary>
     /// Writes a flow sequence of the integers from zero.
     /// </summary>
     /// <param name="count">The number of integers.</param>

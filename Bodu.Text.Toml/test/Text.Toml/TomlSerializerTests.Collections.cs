@@ -627,6 +627,29 @@ public partial class TomlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that, after an element of an array member or a list member fails to bind part-way through its array,
+    /// the next arrays read on the thread, of either shape and of either size, hold every element.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenAnElementFailsPartWay_ShouldReadTheNextArraysInFull()
+    {
+        _ = Assert.ThrowsExactly<TomlSerializationException>(() =>
+        {
+            _ = TomlSerializer.Deserialize<ArrayModel>("Numbers = [1, 2, \"x\", 4]\n");
+        });
+        _ = Assert.ThrowsExactly<TomlSerializationException>(() =>
+        {
+            _ = TomlSerializer.Deserialize<ListModel>("Numbers = [1, 2, \"x\", 4]\n");
+        });
+
+        CollectionAssert.AreEqual(Enumerable.Range(0, 5).ToArray(), TomlSerializer.Deserialize<ArrayModel>(NumbersArray(5)).Numbers);
+        CollectionAssert.AreEqual(Enumerable.Range(0, 2000).ToArray(), TomlSerializer.Deserialize<ArrayModel>(NumbersArray(2000)).Numbers);
+        List<int> list = TomlSerializer.Deserialize<ListModel>(NumbersArray(5)).Numbers;
+        CollectionAssert.AreEqual(Enumerable.Range(0, 5).ToList(), list);
+        Assert.AreEqual(GrownCapacity(5), list.Capacity);
+    }
+
+    /// <summary>
     /// Writes a document whose member <c>Numbers</c> is an array of the integers from zero.
     /// </summary>
     /// <param name="count">The number of integers.</param>
