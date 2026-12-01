@@ -461,40 +461,40 @@ public partial class YamlSerializerTests
     }
 
     /// <summary>
-    /// Verifies that serializing a value written as one plain scalar to a destination whose span is shorter than the
-    /// serializer asked for throws the <see cref="ArgumentException" /> the UTF-8 encoder throws for a buffer too
-    /// small, and commits nothing, for a string, a character, a <see cref="Guid" />, a <see cref="TimeSpan" />, dates,
+    /// Verifies that serializing a value written as one plain scalar to a destination that returns an empty span,
+    /// whatever size it is asked for, throws the <see cref="ArgumentException" /> a copy to a destination too short
+    /// throws, and commits nothing, for a string, a character, a <see cref="Guid" />, a <see cref="TimeSpan" />, dates,
     /// an enumeration member, Booleans and null.
     /// </summary>
     [TestMethod]
-    public void Serialize_WhenDestinationSpanIsShorterThanRequested_ShouldThrowTheEncodersArgumentException()
+    public void Serialize_WhenDestinationReturnsAnEmptySpan_ShouldThrowTheCopysArgumentException()
     {
         var expected = Assert.ThrowsExactly<ArgumentException>(() =>
         {
-            _ = Encoding.UTF8.GetBytes("x", Span<byte>.Empty);
+            "x"u8.CopyTo(Span<byte>.Empty);
         });
 
-        AssertShortDestinationFailsAsTheEncoderDoes("hello world", expected);
-        AssertShortDestinationFailsAsTheEncoderDoes('x', expected);
-        AssertShortDestinationFailsAsTheEncoderDoes(new Guid("0f8fad5b-d9cb-469f-a165-70867728950e"), expected);
-        AssertShortDestinationFailsAsTheEncoderDoes(new TimeSpan(1, 2, 3, 4), expected);
-        AssertShortDestinationFailsAsTheEncoderDoes(new DateTime(2026, 11, 30, 23, 15, 0, DateTimeKind.Utc), expected);
-        AssertShortDestinationFailsAsTheEncoderDoes(new DateTimeOffset(2026, 11, 30, 23, 15, 0, TimeSpan.FromHours(10)), expected);
-        AssertShortDestinationFailsAsTheEncoderDoes(Status.Archived, expected);
-        AssertShortDestinationFailsAsTheEncoderDoes(true, expected);
-        AssertShortDestinationFailsAsTheEncoderDoes(false, expected);
-        AssertShortDestinationFailsAsTheEncoderDoes<string?>(null, expected);
+        AssertEmptyDestinationFailsAsACopyDoes("hello world", expected);
+        AssertEmptyDestinationFailsAsACopyDoes('x', expected);
+        AssertEmptyDestinationFailsAsACopyDoes(new Guid("0f8fad5b-d9cb-469f-a165-70867728950e"), expected);
+        AssertEmptyDestinationFailsAsACopyDoes(new TimeSpan(1, 2, 3, 4), expected);
+        AssertEmptyDestinationFailsAsACopyDoes(new DateTime(2026, 11, 30, 23, 15, 0, DateTimeKind.Utc), expected);
+        AssertEmptyDestinationFailsAsACopyDoes(new DateTimeOffset(2026, 11, 30, 23, 15, 0, TimeSpan.FromHours(10)), expected);
+        AssertEmptyDestinationFailsAsACopyDoes(Status.Archived, expected);
+        AssertEmptyDestinationFailsAsACopyDoes(true, expected);
+        AssertEmptyDestinationFailsAsACopyDoes(false, expected);
+        AssertEmptyDestinationFailsAsACopyDoes<string?>(null, expected);
     }
 
     /// <summary>
     /// Asserts that serializing a value to a destination that returns an empty span whatever size is asked for throws
-    /// an exception with the message and parameter name of the one the UTF-8 encoder throws when its destination is too
-    /// small, and commits nothing.
+    /// an exception with the message and parameter name of the one a copy to a destination too short throws, and
+    /// commits nothing.
     /// </summary>
     /// <typeparam name="T">The value's type.</typeparam>
     /// <param name="value">The value.</param>
-    /// <param name="expected">The exception the encoder throws for a destination too small.</param>
-    private static void AssertShortDestinationFailsAsTheEncoderDoes<T>(T value, ArgumentException expected)
+    /// <param name="expected">The exception a copy to a destination too short throws.</param>
+    private static void AssertEmptyDestinationFailsAsACopyDoes<T>(T value, ArgumentException expected)
     {
         var destination = new ShortSpanBufferWriter();
         string label = value?.ToString() ?? "null";
