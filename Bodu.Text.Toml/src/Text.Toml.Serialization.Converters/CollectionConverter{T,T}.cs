@@ -44,7 +44,14 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
                 string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_ExpectedArray, reader.TokenType));
         }
 
-        List<TElement> items = RentItems();
+        // The array's element count sizes an array the elements are read into, or a list the converter returns; an
+        // element converter that reads more or fewer tokens than its element's can make the count differ from the
+        // number of elements read, which then materialize as they always did.
+        int count = reader.ChildCount;
+        if (ReadsIntoArray(count))
+            return ReadArray(ref reader, options, count);
+
+        List<TElement> items = RentItems(count);
         int index = 0;
         while (reader.Read() && reader.TokenType != TomlTokenType.EndArray)
         {
@@ -62,7 +69,46 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
             index++;
         }
 
-        return Complete(items);
+        return CompleteCounted(items);
+    }
+
+    /// <summary>
+    /// Reads the elements of an array counted to hold at least one into an array of their number, as the declared array
+    /// type, moving them to a list should more of them be read.
+    /// </summary>
+    /// <param name="reader">The reader, positioned on the array's start token.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <param name="count">The number of elements the array is counted to hold.</param>
+    /// <returns>The materialized array.</returns>
+    /// <exception cref="TomlSerializationException">An element cannot be bound to the element type.</exception>
+    private TCollection ReadArray(ref TomlDocumentReader reader, TomlSerializerOptions options, int count)
+    {
+        var array = new TElement[count];
+        List<TElement>? spilled = null;
+        int index = 0;
+        while (reader.Read() && reader.TokenType != TomlTokenType.EndArray)
+        {
+            TElement element;
+            try
+            {
+                element = _elementConverter.Read(ref reader, options);
+            }
+            catch (TomlSerializationException ex)
+            {
+                ex.Path = TomlSerializationException.CombinePath("[" + index.ToString(CultureInfo.InvariantCulture) + "]", ex.Path);
+                reader.StampPosition(ex);
+                throw;
+            }
+
+            if (spilled is null && index < array.Length)
+                array[index] = element;
+            else
+                (spilled ??= SpillArray(array)).Add(element);
+
+            index++;
+        }
+
+        return CompleteArray(array, index, spilled);
     }
 
     /// <inheritdoc />
