@@ -110,6 +110,37 @@ public partial class YamlParserTests
     }
 
     /// <summary>
+    /// Verifies that a document in the simple block form but for one byte of any value after the last value, at its
+    /// end, is declined before any row is written when the prescan rejects the byte, and is read into the rows of the
+    /// general parse when it does not.
+    /// </summary>
+    [TestMethod]
+    public void TryParseSimpleBlockDocument_WhenTheLastValueEndsInAnyByte_ShouldDeclineEarlyExactlyTheRejectedBytes()
+    {
+        var document = new StringBuilder();
+        for (int i = 0; i < 200; i++)
+            document.Append('k').Append(i.ToString(CultureInfo.InvariantCulture)).Append(": v\n");
+
+        byte[] prefix = Encoding.UTF8.GetBytes(document.Append("x: a").ToString());
+        for (int value = 0; value < 256; value++)
+        {
+            byte[] source = [.. prefix, (byte)value];
+            string label = string.Create(CultureInfo.InvariantCulture, $"byte 0x{value:X2}");
+            if (IsRejectedByPrescan((byte)value))
+            {
+                YamlReaderStore store = CreateStore(source);
+                bool read = YamlParser.TryParseSimpleBlockDocument(store, YamlSpecVersion.V1_2, 64, YamlDuplicateKeyBehavior.Throw, YamlMergeKeyBehavior.Expand);
+                Assert.IsFalse(read, $"{label}: read");
+                Assert.IsEmpty(store.Rows, $"{label}: a row was written before the document was declined.");
+            }
+            else
+            {
+                Assert.IsTrue(AssertReadsAsGeneralParse(source, default, label), $"{label}: declined");
+            }
+        }
+    }
+
+    /// <summary>
     /// Verifies that a document outside the simple block form is declined, with nothing left in the store, so that the
     /// general parse reads it, or rejects it, from its start.
     /// </summary>
@@ -373,6 +404,15 @@ public partial class YamlParserTests
 
         return [root.ToString(), nested.ToString(), item.ToString()];
     }
+
+    /// <summary>
+    /// Determines whether the prescan rejects a byte wherever it stands: every byte outside printable ASCII but the
+    /// line feed, and the indicators that begin a construct the one-pass reading leaves to the general parse.
+    /// </summary>
+    /// <param name="b">The byte.</param>
+    /// <returns><see langword="true" /> when the byte is rejected.</returns>
+    private static bool IsRejectedByPrescan(byte b) =>
+        b >= 0x7F || (b < 0x20 && b != '\n') || "!\"#%&'*>?@[\\]`{|}".Contains((char)b, StringComparison.Ordinal);
 
     /// <summary>
     /// Determines whether a store holds a mapping marked as indexed.
