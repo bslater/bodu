@@ -447,12 +447,15 @@ public sealed partial class TomlObject
     /// <param name="value">The member's value.</param>
     /// <exception cref="ArgumentException">Thrown when the table already holds <paramref name="key" />.</exception>
     /// <remarks>
-    /// The map takes the key first, so a duplicate key is rejected before anything else changes.
+    /// The map takes the key first, so a duplicate key is rejected before anything else changes. A map this method
+    /// builds is built before the slot is reserved, so that it is sized for the room the table had, as a map created
+    /// with the table was.
     /// </remarks>
     private void Append(string key, TomlNode? value)
     {
+        Dictionary<string, int> slots = Slots;
         int slot = ReserveSlot();
-        Slots.Add(key, slot);
+        slots.Add(key, slot);
         Place(key, value, slot);
     }
 
