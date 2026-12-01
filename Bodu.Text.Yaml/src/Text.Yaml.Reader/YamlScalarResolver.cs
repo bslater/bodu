@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Globalization;
 
 namespace Bodu.Text.Yaml.Reader;
@@ -16,13 +17,39 @@ namespace Bodu.Text.Yaml.Reader;
 /// Only plain scalars are subject to resolution. Single-quoted, double-quoted, and block scalars are always strings and
 /// must not be passed to this resolver. The 1.2 core schema deliberately recognizes only <c>true</c>/<c>false</c> as
 /// booleans; the 1.1 schema additionally recognizes <c>yes</c>/<c>no</c>, <c>on</c>/<c>off</c>, and <c>y</c>/<c>n</c>,
-/// which is the source of the well-known "Norway problem". Resolution is allocation-free: the numeric attempts share
-/// one stack transcode of the scalar bytes rather than materializing strings.
+/// which is the source of the well-known "Norway problem". Resolution is allocation-free: the commonest integers and
+/// floats are read from the scalar's bytes in one pass, and the other numeric attempts share one stack transcode of the
+/// bytes rather than materializing strings.
 /// </remarks>
 internal static class YamlScalarResolver
 {
     /// <summary>The scalar length at or below which the numeric transcode uses a stack buffer instead of a heap array.</summary>
     private const int StackallocCharThreshold = 128;
+
+    /// <summary>The largest number of digits the one-pass float reading reads into its significand, which an unsigned 64-bit integer holds whatever they are.</summary>
+    private const int MaxExactFloatDigits = 19;
+
+    /// <summary>The largest number of exponent digits the one-pass float reading reads, which no power of ten it accepts needs more of.</summary>
+    private const int MaxExactFloatExponentDigits = 3;
+
+    /// <summary>The largest power of ten that binary64 holds exactly, 10^22, by its exponent.</summary>
+    private const int MaxExactPowerOfTen = 22;
+
+    /// <summary>The largest significand of the one-pass float reading that binary64 holds exactly: 2^53, above which not every integer is representable.</summary>
+    private const ulong MaxExactSignificand = 1UL << 53;
+
+    /// <summary>The bytes an integer or float form of either schema can hold: the digits, the signs, the point, the digit separator, the <c>0b</c>, <c>0o</c> and <c>0x</c> prefixes' letters, the hexadecimal digits, and the letters of <c>.inf</c> and <c>.nan</c> in every case either schema reads.</summary>
+    private static readonly SearchValues<byte> s_numericBytes = SearchValues.Create("0123456789+-._abcdefABCDEFoxinIN"u8);
+
+    /// <summary>
+    /// Gets the powers of ten from 10^0 to 10^22, every one of which binary64 holds exactly.
+    /// </summary>
+    /// <value>The powers, indexed by exponent.</value>
+    private static ReadOnlySpan<double> ExactPowersOfTen =>
+    [
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
+        1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+    ];
 
     /// <summary>
     /// Resolves the type of a plain scalar and, for non-string kinds, produces its packed numeric or boolean payload.
@@ -53,19 +80,35 @@ internal static class YamlScalarResolver
             return YamlValueKind.Integer;
         }
 
-        if (IsNull(text))
-            return YamlValueKind.Null;
-
-        if (TryResolveBoolean(text, version, out bool boolValue))
+        // Every integer and float form of either schema begins with a digit, a sign, or a decimal point (a leading
+        // exponent marker has no mantissa and never parses), and no null or Boolean form does, so a scalar with any other
+        // first byte is a null, a Boolean or a string without the numeric attempts or their transcode, and one with such a
+        // first byte is neither a null nor a Boolean.
+        if (first is not ((>= (byte)'0' and <= (byte)'9') or (byte)'+' or (byte)'-' or (byte)'.'))
         {
-            bits = boolValue ? 1L : 0L;
-            return YamlValueKind.Boolean;
+            if (IsNull(text))
+                return YamlValueKind.Null;
+
+            if (TryResolveBoolean(text, version, out bool boolValue))
+            {
+                bits = boolValue ? 1L : 0L;
+                return YamlValueKind.Boolean;
+            }
+
+            return YamlValueKind.String;
         }
 
-        // Every integer and float form of either schema begins with a digit, a sign, or a decimal point (a leading
-        // exponent marker has no mantissa and never parses), so any other first byte leaves the scalar a string without
-        // the numeric attempts or their transcode.
-        if (text[0] is not ((>= (byte)'0' and <= (byte)'9') or (byte)'+' or (byte)'-' or (byte)'.'))
+        // The commonest float, a plain decimal whose significand and power of ten binary64 holds exactly, is read in one
+        // pass to the value the float attempt below parses it to; every other scalar goes on to the attempts unchanged.
+        if (TryResolveExactDecimalFloat(text, out double exact))
+        {
+            bits = BitConverter.DoubleToInt64Bits(exact);
+            return YamlValueKind.Float;
+        }
+
+        // A scalar holding a byte that no integer or float form of either schema holds, as a date or a time does, is a
+        // string, which the attempts below would conclude only after transcoding it.
+        if (text.ContainsAnyExcept(s_numericBytes))
             return YamlValueKind.String;
 
         // The integer and float attempts share one transcode: a scalar carrying a non-ASCII byte cannot be numeric, so
@@ -163,6 +206,129 @@ internal static class YamlScalarResolver
         }
 
         value = text[0] == (byte)'-' ? -magnitude : magnitude;
+        return true;
+    }
+
+    /// <summary>
+    /// Attempts to read a plain scalar in one pass as a decimal float whose significand and power of ten binary64 both
+    /// holds exactly, without the general numeric attempts.
+    /// </summary>
+    /// <param name="text">
+    /// The raw UTF-8 bytes of the scalar, which begins with a digit, a sign or a decimal point.
+    /// </param>
+    /// <param name="value">When the method returns <see langword="true" />, the float's value.</param>
+    /// <returns>
+    /// <see langword="true" /> when the scalar is such a float; <see langword="false" /> when the general attempts must
+    /// decide.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The scalar is <c>[sign] digits [ "." digits ] [ ("e" / "E") [sign] digits ]</c>, with a significand digit, a
+    /// point or an exponent, at most 19 significand digits and three exponent digits, and nothing else. No integer form
+    /// of either schema holds a point or an exponent mark among only digits and signs, so the integer attempt declines
+    /// such a scalar, and the float attempt parses it with
+    /// <see cref="double.TryParse(ReadOnlySpan{char}, NumberStyles, IFormatProvider?, out double)" />, which reads
+    /// every spelling the grammar allows. Its value is its significand, every digit of the integer part and the
+    /// fraction, times ten to the power of the exponent less the number of fraction digits.
+    /// </para>
+    /// <para>
+    /// A significand of at most 2^53 and a power of ten from 10^-22 to 10^22 are both exact binary64 values, so one
+    /// multiplication or division by the power, which IEEE 754 rounds correctly, gives the correctly rounded value of
+    /// the literal. That is the value the parse gives, which rounds correctly too, and rounding to nearest is
+    /// symmetric, so the sign is applied after it, a negative zero included. Any other scalar - more digits, a larger
+    /// significand or power, a digit separator, or a fraction, exponent or significand without digits - is declined.
+    /// </para>
+    /// </remarks>
+    private static bool TryResolveExactDecimalFloat(ReadOnlySpan<byte> text, out double value)
+    {
+        value = 0;
+        int pos = 0;
+        bool negative = false;
+        if (text[0] is (byte)'+' or (byte)'-')
+        {
+            negative = text[0] == (byte)'-';
+            pos = 1;
+        }
+
+        ulong significand = 0;
+        int digits = 0;
+        while ((uint)pos < (uint)text.Length)
+        {
+            uint digit = (uint)(text[pos] - (byte)'0');
+            if (digit > 9)
+                break;
+
+            if (digits == MaxExactFloatDigits)
+                return false;
+
+            significand = (significand * 10) + digit;
+            digits++;
+            pos++;
+        }
+
+        int scale = 0;
+        bool marked = false;
+        if ((uint)pos < (uint)text.Length && text[pos] == (byte)'.')
+        {
+            marked = true;
+            int fraction = ++pos;
+            while ((uint)pos < (uint)text.Length)
+            {
+                uint digit = (uint)(text[pos] - (byte)'0');
+                if (digit > 9)
+                    break;
+
+                if (digits == MaxExactFloatDigits)
+                    return false;
+
+                significand = (significand * 10) + digit;
+                digits++;
+                pos++;
+            }
+
+            scale = fraction - pos;
+        }
+
+        if (digits == 0)
+            return false;
+
+        if ((uint)pos < (uint)text.Length && text[pos] is (byte)'e' or (byte)'E')
+        {
+            marked = true;
+            pos++;
+            bool negativeExponent = false;
+            if ((uint)pos < (uint)text.Length && text[pos] is (byte)'+' or (byte)'-')
+            {
+                negativeExponent = text[pos] == (byte)'-';
+                pos++;
+            }
+
+            int first = pos;
+            int exponent = 0;
+            while ((uint)pos < (uint)text.Length)
+            {
+                uint digit = (uint)(text[pos] - (byte)'0');
+                if (digit > 9)
+                    break;
+
+                if (pos - first == MaxExactFloatExponentDigits)
+                    return false;
+
+                exponent = (exponent * 10) + (int)digit;
+                pos++;
+            }
+
+            if (pos == first)
+                return false;
+
+            scale += negativeExponent ? -exponent : exponent;
+        }
+
+        if (pos != text.Length || !marked || significand > MaxExactSignificand || scale < -MaxExactPowerOfTen || scale > MaxExactPowerOfTen)
+            return false;
+
+        double magnitude = scale < 0 ? significand / ExactPowersOfTen[-scale] : significand * ExactPowersOfTen[scale];
+        value = negative ? -magnitude : magnitude;
         return true;
     }
 
