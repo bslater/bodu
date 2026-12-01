@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Collections;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Bodu.Text.Toml.Writer;
 
@@ -39,14 +40,14 @@ namespace Bodu.Text.Toml.Nodes;
 public sealed partial class TomlObject
     : TomlNode, IDictionary<string, TomlNode?>
 {
-    /// <summary>The map of property names to the slots of <see cref="_values" /> that hold their values.</summary>
-    private readonly Dictionary<string, int> _slots;
-
     /// <summary>The property names in insertion order, kept consistent across removals so that enumeration and serialization order is deterministic.</summary>
     private readonly List<string> _order;
 
     /// <summary>The comparer used for property-name equality, shared by the map and the order list.</summary>
     private readonly StringComparer _comparer;
+
+    /// <summary>The map of property names to the slots of <see cref="_values" /> that hold their values, which the first operation that looks a name up builds from <see cref="_order" />; <see langword="null" /> until then, which a table a parse has built and nothing has looked up still is.</summary>
+    private Dictionary<string, int>? _slots;
 
     /// <summary>The members' values by slot. A slot is taken by an addition and never moves; a removal empties its slot, which <see cref="ReserveSlot" /> reclaims by compacting the slots.</summary>
     private TomlNode?[] _values;
@@ -140,7 +141,6 @@ public sealed partial class TomlObject
     private TomlObject(StringComparer comparer, int capacity)
     {
         _comparer = comparer;
-        _slots = new Dictionary<string, int>(capacity, comparer);
         _order = new List<string>(capacity);
         _values = capacity == 0 ? [] : new TomlNode?[capacity];
     }
@@ -170,11 +170,18 @@ public sealed partial class TomlObject
 
     /// <inheritdoc />
     public int Count =>
-        _slots.Count;
+        _order.Count;
 
     /// <inheritdoc />
     public bool IsReadOnly =>
         false;
+
+    /// <summary>
+    /// Gets the map of property names to the slots of their values, building it the first time it is needed.
+    /// </summary>
+    /// <value>The map, which holds every member's name.</value>
+    private Dictionary<string, int> Slots =>
+        _slots ?? CreateSlots();
 
     /// <summary>
     /// Gets or sets the value associated with the specified property name.
@@ -197,12 +204,12 @@ public sealed partial class TomlObject
     /// </remarks>
     public new TomlNode? this[string key]
     {
-        get => _values[_slots[key]];
+        get => _values[Slots[key]];
         set
         {
             ThrowHelper.ThrowIfNull(key);
 
-            bool exists = _slots.TryGetValue(key, out int slot);
+            bool exists = Slots.TryGetValue(key, out int slot);
             TomlNode? existing = exists ? _values[slot] : null;
             if (exists && ReferenceEquals(existing, value))
                 return;
@@ -236,7 +243,7 @@ public sealed partial class TomlObject
 
         // A value already held under this key falls through to the map, which reports the duplicate key; a value held
         // anywhere else, under another key of this table included, is rejected before anything changes.
-        if (value is not null && !(ReferenceEquals(value.Parent, this) && _slots.ContainsKey(key)))
+        if (value is not null && !(ReferenceEquals(value.Parent, this) && Slots.ContainsKey(key)))
             value.ThrowIfCannotJoin(this);
 
         Append(key, value);
@@ -261,7 +268,11 @@ public sealed partial class TomlObject
     /// </remarks>
     internal void AddParsed(string key, TomlNode value)
     {
-        Append(key, value);
+        // A table nothing has looked up yet has no map of names to keep the member in; the first lookup builds it from
+        // the names in order.
+        int slot = ReserveSlot();
+        _slots?.Add(key, slot);
+        Place(key, value, slot);
         value.Parent = this;
     }
 
@@ -273,7 +284,7 @@ public sealed partial class TomlObject
             _values[SlotAt(position)]?.Parent = null;
         }
 
-        _slots.Clear();
+        _slots?.Clear();
         _order.Clear();
         Array.Clear(_values, 0, _slotCount);
         _slotCount = 0;
@@ -282,11 +293,11 @@ public sealed partial class TomlObject
 
     /// <inheritdoc />
     public bool Contains(KeyValuePair<string, TomlNode?> item) =>
-        _slots.TryGetValue(item.Key, out int slot) && EqualityComparer<TomlNode?>.Default.Equals(_values[slot], item.Value);
+        Slots.TryGetValue(item.Key, out int slot) && EqualityComparer<TomlNode?>.Default.Equals(_values[slot], item.Value);
 
     /// <inheritdoc />
     public bool ContainsKey(string key) =>
-        _slots.ContainsKey(key);
+        Slots.ContainsKey(key);
 
     /// <inheritdoc />
     public void CopyTo(KeyValuePair<string, TomlNode?>[] array, int arrayIndex)
@@ -307,7 +318,7 @@ public sealed partial class TomlObject
     /// <inheritdoc />
     public bool Remove(string key)
     {
-        if (!_slots.Remove(key, out int slot))
+        if (!Slots.Remove(key, out int slot))
             return false;
 
         TomlNode? removed = _values[slot];
@@ -320,10 +331,11 @@ public sealed partial class TomlObject
     /// <inheritdoc />
     public bool Remove(KeyValuePair<string, TomlNode?> item)
     {
-        if (!_slots.TryGetValue(item.Key, out int slot) || !EqualityComparer<TomlNode?>.Default.Equals(_values[slot], item.Value))
+        Dictionary<string, int> slots = Slots;
+        if (!slots.TryGetValue(item.Key, out int slot) || !EqualityComparer<TomlNode?>.Default.Equals(_values[slot], item.Value))
             return false;
 
-        _ = _slots.Remove(item.Key);
+        _ = slots.Remove(item.Key);
         RemoveSlot(item.Key, slot);
         item.Value?.Parent = null;
 
@@ -333,7 +345,7 @@ public sealed partial class TomlObject
     /// <inheritdoc />
     public bool TryGetValue(string key, out TomlNode? value)
     {
-        if (_slots.TryGetValue(key, out int slot))
+        if (Slots.TryGetValue(key, out int slot))
         {
             value = _values[slot];
             return true;
@@ -402,6 +414,33 @@ public sealed partial class TomlObject
         options.PropertyNameCaseInsensitive ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     /// <summary>
+    /// Builds the map of property names to the slots of their values from the names in insertion order, unless another
+    /// thread has just built it, and keeps it.
+    /// </summary>
+    /// <returns>The map the table keeps, which holds every member's name.</returns>
+    /// <remarks>
+    /// <para>
+    /// The map is sized for the room the table was created with, as a map created with the table was, and holds each
+    /// name under the slot of its value. Only a table whose members were added by a parse is without a map, and a parse
+    /// adds no name twice, so building it throws nothing.
+    /// </para>
+    /// <para>
+    /// The map is published whole, by an interlocked exchange that succeeds only while the table has none, so that
+    /// threads reading a parsed table at once, as they may read any table, each either build a map and keep it or take
+    /// the one another kept, and none sees a map partly built.
+    /// </para>
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Dictionary<string, int> CreateSlots()
+    {
+        var slots = new Dictionary<string, int>(Math.Max(_order.Count, _values.Length), _comparer);
+        for (int position = 0; position < _order.Count; position++)
+            slots.Add(_order[position], SlotAt(position));
+
+        return Interlocked.CompareExchange(ref _slots, slots, null) ?? slots;
+    }
+
+    /// <summary>
     /// Appends a member under a key the table does not hold, at the end of the insertion order.
     /// </summary>
     /// <param name="key">The property name.</param>
@@ -413,7 +452,18 @@ public sealed partial class TomlObject
     private void Append(string key, TomlNode? value)
     {
         int slot = ReserveSlot();
-        _slots.Add(key, slot);
+        Slots.Add(key, slot);
+        Place(key, value, slot);
+    }
+
+    /// <summary>
+    /// Puts a member in a slot that <see cref="ReserveSlot" /> has made room for, at the end of the insertion order.
+    /// </summary>
+    /// <param name="key">The property name, which the map of names already holds when it has been built.</param>
+    /// <param name="value">The member's value.</param>
+    /// <param name="slot">The slot, which is <see cref="_slotCount" />.</param>
+    private void Place(string key, TomlNode? value, int slot)
+    {
         _values[slot] = value;
         _slotCount = slot + 1;
         if (_orderSlots is { } orderSlots)
@@ -446,7 +496,9 @@ public sealed partial class TomlObject
             for (int position = 0; position < count; position++)
             {
                 compacted[position] = _values[orderSlots[position]];
-                _slots[_order[position]] = position;
+
+                // Every removal looked its name up, so the map of names exists whenever a removal has left a slot empty.
+                _slots![_order[position]] = position;
             }
 
             _values = compacted;

@@ -75,23 +75,31 @@ public partial class TomlObjectTests
                 workers[worker] = new Thread(() =>
                 {
                     start.SignalAndWait();
-                    for (int i = 0; i < Tables; i++)
+                    try
                     {
-                        int table = (i + offset) % Tables;
-                        for (int member = 0; member < Members; member++)
+                        for (int i = 0; i < Tables; i++)
                         {
-                            string key = "m" + member.ToString(CultureInfo.InvariantCulture);
-                            long expected = (table * Members) + member;
-                            bool found = (offset % 3) switch
+                            int table = (i + offset) % Tables;
+                            for (int member = 0; member < Members; member++)
                             {
-                                0 => tables[table].TryGetValue(key, out TomlNode? value) && value!.GetValue<long>() == expected,
-                                1 => tables[table].ContainsKey(key) && tables[table][key]!.GetValue<long>() == expected,
-                                _ => tables[table].TryGetPropertyValue(key, out TomlNode? value) && value!.GetValue<long>() == expected,
-                            };
+                                string key = "m" + member.ToString(CultureInfo.InvariantCulture);
+                                long expected = (table * Members) + member;
+                                bool found = (offset % 3) switch
+                                {
+                                    0 => tables[table].TryGetValue(key, out TomlNode? value) && value!.GetValue<long>() == expected,
+                                    1 => tables[table].ContainsKey(key) && tables[table][key]!.GetValue<long>() == expected,
+                                    _ => tables[table].TryGetPropertyValue(key, out TomlNode? value) && value!.GetValue<long>() == expected,
+                                };
 
-                            if (!found)
-                                failures.Enqueue(string.Create(CultureInfo.InvariantCulture, $"round {round}, thread {offset}: t{table}.{key}"));
+                                if (!found)
+                                    failures.Enqueue(string.Create(CultureInfo.InvariantCulture, $"round {round}, thread {offset}: t{table}.{key}"));
+                            }
                         }
+                    }
+                    catch (Exception ex)
+                    {
+                        // A failure on a worker thread is reported by the test rather than ending the process.
+                        failures.Enqueue(string.Create(CultureInfo.InvariantCulture, $"round {round}, thread {offset}: {ex.GetType().Name}: {ex.Message}"));
                     }
                 });
                 workers[worker].Start();
