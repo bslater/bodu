@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Text;
 using Bodu.Text.Toml.Reader;
 
@@ -39,6 +40,51 @@ public sealed partial class TomlDocumentBuilderTests
         Assert.IsNull(keys[inline], "The second element.");
         Assert.AreEqual("b\u00e9", keys[inner]);
         builder.Release();
+    }
+
+    /// <summary>
+    /// Verifies that a build asked to decode keys leaves the root and every array element without a key even when the
+    /// rented buffer of decoded keys still holds keys from an earlier renter, which the shared pool allows.
+    /// </summary>
+    [TestMethod]
+    public void Build_WhenRentedKeysAreStale_ShouldLeaveEveryRowNoKeyNamesWithoutOne()
+    {
+        // The buffer is rented, filled and returned on this thread, so the build's own rent of a buffer of the same
+        // size takes it back from the thread's slot of the shared pool.
+        string?[] stale = ArrayPool<string?>.Shared.Rent(TomlDocumentBuilder.EstimateRowCapacity(0));
+        stale.AsSpan().Fill("stale");
+        ArrayPool<string?>.Shared.Return(stale);
+
+        var builder = new TomlDocumentBuilder(TomlSpecVersion.V1_0, TomlLimits.AbsoluteMaxDepth);
+        builder.Build("a = [1, \"two\", [3], { b = 4 }]\n"u8, decodeKeys: true, recordKeyOffsets: false);
+        try
+        {
+            if (!ReferenceEquals(stale, builder.KeyStrings))
+                Assert.Inconclusive("The shared pool handed the build another buffer.");
+
+            string?[] keys = builder.KeyStrings!;
+            TomlReaderRow[] rows = builder.Rows;
+            int array = rows[0].FirstChild;
+            int first = rows[array].FirstChild;
+            int second = rows[first].NextSibling;
+            int third = rows[second].NextSibling;
+            int fourth = rows[third].NextSibling;
+            int nested = rows[third].FirstChild;
+            int inner = rows[fourth].FirstChild;
+
+            Assert.IsNull(keys[0], "The root.");
+            Assert.AreEqual("a", keys[array]);
+            Assert.IsNull(keys[first], "The integer element.");
+            Assert.IsNull(keys[second], "The string element.");
+            Assert.IsNull(keys[third], "The array element.");
+            Assert.IsNull(keys[nested], "The element of the nested array.");
+            Assert.IsNull(keys[fourth], "The inline table element.");
+            Assert.AreEqual("b", keys[inner]);
+        }
+        finally
+        {
+            builder.Release();
+        }
     }
 
     /// <summary>
