@@ -1,5 +1,5 @@
 ﻿// ---------------------------------------------------------------------------------------------------------------
-// <copyright file="TomlSerializerOptionsTests.GetWriteRootConverter.cs" company="Bodu Pty. Ltd.">
+// <copyright file="TomlSerializerOptionsTests.GetRootConverter.cs" company="Bodu Pty. Ltd.">
 // Copyright (c) Bodu Pty. Ltd. All rights reserved.
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
@@ -14,7 +14,7 @@ using Bodu.Text.Toml.Writer;
 namespace Bodu.Text.Toml;
 
 /// <summary>
-/// Verifies that <see cref="TomlSerializerOptions.GetWriteRootConverter" /> returns the converter
+/// Verifies that <see cref="TomlSerializerOptions.GetRootConverter" /> returns the converter
 /// <see cref="TomlSerializerOptions.GetConverter" /> returns for each type of document root, however the types the
 /// serializer writes alternate and on however many threads, resolving each type once and allocating nothing once each
 /// type has been written.
@@ -33,7 +33,7 @@ public partial class TomlSerializerOptionsTests
     /// the options' cache of converters creates it.
     /// </summary>
     [TestMethod]
-    public void GetWriteRootConverter_WhenRootTypesAlternate_ShouldReturnEachTypesConverterAndResolveItOnce()
+    public void GetRootConverter_WhenRootTypesAlternate_ShouldReturnEachTypesConverterAndResolveItOnce()
     {
         TomlSerializerOptions options = CreateRootOptions(out CountingFactory factory);
         options.MakeReadOnly();
@@ -41,7 +41,7 @@ public partial class TomlSerializerOptionsTests
 
         foreach (int index in order)
         {
-            TomlConverter written = options.GetWriteRootConverter(s_rootTypes[index]);
+            TomlConverter written = options.GetRootConverter(s_rootTypes[index]);
             Assert.AreSame(options.GetConverter(s_rootTypes[index]), written, s_rootTypes[index].Name);
         }
 
@@ -53,7 +53,7 @@ public partial class TomlSerializerOptionsTests
     /// that type alone writes it.
     /// </summary>
     [TestMethod]
-    public void GetWriteRootConverter_WhenWritesAlternateRootTypes_ShouldWriteEachDocument()
+    public void GetRootConverter_WhenWritesAlternateRootTypes_ShouldWriteEachDocument()
     {
         TomlSerializerOptions options = CreateRootOptions(out _);
         object[] roots = [new RootFirst { A = 1 }, new Dictionary<string, int> { ["k"] = 2 }, new RootSecond { B = 3 }];
@@ -74,7 +74,7 @@ public partial class TomlSerializerOptionsTests
     /// document of their own root.
     /// </summary>
     [TestMethod]
-    public void GetWriteRootConverter_WhenManyThreadsWriteMixedRoots_ShouldWriteEachDocument()
+    public void GetRootConverter_WhenManyThreadsWriteMixedRoots_ShouldWriteEachDocument()
     {
         TomlSerializerOptions options = CreateRootOptions(out _);
         var failures = new ConcurrentBag<string>();
@@ -108,16 +108,16 @@ public partial class TomlSerializerOptionsTests
     /// them allocates nothing.
     /// </summary>
     [TestMethod]
-    public void GetWriteRootConverter_WhenEachRootTypeWasAskedFor_ShouldAllocateNothing()
+    public void GetRootConverter_WhenEachRootTypeWasAskedFor_ShouldAllocateNothing()
     {
         TomlSerializerOptions options = CreateRootOptions(out _);
         options.MakeReadOnly();
         foreach (Type type in s_rootTypes)
-            _ = options.GetWriteRootConverter(type);
+            _ = options.GetRootConverter(type);
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 1000; i++)
-            _ = options.GetWriteRootConverter(s_rootTypes[i % s_rootTypes.Length]);
+            _ = options.GetRootConverter(s_rootTypes[i % s_rootTypes.Length]);
 
         Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - before);
     }

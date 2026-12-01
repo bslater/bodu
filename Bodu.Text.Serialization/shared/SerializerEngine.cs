@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------------------------------------------
 // <copyright file="SerializerEngine.cs" company="Bodu Pty. Ltd.">
 // Copyright (c) Bodu Pty. Ltd. All rights reserved.
 // </copyright>
@@ -59,7 +59,7 @@ internal static class SerializerEngine
             // than from the deepest recursive frame.
             writer.BeginSerialization(state);
 
-            FormatConverter converter = options.GetWriteRootConverter(typeof(T));
+            FormatConverter converter = options.GetRootConverter(typeof(T));
             if (converter is TomlConverter<T> typed)
                 typed.WriteValue(writer, value, options);
             else
@@ -79,7 +79,7 @@ internal static class SerializerEngine
         var state = new FormatWriteStack();
         writer.AttachWriteStack(state);
 
-        FormatConverter converter = options.GetWriteRootConverter(typeof(T));
+        FormatConverter converter = options.GetRootConverter(typeof(T));
         converter.WriteAsObject(writer, value, options);
 
         state.ThrowIfFailed();
