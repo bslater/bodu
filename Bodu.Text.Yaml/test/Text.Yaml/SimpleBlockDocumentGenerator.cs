@@ -60,7 +60,17 @@ internal static class SimpleBlockDocumentGenerator
     [
         "k: v", "k:", "- v", "-", "- k: v", "- k:", "k: 1", "k: true", "k: null", "- 1", "k:  v", "k: v  ", "-  v", "k :v",
         "k: - v", "- - v", "k: v: w", "k: v #c", "#c", "k#: v", "k: a:b", "- a:b", "- a: b", "k:v", "v", "- ", "k: ", "k2: v",
-        "k3: v", "k: k: v",
+        "k3: v", "k: k: v", "---", "--- ", "--- v", "---v", "...", "... ", "... v", "....",
+    ];
+
+    /// <summary>The document start markers a document may begin with, each alone on its line or not.</summary>
+    private static readonly string[] s_startMarkers = ["---\n", "--- \n", "---\n\n", "--- v\n", "---v\n", "...\n"];
+
+    /// <summary>The lines a document may end with, from a document marker on: markers alone, markers with content after them, and markers another document follows.</summary>
+    private static readonly string[] s_endMarkers =
+    [
+        "---\n", "---", "--- \n", "--- v\n", "---\nk: v\n", "...\n", "...", "...  \n", "... v\n", "...\n---\n- v\n", "---v\n",
+        " ---\n", "....\n",
     ];
 
     /// <summary>
@@ -85,6 +95,14 @@ internal static class SimpleBlockDocumentGenerator
 
         if (random.Next(12) == 0)
             document += new string(' ', random.Next(1, 4));
+
+        // Document markers: a start marker before the root, and a marker that ends the document, which another document
+        // may follow.
+        if (random.Next(8) == 0)
+            document = s_startMarkers[random.Next(s_startMarkers.Length)] + document;
+
+        if (random.Next(8) == 0)
+            document = document.TrimEnd(' ') + (document.EndsWith('\n') ? string.Empty : "\n") + s_endMarkers[random.Next(s_endMarkers.Length)];
 
         if (random.Next(6) == 0)
             document = Mutate(random, document);

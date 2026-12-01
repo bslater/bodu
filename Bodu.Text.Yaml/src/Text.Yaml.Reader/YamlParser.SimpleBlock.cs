@@ -24,6 +24,8 @@ namespace Bodu.Text.Yaml.Reader;
 /// or number sign; a value begins as <see cref="IsPlainValueStart(int)" /> requires and holds no colon before a space
 /// and no number sign after one, and, as a sequence item, no colon before a space or the end of its line. A container
 /// nests by indentation as the general parse nests it, no deeper than the maximum depth, and no mapping repeats a key.
+/// A document start marker alone on its line may come before the root, and the document ends at the end of the input or
+/// at a line that begins with a document marker, as the general parse ends the first document of a stream.
 /// </para>
 /// <para>
 /// The reading is a recursive descent over lines, as the general parse is over bytes: <see cref="ReadSimpleMapping" />
@@ -128,14 +130,28 @@ internal sealed partial class YamlParser
     /// <see langword="false" />.
     /// </returns>
     /// <remarks>
-    /// The root is the mapping or sequence the first line that is not blank begins, at that line's column, and it ends
-    /// only at the end of the input: a line after it, at any column, is content after the document, which the general
-    /// parse rejects. An empty document is left to the general parse, which reads it as a null.
+    /// The root is the mapping or sequence the first line that is not blank begins, at that line's column, after a
+    /// document start marker alone on its line, if one comes first, as <see cref="SkipDirectivesAndDocumentStart" />
+    /// consumes it. The root ends only at the end of the input or at a line that begins with a document marker, where
+    /// <see cref="ParseDocument" /> ends the first document of a stream: any other line after it, at any column, is
+    /// content after the document, which the general parse rejects. An empty document is left to the general parse,
+    /// which reads it as a null.
     /// </remarks>
     private bool ScanSimpleBlock(ReadOnlySpan<byte> source)
     {
         SimpleBlockLine line = default;
         ReadSimpleContentLine(source, 0, ref line);
+        if (line.Kind == SimpleLineEnd && line.Start < source.Length)
+        {
+            // The first line that is not blank begins with a document marker, which begins the document when it is a
+            // start marker alone on its line; the document's lines then follow it.
+            int lineBreak = source[line.Start..].IndexOf((byte)'\n');
+            if (lineBreak < 0 || !IsSimpleDocumentStart(source, line.Start))
+                return false;
+
+            ReadSimpleContentLine(source, line.Start + lineBreak + 1, ref line);
+        }
+
         bool read = line.Kind switch
         {
             SimpleLineEntry => ReadSimpleMapping(source, ref line, 1, 0, -1),
@@ -143,7 +159,7 @@ internal sealed partial class YamlParser
             _ => false,
         };
 
-        if (!read || line.Kind != SimpleLineBlank)
+        if (!read || line.Kind != SimpleLineEnd)
             return false;
 
         _store.SetRowCount(_simpleRowCount);
@@ -156,9 +172,13 @@ internal sealed partial class YamlParser
     /// <param name="source">The document's source.</param>
     /// <param name="pos">The byte offset at which a line begins, at most the source length.</param>
     /// <param name="line">
-    /// The first line that is not blank, filled in; or, when only blank lines remain, a blank line that ends at the end
-    /// of the input.
+    /// The first line that is not blank, filled in, which is the end of the document when it begins with a document
+    /// marker that ends it; or, when only blank lines remain, the end of the document at the end of the input.
     /// </param>
+    /// <remarks>
+    /// The end of the document starts where the general parse's cursor stands when it finds the document ended: at the
+    /// marker, or at the end of the input.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void ReadSimpleContentLine(ReadOnlySpan<byte> source, int pos, ref SimpleBlockLine line)
     {
@@ -168,8 +188,15 @@ internal sealed partial class YamlParser
             if (pos > windowLimit || !ReadSimpleWindowLine(source, pos, ref line))
                 ReadSimpleLine(source, pos, ref line);
 
-            if (line.Kind != SimpleLineBlank || line.End == source.Length)
+            if (line.Kind != SimpleLineBlank)
                 return;
+
+            if (line.End == source.Length)
+            {
+                line.Kind = SimpleLineEnd;
+                line.Start = source.Length;
+                return;
+            }
 
             pos = line.End + 1;
         }
@@ -183,8 +210,7 @@ internal sealed partial class YamlParser
     /// <param name="source">The document's source.</param>
     /// <param name="line">
     /// The line of the mapping's first entry, an entry or an item whose content is an entry; when the method returns
-    /// <see langword="true" />, the first line after the mapping that is not blank, or a blank line at the end of the
-    /// input.
+    /// <see langword="true" />, the first line after the mapping that is not blank, or the end of the document.
     /// </param>
     /// <param name="depth">The mapping's nesting depth, the root's being one.</param>
     /// <param name="keyStart">The byte offset of the key that names the mapping, or zero for none.</param>
@@ -226,7 +252,7 @@ internal sealed partial class YamlParser
                 return false;
 
             // The next line is the mapping's next entry, at its column, or ends it, at a lesser one.
-            if (line.Kind == SimpleLineBlank)
+            if (line.Kind == SimpleLineEnd)
                 break;
 
             int column = line.Start - line.LineStart;
@@ -249,7 +275,7 @@ internal sealed partial class YamlParser
     /// <param name="source">The document's source.</param>
     /// <param name="line">
     /// The line of the sequence's first item; when the method returns <see langword="true" />, the first line after the
-    /// sequence that is not blank, or a blank line at the end of the input.
+    /// sequence that is not blank, or the end of the document.
     /// </param>
     /// <param name="depth">The sequence's nesting depth, the root's being one.</param>
     /// <param name="keyStart">The byte offset of the key that names the sequence, or zero for none.</param>
@@ -299,7 +325,7 @@ internal sealed partial class YamlParser
             // The next line is the sequence's next item, at its column, or ends it: an entry at its column, which the
             // parent mapping reads when the sequence is the value of the parent's key at the key's column, or any line at
             // a lesser one.
-            if (line.Kind == SimpleLineBlank)
+            if (line.Kind == SimpleLineEnd)
                 break;
 
             int column = line.Start - line.LineStart;
@@ -317,13 +343,13 @@ internal sealed partial class YamlParser
     /// <summary>
     /// Reads the value of an entry or item whose line holds nothing after its value indicator or dash: the container
     /// the next line begins when that line is indented further, or, for an entry, a sequence that begins at the key's
-    /// column (YAML 1.2.2 example 8.22); otherwise null, at the next line's first byte or the end of the input, as
+    /// column (YAML 1.2.2 example 8.22); otherwise null, at the next line's first byte or the end of the document, as
     /// <see cref="ParseMappingValue" /> and the item loop of <see cref="ParseBlockSequenceCore" /> read it.
     /// </summary>
     /// <param name="source">The document's source.</param>
     /// <param name="line">
-    /// The first line after the entry or item that is not blank, or a blank line at the end of the input; when the
-    /// method returns <see langword="true" />, the first such line after the value.
+    /// The first line after the entry or item that is not blank, or the end of the document; when the method returns
+    /// <see langword="true" />, the first such line after the value.
     /// </param>
     /// <param name="frame">The container that holds the entry or item.</param>
     /// <param name="indent">The column of the container's entries or items.</param>
@@ -348,7 +374,7 @@ internal sealed partial class YamlParser
         bool sequenceAtColumn)
     {
         int column = line.Start - line.LineStart;
-        if (line.Kind != SimpleLineBlank && (column > indent || (sequenceAtColumn && column == indent && line.Kind == SimpleLineItem)))
+        if (line.Kind != SimpleLineEnd && (column > indent || (sequenceAtColumn && column == indent && line.Kind == SimpleLineItem)))
         {
             int container = _simpleRowCount;
             bool read = line.Kind switch
@@ -364,8 +390,10 @@ internal sealed partial class YamlParser
             return read;
         }
 
+        // The null stands where the general parse's cursor stands: at the next line's first byte, at a document marker,
+        // or at the end of the input.
         int value = NewSimpleRow();
-        _simpleRows[value].SetPlainScalar(line.Kind == SimpleLineBlank ? source.Length : line.Start, YamlValueKind.Null, 0, 0, keyStart, keyLength);
+        _simpleRows[value].SetPlainScalar(line.Start, YamlValueKind.Null, 0, 0, keyStart, keyLength);
         AppendSimpleChild(ref frame, value);
         return true;
     }

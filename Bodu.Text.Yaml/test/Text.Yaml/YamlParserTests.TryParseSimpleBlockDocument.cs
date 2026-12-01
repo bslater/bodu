@@ -94,8 +94,6 @@ public partial class YamlParserTests
     [DataRow("x: q\r\n")]
     [DataRow("x: \u00e9\n")]
     [DataRow("x: \u007f\n")]
-    [DataRow("---\nx: q\n")]
-    [DataRow("...\n")]
     public void TryParseSimpleBlockDocument_WhenALateLineHoldsARejectedByte_ShouldDeclineBeforeWritingARow(string tail)
     {
         var document = new StringBuilder();
@@ -107,6 +105,80 @@ public partial class YamlParserTests
 
         Assert.IsFalse(read);
         Assert.IsEmpty(store.Rows, "A row was written before the document was declined.");
+    }
+
+    /// <summary>
+    /// Verifies that a document whose root follows a document start marker alone on its line, or ends at a line that
+    /// begins with a document marker, is read in one pass, under every option set, into the rows the general parse
+    /// produces for the first document of the stream, with a null that ends at a marker standing at the marker.
+    /// </summary>
+    /// <param name="document">The document, with <c>\n</c> for each line feed.</param>
+    [TestMethod]
+    [DataRow("---\na: 1")]
+    [DataRow("---\na: 1\n")]
+    [DataRow("---   \n\na:\n  - 1\n")]
+    [DataRow("\n\n---\n- a\n")]
+    [DataRow("a: 1\n---\nb: 2\n")]
+    [DataRow("a: 1\n--- x\n")]
+    [DataRow("a: 1\n---")]
+    [DataRow("a: 1\n--- \n...\n")]
+    [DataRow("a: 1\n...\n")]
+    [DataRow("a: 1\n...")]
+    [DataRow("a: 1\n...   \nb: c\n")]
+    [DataRow("a: 1\n\n...\n--- x\n")]
+    [DataRow("- a\n---\n- b\n")]
+    [DataRow("- a\n...\n- b\n")]
+    [DataRow("a:\n---\n")]
+    [DataRow("a:\n\n   \n...\n")]
+    [DataRow("-\n---\n")]
+    [DataRow("- k:\n...\n")]
+    [DataRow("  a: 1\n---\n")]
+    [DataRow("a:\n  b:\n    - 1\n---\n")]
+    [DataRow("---\na: 1\n---\nb: 2\n---\n")]
+    [DataRow("---\n- a\n...\n---\n- b\n")]
+    public void TryParseSimpleBlockDocument_WhenDocumentMarkersBeginOrEndTheDocument_ShouldReadTheRowsOfTheGeneralParse(string document)
+    {
+        Assert.IsTrue(AssertReadsAsGeneralParse(Encoding.UTF8.GetBytes(document), default, document), "The document was declined.");
+        _ = AssertReadsAsGeneralParseUnderEveryOption(document, document);
+    }
+
+    /// <summary>
+    /// Verifies that a document whose marker lines the general parse reads otherwise, or rejects, is declined, with
+    /// nothing left in the store: a start marker with content after it, a document empty after its start marker, an
+    /// end marker with content after it, a marker followed by another byte, and a marker that is indented.
+    /// </summary>
+    /// <param name="document">The document, with <c>\n</c> for each line feed.</param>
+    [TestMethod]
+    [DataRow("--- a\nb: 1\n")]
+    [DataRow("--- a: 1\n")]
+    [DataRow("--- - a\n- b\n")]
+    [DataRow("---x\na: 1\n")]
+    [DataRow("---\n")]
+    [DataRow("---")]
+    [DataRow("--- \n\n")]
+    [DataRow("---\n---\na: 1\n")]
+    [DataRow("---\n...\na: 1\n")]
+    [DataRow("...\na: 1\n")]
+    [DataRow("a: 1\n... x\n")]
+    [DataRow("a: 1\n...x\n")]
+    [DataRow("a: 1\n---x\n")]
+    [DataRow("a: 1\n....\n")]
+    [DataRow("a: 1\n ---\n")]
+    [DataRow("a: 1\n --- \n")]
+    [DataRow("a:\n  b: 1\n  ---\n")]
+    [DataRow("- a\n- ---\n")]
+    public void TryParseSimpleBlockDocument_WhenAMarkerLineIsReadOtherwise_ShouldDeclineAndLeaveNoRows(string document)
+    {
+        byte[] source = Encoding.UTF8.GetBytes(document);
+        foreach (YamlReaderOptions options in CrossCheckOptions)
+        {
+            YamlReaderStore store = CreateStore(source);
+            bool read = YamlParser.TryParseSimpleBlockDocument(
+                store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
+
+            Assert.IsFalse(read, $"The document was read under options with maximum depth {options.EffectiveMaxDepth}.");
+            Assert.AreEqual(0, store.RowCount);
+        }
     }
 
     /// <summary>
@@ -172,8 +244,6 @@ public partial class YamlParserTests
     [DataRow("a: >\n  x\n")]
     [DataRow("? a\n: 1\n")]
     [DataRow("%YAML 1.2\n---\na: 1\n")]
-    [DataRow("---\na: 1\n")]
-    [DataRow("a: 1\n...\n")]
     [DataRow("a: b\n  c\n")]
     [DataRow("- b\n  c\n")]
     [DataRow("a: b: c\n")]

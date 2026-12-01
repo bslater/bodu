@@ -39,6 +39,9 @@ internal sealed partial class YamlParser
     /// <summary>A line that is not in the simple block form.</summary>
     private const int SimpleLineOther = 3;
 
+    /// <summary>The end of the document: the end of the input, or a line that begins with a document marker that ends the document.</summary>
+    private const int SimpleLineEnd = 4;
+
     /// <summary>
     /// Reads a line byte by byte.
     /// </summary>
@@ -113,7 +116,7 @@ internal sealed partial class YamlParser
 
         if (!IsWordByte(first))
         {
-            line.Kind = SimpleLineOther;
+            line.Kind = start == lineStart && IsSimpleDocumentEnd(source, lineStart) ? SimpleLineEnd : SimpleLineOther;
             return;
         }
 
@@ -253,7 +256,7 @@ internal sealed partial class YamlParser
 
         if (!IsWordByte(first))
         {
-            line.Kind = SimpleLineOther;
+            line.Kind = start == 0 && IsSimpleDocumentEnd(source, lineStart) ? SimpleLineEnd : SimpleLineOther;
             return true;
         }
 
@@ -470,6 +473,58 @@ internal sealed partial class YamlParser
 
         mapping = false;
         return p;
+    }
+
+    /// <summary>
+    /// Determines whether the line at a byte offset is a document marker line that ends the document, as the general
+    /// parse's boundary test and its reading of an end marker's line decide: three dashes, followed by a space, a line
+    /// feed or the end of the input, or three dots, followed on their line by nothing but spaces.
+    /// </summary>
+    /// <param name="source">The document's source.</param>
+    /// <param name="lineStart">The byte offset at which the line begins.</param>
+    /// <returns><see langword="true" /> when the line ends the document.</returns>
+    /// <remarks>
+    /// <see cref="ParseDocument" /> reads the first document of a stream and nothing after it, so whatever follows a
+    /// start marker on its line belongs to the next document; the line of an end marker, though, may hold nothing else.
+    /// </remarks>
+    private static bool IsSimpleDocumentEnd(ReadOnlySpan<byte> source, int lineStart)
+    {
+        int after = lineStart + 3;
+        if (after > source.Length)
+            return false;
+
+        byte marker = source[lineStart];
+        if (marker is not ((byte)'-' or (byte)'.') || source[lineStart + 1] != marker || source[lineStart + 2] != marker)
+            return false;
+
+        if (after == source.Length || source[after] == (byte)'\n')
+            return true;
+
+        return source[after] == (byte)' ' && (marker == (byte)'-' || IsSimpleBlankRest(source, after));
+    }
+
+    /// <summary>
+    /// Determines whether the line at a byte offset is a document start marker alone on its line, which the general
+    /// parse consumes before the document's first node.
+    /// </summary>
+    /// <param name="source">The document's source.</param>
+    /// <param name="lineStart">The byte offset at which the line begins.</param>
+    /// <returns><see langword="true" /> when the line is three dashes followed by nothing but spaces.</returns>
+    private static bool IsSimpleDocumentStart(ReadOnlySpan<byte> source, int lineStart) =>
+        source.Length - lineStart >= 3 && source.Slice(lineStart, 3).SequenceEqual("---"u8) && IsSimpleBlankRest(source, lineStart + 3);
+
+    /// <summary>
+    /// Determines whether the rest of a line, from a byte offset, holds nothing but spaces.
+    /// </summary>
+    /// <param name="source">The document's source.</param>
+    /// <param name="offset">The byte offset, at most the source length.</param>
+    /// <returns><see langword="true" /> when only spaces lie between the offset and the line's end.</returns>
+    private static bool IsSimpleBlankRest(ReadOnlySpan<byte> source, int offset)
+    {
+        while (offset < source.Length && source[offset] == (byte)' ')
+            offset++;
+
+        return offset == source.Length || source[offset] == (byte)'\n';
     }
 
     /// <summary>

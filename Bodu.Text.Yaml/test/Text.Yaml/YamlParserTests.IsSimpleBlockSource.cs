@@ -52,7 +52,7 @@ public partial class YamlParserTests
 
     /// <summary>
     /// Verifies that a kernel of the prescan decides seeded sources of mixed lengths, mostly bytes the simple block form
-    /// holds with rejected bytes and marker lines sown among them, as the byte-by-byte reference decides them.
+    /// holds with rejected bytes sown among them, as the byte-by-byte reference decides them.
     /// </summary>
     /// <param name="kernelName">The name of the kernel.</param>
     [TestMethod]
@@ -85,9 +85,8 @@ public partial class YamlParserTests
     }
 
     /// <summary>
-    /// Verifies that a kernel of the prescan declines a source in which a line after the first begins with three dashes
-    /// or three dots, at any offset, and accepts one in which only the first line does, or in which the marker is not
-    /// at the start of its line.
+    /// Verifies that a kernel of the prescan leaves a line that begins with a document marker, at any offset, to the
+    /// line reading, which ends the document there.
     /// </summary>
     /// <param name="kernelName">The name of the kernel.</param>
     [TestMethod]
@@ -96,41 +95,32 @@ public partial class YamlParserTests
     [DataRow("Ssse3")]
     [DataRow("Avx2")]
     [DataRow("Avx512")]
-    public void IsSimpleBlockSource_WhenALineBeginsWithAMarker_ShouldDeclineUnlessItIsTheFirstLine(string kernelName)
+    public void IsSimpleBlockSource_WhenALineBeginsWithADocumentMarker_ShouldLeaveItToTheLineReading(string kernelName)
     {
         YamlParser.SimpleSourceKernel kernel = ParseSupportedPrescanKernel(kernelName);
-        foreach (string marker in (string[])["---", "..."])
+        foreach (string marker in (string[])["---", "...", "--- x", "...  "])
         {
             for (int before = 0; before < 140; before++)
             {
                 string prefix = new('k', before);
-                Assert.IsFalse(YamlParser.IsSimpleBlockSource(Encoding.ASCII.GetBytes(prefix + "\n" + marker + "\n"), kernel), $"{marker} after {before}");
-                Assert.IsFalse(YamlParser.IsSimpleBlockSource(Encoding.ASCII.GetBytes(prefix + "\n" + marker), kernel), $"{marker} at the end after {before}");
+                Assert.IsTrue(YamlParser.IsSimpleBlockSource(Encoding.ASCII.GetBytes(prefix + "\n" + marker + "\n"), kernel), $"{marker} after {before}");
+                Assert.IsTrue(YamlParser.IsSimpleBlockSource(Encoding.ASCII.GetBytes(prefix + "\n" + marker), kernel), $"{marker} at the end after {before}");
                 Assert.IsTrue(YamlParser.IsSimpleBlockSource(Encoding.ASCII.GetBytes(marker + "\n" + prefix), kernel), $"{marker} first, then {before}");
-                Assert.IsTrue(YamlParser.IsSimpleBlockSource(Encoding.ASCII.GetBytes(prefix + "\n " + marker + "\n"), kernel), $"indented {marker} after {before}");
-                Assert.IsTrue(YamlParser.IsSimpleBlockSource(Encoding.ASCII.GetBytes(prefix + "\n" + marker[..2] + "\n"), kernel), $"two of {marker} after {before}");
             }
         }
     }
 
     /// <summary>
-    /// Decides a source as the prescan decides it, a byte at a time: every byte held, and no line after the first that
-    /// begins with three dashes or three dots.
+    /// Decides a source as the prescan decides it, a byte at a time.
     /// </summary>
     /// <param name="source">The source.</param>
     /// <returns><see langword="true" /> when the source may be in the simple block form.</returns>
     private static bool IsSimpleBlockSourceReference(byte[] source)
     {
-        for (int i = 0; i < source.Length; i++)
+        foreach (byte b in source)
         {
-            if (IsRejectedByPrescan(source[i]))
+            if (IsRejectedByPrescan(b))
                 return false;
-
-            if (source[i] == '\n' && i + 3 < source.Length && source[i + 1] is (byte)'-' or (byte)'.'
-                && source[i + 2] == source[i + 1] && source[i + 3] == source[i + 1])
-            {
-                return false;
-            }
         }
 
         return true;

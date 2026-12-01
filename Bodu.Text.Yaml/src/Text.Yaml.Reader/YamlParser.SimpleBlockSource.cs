@@ -23,8 +23,7 @@ namespace Bodu.Text.Yaml.Reader;
 /// exclamation mark (an anchor, alias or tag), a number sign (a comment), a percent sign (a directive), a question mark
 /// (a complex key), a commercial at or grave accent (reserved indicators), and the backslash between the brackets. A
 /// plain scalar that merely contains one of them is declined with them; the general parse reads it as it always has. A
-/// line that begins with three dashes or three dots, which the line reading declines only when it reaches it, is found
-/// by a search for it after a line feed.
+/// line that begins with a document marker is the line reading's to decide, which ends the document there.
 /// </para>
 /// <para>
 /// A byte is classified by two lookups in tables of sixteen entries, one by its low four bits and one by its high four,
@@ -85,8 +84,8 @@ internal sealed partial class YamlParser
         };
 
     /// <summary>
-    /// Determines, through a named kernel, whether a source holds only bytes the simple block form may hold and no line
-    /// that marks the start or end of a document, so that the kernels can be held to one another.
+    /// Determines, through a named kernel, whether a source holds only bytes the simple block form may hold, so that
+    /// the kernels can be held to one another.
     /// </summary>
     /// <param name="source">The source.</param>
     /// <param name="kernel">The kernel, which the processor and runtime must support.</param>
@@ -94,9 +93,8 @@ internal sealed partial class YamlParser
     /// <see langword="true" /> when the source may be in the simple block form; otherwise <see langword="false" />.
     /// </returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="kernel" /> is not a kernel.</exception>
-    internal static bool IsSimpleBlockSource(ReadOnlySpan<byte> source, SimpleSourceKernel kernel)
-    {
-        bool bytes = kernel switch
+    internal static bool IsSimpleBlockSource(ReadOnlySpan<byte> source, SimpleSourceKernel kernel) =>
+        kernel switch
         {
             SimpleSourceKernel.Scalar => HoldsOnlySimpleBytesScalar(source),
             SimpleSourceKernel.Vector128 => HoldsOnlySimpleBytesVector128(source),
@@ -106,36 +104,20 @@ internal sealed partial class YamlParser
             _ => throw new ArgumentOutOfRangeException(nameof(kernel)),
         };
 
-        return bytes && HoldsNoDocumentMarkerLine(source);
-    }
-
     /// <summary>
-    /// Determines whether a source holds only bytes the simple block form may hold and no line that marks the start or
-    /// end of a document, so that a document the one-pass reading cannot read is declined before any row is written.
+    /// Determines whether a source holds only bytes the simple block form may hold, so that a document the one-pass
+    /// reading cannot read is declined before any row is written.
     /// </summary>
     /// <param name="source">The source.</param>
     /// <returns>
     /// <see langword="true" /> when the source may be in the simple block form; otherwise <see langword="false" />.
     /// </returns>
-    private static bool IsSimpleBlockSource(ReadOnlySpan<byte> source)
-    {
-        bool bytes = Vector512.IsHardwareAccelerated && Avx512BW.IsSupported ? HoldsOnlySimpleBytesAvx512(source)
-            : Avx2.IsSupported ? HoldsOnlySimpleBytesAvx2(source)
-            : Ssse3.IsSupported ? HoldsOnlySimpleBytesSsse3(source)
-            : Vector128.IsHardwareAccelerated ? HoldsOnlySimpleBytesVector128(source)
-            : HoldsOnlySimpleBytesScalar(source);
-
-        return bytes && HoldsNoDocumentMarkerLine(source);
-    }
-
-    /// <summary>
-    /// Determines whether no line after the first begins with three dashes or three dots, which the line reading
-    /// declines only when it reaches the line.
-    /// </summary>
-    /// <param name="source">The source.</param>
-    /// <returns><see langword="true" /> when no such line follows a line feed.</returns>
-    private static bool HoldsNoDocumentMarkerLine(ReadOnlySpan<byte> source) =>
-        source.IndexOf("\n---"u8) < 0 && source.IndexOf("\n..."u8) < 0;
+    private static bool IsSimpleBlockSource(ReadOnlySpan<byte> source) =>
+        Vector512.IsHardwareAccelerated && Avx512BW.IsSupported ? HoldsOnlySimpleBytesAvx512(source)
+        : Avx2.IsSupported ? HoldsOnlySimpleBytesAvx2(source)
+        : Ssse3.IsSupported ? HoldsOnlySimpleBytesSsse3(source)
+        : Vector128.IsHardwareAccelerated ? HoldsOnlySimpleBytesVector128(source)
+        : HoldsOnlySimpleBytesScalar(source);
 
     /// <summary>
     /// Determines whether a source holds only bytes the simple block form may hold, a byte at a time.
