@@ -40,6 +40,9 @@ internal readonly struct TypedConverter<T>
     private readonly YamlConverter<T>? _typed;
 #endif
 
+    /// <summary>The type <typeparamref name="T" />, which a read passes the converter as the type to convert, held so that code shared by the reference types does not look it up on every read.</summary>
+    private readonly Type _type;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="TypedConverter{T}" /> struct.
     /// </summary>
@@ -54,6 +57,7 @@ internal readonly struct TypedConverter<T>
 #elif YAML
         _typed = converter as YamlConverter<T>;
 #endif
+        _type = typeof(T);
     }
 
     /// <summary>
@@ -77,11 +81,16 @@ internal readonly struct TypedConverter<T>
     /// <param name="reader">The reader positioned on the value's first token.</param>
     /// <param name="options">The serializer options.</param>
     /// <returns>The value read.</returns>
+    /// <remarks>
+    /// The converter is passed <typeparamref name="T" /> as the type to convert, the instance <c>typeof</c> gives, read
+    /// from the field that holds it rather than from the type's runtime handle, which code shared by the reference
+    /// types would otherwise look up and convert on every read.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal T Read(ref FormatReader reader, FormatOptions options) =>
         _typed is not null
-            ? _typed.Read(ref reader, typeof(T), options)
-            : (T)_converter.ReadAsObject(ref reader, typeof(T), options)!;
+            ? _typed.Read(ref reader, _type, options)
+            : (T)_converter.ReadAsObject(ref reader, _type, options)!;
 
     /// <summary>
     /// Writes a value of <typeparamref name="T" /> to the writer.
