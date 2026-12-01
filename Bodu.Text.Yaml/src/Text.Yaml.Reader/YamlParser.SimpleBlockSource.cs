@@ -39,10 +39,12 @@ namespace Bodu.Text.Yaml.Reader;
 /// the low table for those low four bits. The x64 kernels look both tables up with a byte shuffle, sixteen, thirty-two
 /// or sixty-four bytes at a time, and a source of at least a vector's length is classified a vector at a time, its last
 /// vector overlapping the one before it, so that no byte is classified alone. A vector whose classes are all zero, the
-/// usual case, is passed at once; one with an opening bracket or brace or a carriage return has the bytes after its
-/// bytes compared with their partners. The portable kernel compares sixteen bytes at a time with the rejected and
-/// opening ranges, the carriage return among the control characters, and a source shorter than sixteen bytes is
-/// classified a byte at a time through a table of every byte value, without a branch per byte.
+/// usual case, is passed at once; one with an opening bracket or brace or a carriage return, the usual case of a
+/// document whose lines end in carriage returns, has the bytes one place on, loaded as a vector of their own, compared
+/// with their partners in the loop, and only the last vector, which has no byte after its last, is settled a byte at a
+/// time. The portable kernel compares sixteen bytes at a time with the rejected and opening ranges, the carriage return
+/// among the control characters, and settles a vector that holds one of them the same way; a source shorter than
+/// sixteen bytes is classified a byte at a time through a table of every byte value, without a branch per byte.
 /// </para>
 /// </remarks>
 internal sealed partial class YamlParser
@@ -55,6 +57,9 @@ internal sealed partial class YamlParser
 
     /// <summary>The bit of a byte's class that marks a carriage return, which the form holds only right before a line feed.</summary>
     private const byte SimpleCarriageReturnClass = 0x80;
+
+    /// <summary>The bits of a byte's class that mark a byte the form holds only right before its partner.</summary>
+    private const byte SimplePairClasses = SimpleOpenerClass | SimpleCarriageReturnClass;
 
     /// <summary>The scalar class of a byte the simple block form may not hold.</summary>
     private const byte SimpleRejectedByte = 1;
@@ -214,21 +219,28 @@ internal sealed partial class YamlParser
             return HoldsOnlySimpleBytesScalar(source);
 
         ref byte origin = ref MemoryMarshal.GetReference(source);
-        int shape = SimpleSourceLineFeeds;
+        Vector128<byte> carriageReturns = Vector128<byte>.Zero;
         int last = length - Vector128<byte>.Count;
         for (int i = 0; i < last; i += Vector128<byte>.Count)
         {
-            if (HasNonSimpleOrPairedByte(Vector128.LoadUnsafe(ref origin, (nuint)i)))
+            Vector128<byte> bytes = Vector128.LoadUnsafe(ref origin, (nuint)i);
+            Vector128<byte> found = NonSimpleOrPairedBytes(bytes);
+            if (found != Vector128<byte>.Zero)
             {
-                int found = HoldsSimplePairs(source, i, i + Vector128<byte>.Count);
-                if (found == SimpleSourceDeclined)
+                // A byte that opens a pair, a carriage return or an opening bracket or brace, is settled by the byte
+                // after it, one place on in the source; every other byte found is rejected.
+                Vector128<byte> returns = Vector128.Equals(bytes, Vector128.Create((byte)'\r'));
+                Vector128<byte> pairs = returns | Vector128.Equals(bytes & Vector128.Create((byte)0xDF), Vector128.Create((byte)'['));
+                Vector128<byte> next = Vector128.LoadUnsafe(ref origin, (nuint)i + 1);
+                if (Vector128.AndNot(found, pairs & Vector128.Equals(next, SimplePartners(bytes))) != Vector128<byte>.Zero)
                     return SimpleSourceDeclined;
 
-                shape |= found;
+                carriageReturns |= returns;
             }
         }
 
-        return HasNonSimpleOrPairedByte(Vector128.LoadUnsafe(ref origin, (nuint)last))
+        int shape = carriageReturns == Vector128<byte>.Zero ? SimpleSourceLineFeeds : SimpleSourceCarriageReturns;
+        return NonSimpleOrPairedBytes(Vector128.LoadUnsafe(ref origin, (nuint)last)) != Vector128<byte>.Zero
             ? CombineSimpleShapes(shape, HoldsSimplePairs(source, last, length))
             : shape;
     }
@@ -251,7 +263,7 @@ internal sealed partial class YamlParser
         ref byte origin = ref MemoryMarshal.GetReference(source);
         Vector128<byte> low = SimpleLowNibbleClasses();
         Vector128<byte> high = SimpleHighNibbleClasses();
-        int shape = SimpleSourceLineFeeds;
+        Vector128<byte> paired = Vector128<byte>.Zero;
         int last = length - Vector128<byte>.Count;
         for (int i = 0; i < last; i += Vector128<byte>.Count)
         {
@@ -259,15 +271,18 @@ internal sealed partial class YamlParser
             Vector128<byte> classes = ClassifySimpleBytes(bytes, low, high);
             if (classes != Vector128<byte>.Zero)
             {
-                int found = HoldsSimplePairs(ref origin, i, bytes, classes);
-                if (found == SimpleSourceDeclined)
+                // A byte that opens a pair is settled by the byte after it, one place on in the source, which a vector
+                // not at the source's end can load; every other class is a rejected byte.
+                Vector128<byte> next = Vector128.LoadUnsafe(ref origin, (nuint)i + 1);
+                if (Vector128.AndNot(classes, Vector128.Equals(next, SimplePartners(bytes)) & Vector128.Create(SimplePairClasses)) != Vector128<byte>.Zero)
                     return SimpleSourceDeclined;
 
-                shape |= found;
+                paired |= classes;
             }
         }
 
         Vector128<byte> lastClasses = ClassifySimpleBytes(Vector128.LoadUnsafe(ref origin, (nuint)last), low, high);
+        int shape = SimpleSourceShape(paired);
         return lastClasses == Vector128<byte>.Zero ? shape : CombineSimpleShapes(shape, HoldsSimplePairs(source, last, lastClasses));
     }
 
@@ -289,7 +304,7 @@ internal sealed partial class YamlParser
         ref byte origin = ref MemoryMarshal.GetReference(source);
         Vector256<byte> low = Vector256.Create(SimpleLowNibbleClasses(), SimpleLowNibbleClasses());
         Vector256<byte> high = Vector256.Create(SimpleHighNibbleClasses(), SimpleHighNibbleClasses());
-        int shape = SimpleSourceLineFeeds;
+        Vector256<byte> paired = Vector256<byte>.Zero;
         int last = length - Vector256<byte>.Count;
         for (int i = 0; i < last; i += Vector256<byte>.Count)
         {
@@ -297,15 +312,18 @@ internal sealed partial class YamlParser
             Vector256<byte> classes = ClassifySimpleBytes(bytes, low, high);
             if (classes != Vector256<byte>.Zero)
             {
-                int found = HoldsSimplePairs(ref origin, i, bytes, classes);
-                if (found == SimpleSourceDeclined)
+                // A byte that opens a pair is settled by the byte after it, one place on in the source, which a vector
+                // not at the source's end can load; every other class is a rejected byte.
+                Vector256<byte> next = Vector256.LoadUnsafe(ref origin, (nuint)i + 1);
+                if (Vector256.AndNot(classes, Vector256.Equals(next, SimplePartners(bytes)) & Vector256.Create(SimplePairClasses)) != Vector256<byte>.Zero)
                     return SimpleSourceDeclined;
 
-                shape |= found;
+                paired |= classes;
             }
         }
 
         Vector256<byte> lastClasses = ClassifySimpleBytes(Vector256.LoadUnsafe(ref origin, (nuint)last), low, high);
+        int shape = SimpleSourceShape(paired);
         return lastClasses == Vector256<byte>.Zero ? shape : CombineSimpleShapes(shape, HoldsSimplePairs(source, last, lastClasses));
     }
 
@@ -330,7 +348,7 @@ internal sealed partial class YamlParser
         Vector256<byte> highHalf = Vector256.Create(SimpleHighNibbleClasses(), SimpleHighNibbleClasses());
         Vector512<byte> low = Vector512.Create(lowHalf, lowHalf);
         Vector512<byte> high = Vector512.Create(highHalf, highHalf);
-        int shape = SimpleSourceLineFeeds;
+        Vector512<byte> paired = Vector512<byte>.Zero;
         int last = length - Vector512<byte>.Count;
         for (int i = 0; i < last; i += Vector512<byte>.Count)
         {
@@ -338,93 +356,19 @@ internal sealed partial class YamlParser
             Vector512<byte> classes = ClassifySimpleBytes(bytes, low, high);
             if (classes != Vector512<byte>.Zero)
             {
-                int found = HoldsSimplePairs(ref origin, i, bytes, classes);
-                if (found == SimpleSourceDeclined)
+                // A byte that opens a pair is settled by the byte after it, one place on in the source, which a vector
+                // not at the source's end can load; every other class is a rejected byte.
+                Vector512<byte> next = Vector512.LoadUnsafe(ref origin, (nuint)i + 1);
+                if (Vector512.AndNot(classes, Vector512.Equals(next, SimplePartners(bytes)) & Vector512.Create(SimplePairClasses)) != Vector512<byte>.Zero)
                     return SimpleSourceDeclined;
 
-                shape |= found;
+                paired |= classes;
             }
         }
 
         Vector512<byte> lastClasses = ClassifySimpleBytes(Vector512.LoadUnsafe(ref origin, (nuint)last), low, high);
+        int shape = SimpleSourceShape(paired);
         return lastClasses == Vector512<byte>.Zero ? shape : CombineSimpleShapes(shape, HoldsSimplePairs(source, last, lastClasses));
-    }
-
-    /// <summary>
-    /// Settles sixteen bytes of a source that is not at its end, whose classes are not all zero: none may be rejected,
-    /// and each opening bracket or brace must be followed by its closing one, and each carriage return by a line feed.
-    /// </summary>
-    /// <param name="origin">A reference to the source's first byte.</param>
-    /// <param name="at">The offset of the bytes, at least seventeen bytes before the source's end.</param>
-    /// <param name="bytes">The bytes.</param>
-    /// <param name="classes">Their classes.</param>
-    /// <returns>
-    /// <see cref="SimpleSourceDeclined" /> when the bytes are not in the form; otherwise
-    /// <see cref="SimpleSourceLineFeeds" />, or <see cref="SimpleSourceCarriageReturns" /> when they hold a carriage
-    /// return.
-    /// </returns>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int HoldsSimplePairs(ref byte origin, int at, Vector128<byte> bytes, Vector128<byte> classes)
-    {
-        if ((classes & Vector128.Create(SimpleRejectedClasses)) != Vector128<byte>.Zero)
-            return SimpleSourceDeclined;
-
-        Vector128<byte> next = Vector128.LoadUnsafe(ref origin, (nuint)at + 1);
-        return Vector128.AndNot(classes, Vector128.Equals(next, SimplePartners(bytes))) == Vector128<byte>.Zero
-            ? SimpleSourceShape(classes)
-            : SimpleSourceDeclined;
-    }
-
-    /// <summary>
-    /// Settles thirty-two bytes of a source that is not at its end, whose classes are not all zero: none may be
-    /// rejected, and each opening bracket or brace must be followed by its closing one, and each carriage return by a
-    /// line feed.
-    /// </summary>
-    /// <param name="origin">A reference to the source's first byte.</param>
-    /// <param name="at">The offset of the bytes, at least thirty-three bytes before the source's end.</param>
-    /// <param name="bytes">The bytes.</param>
-    /// <param name="classes">Their classes.</param>
-    /// <returns>
-    /// <see cref="SimpleSourceDeclined" /> when the bytes are not in the form; otherwise
-    /// <see cref="SimpleSourceLineFeeds" />, or <see cref="SimpleSourceCarriageReturns" /> when they hold a carriage
-    /// return.
-    /// </returns>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int HoldsSimplePairs(ref byte origin, int at, Vector256<byte> bytes, Vector256<byte> classes)
-    {
-        if ((classes & Vector256.Create(SimpleRejectedClasses)) != Vector256<byte>.Zero)
-            return SimpleSourceDeclined;
-
-        Vector256<byte> next = Vector256.LoadUnsafe(ref origin, (nuint)at + 1);
-        return Vector256.AndNot(classes, Vector256.Equals(next, SimplePartners(bytes))) == Vector256<byte>.Zero
-            ? SimpleSourceShape(classes)
-            : SimpleSourceDeclined;
-    }
-
-    /// <summary>
-    /// Settles sixty-four bytes of a source that is not at its end, whose classes are not all zero: none may be
-    /// rejected, and each opening bracket or brace must be followed by its closing one, and each carriage return by a
-    /// line feed.
-    /// </summary>
-    /// <param name="origin">A reference to the source's first byte.</param>
-    /// <param name="at">The offset of the bytes, at least sixty-five bytes before the source's end.</param>
-    /// <param name="bytes">The bytes.</param>
-    /// <param name="classes">Their classes.</param>
-    /// <returns>
-    /// <see cref="SimpleSourceDeclined" /> when the bytes are not in the form; otherwise
-    /// <see cref="SimpleSourceLineFeeds" />, or <see cref="SimpleSourceCarriageReturns" /> when they hold a carriage
-    /// return.
-    /// </returns>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int HoldsSimplePairs(ref byte origin, int at, Vector512<byte> bytes, Vector512<byte> classes)
-    {
-        if ((classes & Vector512.Create(SimpleRejectedClasses)) != Vector512<byte>.Zero)
-            return SimpleSourceDeclined;
-
-        Vector512<byte> next = Vector512.LoadUnsafe(ref origin, (nuint)at + 1);
-        return Vector512.AndNot(classes, Vector512.Equals(next, SimplePartners(bytes))) == Vector512<byte>.Zero
-            ? SimpleSourceShape(classes)
-            : SimpleSourceDeclined;
     }
 
     /// <summary>
@@ -547,7 +491,7 @@ internal sealed partial class YamlParser
         last == SimpleSourceDeclined ? SimpleSourceDeclined : shape | last;
 
     /// <summary>
-    /// Returns the prescan's decision on sixteen bytes in the form, from their classes.
+    /// Returns the prescan's decision on bytes in the form, from their classes, sixteen at a time or combined.
     /// </summary>
     /// <param name="classes">The classes.</param>
     /// <returns>
@@ -559,7 +503,7 @@ internal sealed partial class YamlParser
         (classes & Vector128.Create(SimpleCarriageReturnClass)) == Vector128<byte>.Zero ? SimpleSourceLineFeeds : SimpleSourceCarriageReturns;
 
     /// <summary>
-    /// Returns the prescan's decision on thirty-two bytes in the form, from their classes.
+    /// Returns the prescan's decision on bytes in the form, from their classes, thirty-two at a time or combined.
     /// </summary>
     /// <param name="classes">The classes.</param>
     /// <returns>
@@ -571,7 +515,7 @@ internal sealed partial class YamlParser
         (classes & Vector256.Create(SimpleCarriageReturnClass)) == Vector256<byte>.Zero ? SimpleSourceLineFeeds : SimpleSourceCarriageReturns;
 
     /// <summary>
-    /// Returns the prescan's decision on sixty-four bytes in the form, from their classes.
+    /// Returns the prescan's decision on bytes in the form, from their classes, sixty-four at a time or combined.
     /// </summary>
     /// <param name="classes">The classes.</param>
     /// <returns>
@@ -693,14 +637,14 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
-    /// Determines whether sixteen bytes hold a byte the simple block form may not hold or a byte that opens a pair, by
+    /// Finds, among sixteen bytes, each byte the simple block form may not hold and each byte that opens a pair, by
     /// comparing them with the rejected and opening ranges, which hold the carriage return among the control
     /// characters.
     /// </summary>
     /// <param name="bytes">The bytes.</param>
-    /// <returns><see langword="true" /> when one of the bytes is rejected or opens a pair.</returns>
+    /// <returns>The mask of the bytes found, all of whose bits are set for each one.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool HasNonSimpleOrPairedByte(Vector128<byte> bytes)
+    private static Vector128<byte> NonSimpleOrPairedBytes(Vector128<byte> bytes)
     {
         Vector128<byte> two = Vector128.Create((byte)2);
         Vector128<byte> found = Vector128.AndNot(
@@ -713,6 +657,6 @@ internal sealed partial class YamlParser
             | Vector128.Equals(bytes, Vector128.Create((byte)'|'))
             | Vector128.Equals(bytes, Vector128.Create((byte)'*'))
             | Vector128.Equals(bytes, Vector128.Create((byte)'`'));
-        return found != Vector128<byte>.Zero;
+        return found;
     }
 }
