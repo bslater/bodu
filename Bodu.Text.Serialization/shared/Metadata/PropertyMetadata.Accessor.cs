@@ -5,6 +5,9 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
+#if YAML || TOML
+using System.Runtime.CompilerServices;
+#endif
 using Bodu.Text.Serialization;
 #if BENCODE
 using Bodu.Text.Bencode.Serialization.Converters;
@@ -71,6 +74,11 @@ internal sealed partial class PropertyMetadata
         /// <summary>Whether the member's converter writes every value as one scalar, which records no failure, so the member's path segment is never read.</summary>
         private readonly bool _writesScalar;
 #endif
+#if YAML || TOML
+
+        /// <summary>Whether the member's converter is the library's converter of a string, a Boolean, a double or an integer of at most 64 bits, or of a nullable one of those value types, whose write is a single call of the writer, which the member then makes itself.</summary>
+        private readonly bool _writesDirectly;
+#endif
 
         /// <summary>
         /// Initializes a new instance of the <see cref="Accessor{TValue}" /> class.
@@ -83,6 +91,9 @@ internal sealed partial class PropertyMetadata
             _converter = new TypedConverter<TValue>(converter);
 #if YAML
             _writesScalar = converter.WritesScalar;
+#endif
+#if YAML || TOML
+            _writesDirectly = WritesDirectly(converter);
 #endif
         }
 
@@ -109,6 +120,12 @@ internal sealed partial class PropertyMetadata
             else
                 writer.WritePropertyName(property.WireName);
 
+            if (_writesDirectly)
+            {
+                WriteDirectly(writer, value);
+                return true;
+            }
+
             // The path is read only when a failure is recorded, which a value written as one scalar never records, so
             // such a member's segment is neither pushed nor popped.
             if (_writesScalar)
@@ -126,7 +143,10 @@ internal sealed partial class PropertyMetadata
                 state?.PopPath();
 #else
             writer.WritePropertyName(property.WireName);
-            _converter.Write(writer, value, options);
+            if (_writesDirectly)
+                WriteDirectly(writer, value);
+            else
+                _converter.Write(writer, value, options);
 
             // A failure recorded while the value was written takes the member's name onto its path as the write
             // unwinds; the caller then stops the write.
@@ -137,6 +157,177 @@ internal sealed partial class PropertyMetadata
 
             return true;
         }
+
+#if YAML || TOML
+        /// <summary>
+        /// Determines whether a converter is the library's converter of <typeparamref name="TValue" /> whose write is a
+        /// single call of the writer: of a string, a Boolean, a double or an integer of at most 64 bits, or of a
+        /// nullable one of those value types, whose underlying converter is the library's.
+        /// </summary>
+        /// <param name="converter">The member's converter.</param>
+        /// <returns>
+        /// <see langword="true" /> when <see cref="WriteDirectly" /> writes every value as the converter would;
+        /// otherwise <see langword="false" />.
+        /// </returns>
+        /// <remarks>
+        /// Every converter of the caller's, and every converter of the library's that does more than call the writer
+        /// once, is called as before.
+        /// </remarks>
+        private static bool WritesDirectly(FormatConverter converter)
+        {
+            Type type = typeof(TValue);
+            if (Nullable.GetUnderlyingType(type) is { } underlying)
+            {
+                // The nullable converter writes a value that is not null through its underlying converter.
+                return converter.GetType() == typeof(NullableConverter<>).MakeGenericType(underlying)
+                    && converter is IUnderlyingConverter wrapper
+                    && WritesDirectly(wrapper.UnderlyingConverter, underlying);
+            }
+
+            return WritesDirectly(converter, type);
+        }
+
+        /// <summary>
+        /// Determines whether a converter is the library's converter of a type whose write is a single call of the
+        /// writer: a string, a Boolean, a double or an integer of at most 64 bits.
+        /// </summary>
+        /// <param name="converter">The converter.</param>
+        /// <param name="type">The type it converts.</param>
+        /// <returns>
+        /// <see langword="true" /> when the converter is exactly the library's converter of <paramref name="type" />,
+        /// and that is one of those types; otherwise <see langword="false" />.
+        /// </returns>
+        private static bool WritesDirectly(FormatConverter converter, Type type)
+        {
+            Type converterType = converter.GetType();
+            if (converterType == typeof(StringConverter))
+                return type == typeof(string);
+
+            if (converterType == typeof(BooleanConverter))
+                return type == typeof(bool);
+
+            if (converterType == typeof(DoubleConverter))
+                return type == typeof(double);
+
+            return converterType.IsGenericType
+                && converterType.GetGenericTypeDefinition() == typeof(IntegerConverter<>)
+                && converterType.GetGenericArguments()[0] == type
+                && (type == typeof(int) || type == typeof(long) || type == typeof(short) || type == typeof(uint)
+                    || type == typeof(ushort) || type == typeof(byte) || type == typeof(sbyte));
+        }
+
+        /// <summary>
+        /// Writes a value as the member's converter writes it through its typed write: nothing once a failure has been
+        /// recorded, the null scalar for a value that is <see langword="null" /> (in YAML; the other formats omit such
+        /// a member before its key), and otherwise the one call of the writer the converter makes.
+        /// </summary>
+        /// <param name="writer">The destination writer, with the member's key pending.</param>
+        /// <param name="value">The member value.</param>
+        /// <remarks>
+        /// Only a member whose converter <see cref="WritesDirectly(FormatConverter)" /> accepts is written here, so
+        /// <typeparamref name="TValue" /> is a string, a Boolean, a double or an integer of at most 64 bits, or a
+        /// nullable one of those value types, and each test of it below is a constant once the method is compiled for a
+        /// value type.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void WriteDirectly(FormatWriter writer, TValue value)
+        {
+            if (writer.WriteStack is { HasFailure: true })
+                return;
+
+#if YAML
+            if (value is null)
+            {
+                writer.WriteNull();
+                return;
+            }
+#endif
+
+            // Among reference types only a string is written here, and never a null one: YAML has written the null scalar
+            // for it above, and the other formats omit a member whose value is null.
+            if (!typeof(TValue).IsValueType)
+                writer.WriteString(Unsafe.As<string>(value)!);
+            else if (typeof(TValue) == typeof(bool))
+                writer.WriteBoolean(Unsafe.As<TValue, bool>(ref value));
+            else if (typeof(TValue) == typeof(bool?))
+                writer.WriteBoolean(Unsafe.As<TValue, bool?>(ref value).GetValueOrDefault());
+            else if (typeof(TValue) == typeof(double))
+                WriteDouble(writer, Unsafe.As<TValue, double>(ref value));
+            else if (typeof(TValue) == typeof(double?))
+                WriteDouble(writer, Unsafe.As<TValue, double?>(ref value).GetValueOrDefault());
+            else
+                writer.WriteInteger(ToInt64(value));
+        }
+
+        /// <summary>
+        /// Writes a floating-point value through the writer member the format's double converter calls.
+        /// </summary>
+        /// <param name="writer">The destination writer.</param>
+        /// <param name="value">The value.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void WriteDouble(FormatWriter writer, double value)
+        {
+#if YAML
+            writer.WriteDouble(value);
+#else
+            writer.WriteFloat(value);
+#endif
+        }
+
+        /// <summary>
+        /// Widens an integer of at most 64 bits, or a nullable one that has a value, to a 64-bit integer.
+        /// </summary>
+        /// <param name="value">The value, of one of those types.</param>
+        /// <returns>The value as a 64-bit integer.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static long ToInt64(TValue value)
+        {
+            if (typeof(TValue) == typeof(int))
+                return Unsafe.As<TValue, int>(ref value);
+
+            if (typeof(TValue) == typeof(int?))
+                return Unsafe.As<TValue, int?>(ref value).GetValueOrDefault();
+
+            if (typeof(TValue) == typeof(long))
+                return Unsafe.As<TValue, long>(ref value);
+
+            if (typeof(TValue) == typeof(long?))
+                return Unsafe.As<TValue, long?>(ref value).GetValueOrDefault();
+
+            if (typeof(TValue) == typeof(short))
+                return Unsafe.As<TValue, short>(ref value);
+
+            if (typeof(TValue) == typeof(short?))
+                return Unsafe.As<TValue, short?>(ref value).GetValueOrDefault();
+
+            if (typeof(TValue) == typeof(uint))
+                return Unsafe.As<TValue, uint>(ref value);
+
+            if (typeof(TValue) == typeof(uint?))
+                return Unsafe.As<TValue, uint?>(ref value).GetValueOrDefault();
+
+            if (typeof(TValue) == typeof(ushort))
+                return Unsafe.As<TValue, ushort>(ref value);
+
+            if (typeof(TValue) == typeof(ushort?))
+                return Unsafe.As<TValue, ushort?>(ref value).GetValueOrDefault();
+
+            if (typeof(TValue) == typeof(byte))
+                return Unsafe.As<TValue, byte>(ref value);
+
+            if (typeof(TValue) == typeof(byte?))
+                return Unsafe.As<TValue, byte?>(ref value).GetValueOrDefault();
+
+            if (typeof(TValue) == typeof(sbyte))
+                return Unsafe.As<TValue, sbyte>(ref value);
+
+            if (typeof(TValue) == typeof(sbyte?))
+                return Unsafe.As<TValue, sbyte?>(ref value).GetValueOrDefault();
+
+            // No other type is written as an integer here: WritesDirectly admits none.
+            return 0;
+        }
+#endif
 
         /// <summary>
         /// Determines whether a member value is omitted from the output, applying the member's own ignore condition

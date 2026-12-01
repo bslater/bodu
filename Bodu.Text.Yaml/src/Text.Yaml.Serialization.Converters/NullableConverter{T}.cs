@@ -17,7 +17,7 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// </summary>
 /// <typeparam name="T">The underlying value type.</typeparam>
 internal sealed class NullableConverter<T>
-    : YamlConverter<T?>
+    : YamlConverter<T?>, IUnderlyingConverter
     where T : struct
 {
     /// <summary>The converter for the underlying type.</summary>
@@ -51,4 +51,11 @@ internal sealed class NullableConverter<T>
 
     /// <inheritdoc />
     internal override bool WritesScalar => _inner.Converter.WritesScalar;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A member of the nullable type consults it to write a value that is not <see langword="null" /> as this converter
+    /// writes it.
+    /// </remarks>
+    YamlConverter IUnderlyingConverter.UnderlyingConverter => _inner.Converter;
 }
