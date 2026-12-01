@@ -303,26 +303,30 @@ Its additions, each on an existing type or beside one:
   converter engine annotates its reflection where it happens.
 
 Its speed-ups, none of which changes a result, an error or a byte of
-output:
+output except through a destination that returns shorter spans than it
+was asked for:
 
 - **TOML, YAML and Bencode.** The shared converter engine reads an
   object's members, typed, into buffers kept per thread and assigns them
   through one compiled delegate per type, writes them through typed
   accessors, and matches each key on its UTF-8 bytes, as Bencode and TOML
-  match enumeration names. The writers keep their state per thread and
-  render straight to UTF-8, and Bencode writes a dictionary's keys in
-  order where it can rather than sorting them, so a serializer write
-  allocates nothing. The document models hold their rows unmanaged in
-  reused stores and decode a string or key when it is read, each distinct
-  key once a parse, and the readers scan runs of plain bytes, comments,
-  flow scalars, and Bencode lengths and integers in one pass. YAML reads
-  a document of plain block mappings and sequences, the form its
-  serializer writes when no value needs quoting, in one pass in front of
-  its general parser; TOML reads a document of plain key/value pairs
-  straight into an object whose members are built-in scalars; and both
-  read their commonest numbers and dates by exact fast paths that leave
-  every other spelling to the general code. Code the
-  three formats repeated (the object, collection and dictionary
+  match enumeration names; arrays and lists are sized from the element
+  count the reader already holds. The writers keep their state per
+  thread and render straight to UTF-8, a YAML line or TOML level in
+  place, and Bencode writes a dictionary's keys in order where it can
+  rather than sorting them, so a serializer write allocates nothing. The
+  document models hold their rows unmanaged in reused stores and decode a
+  string or key when it is read, each distinct key once a parse, and the
+  readers scan runs of plain bytes, comments, flow scalars, TOML keys and
+  strings, and Bencode lengths and integers in one pass. YAML reads a
+  document of block mappings and sequences in one pass in front of its
+  general parser, with plain and one-line quoted scalars, comments,
+  document markers, empty collections, and LF or CRLF line breaks; TOML
+  reads a document of plain key/value pairs straight into an object
+  whose members are built-in scalars, and builds its node tree straight
+  from its rows; and both read their commonest numbers and dates by
+  exact fast paths that leave every other spelling to the general code.
+  Code the three formats repeated (the object, collection and dictionary
   converters' binding, the public converter bases, the write stack, the
   Bencode and TOML document enumerators and node array, and the TOML and
   YAML key cache) moved into `Bodu.Text.Serialization/shared/`.
