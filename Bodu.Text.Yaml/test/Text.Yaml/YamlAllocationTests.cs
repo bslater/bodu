@@ -38,6 +38,12 @@ public sealed class YamlAllocationTests
     private const int SerializeCallCount = 20;
 
     /// <summary>
+    /// The most runs of <see cref="SerializeCallCount" /> calls the per-value allocation test measures for a row count,
+    /// of which it keeps the least.
+    /// </summary>
+    private const int SerializeMeasureAttempts = 3;
+
+    /// <summary>
     /// Verifies that a parsed node takes forty bytes of row, its anchor and tag being held apart from the row and its
     /// container and alias links sharing the scalar payload, so that a document's rows take forty bytes a node.
     /// </summary>
@@ -261,14 +267,37 @@ public sealed class YamlAllocationTests
 
     /// <summary>
     /// Measures the bytes allocated by serializing a value a number of times into a destination reset before each call,
-    /// after warm-up calls.
+    /// after warm-up calls, as the least of up to <see cref="SerializeMeasureAttempts" /> runs.
+    /// </summary>
+    /// <typeparam name="T">The type of the value.</typeparam>
+    /// <param name="output">The destination.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="calls">The number of measured calls in each run.</param>
+    /// <returns>The bytes allocated on the current thread by the run of the measured calls that allocated least.</returns>
+    /// <remarks>
+    /// An allocation per value or per call appears in every run, whereas one the thread makes once, such as a buffer the
+    /// shared array pool gave back in a collection and must allocate again, appears in one run only, so the least of the
+    /// runs counts what serializing allocates and nothing else. A run that allocates nothing ends the measurement.
+    /// </remarks>
+    private static long MeasureSerializeCalls<T>(ArrayBufferWriter<byte> output, T value, int calls)
+    {
+        long least = long.MaxValue;
+        for (int attempt = 0; attempt < SerializeMeasureAttempts && least > 0; attempt++)
+            least = Math.Min(least, MeasureSerializeRun(output, value, calls));
+
+        return least;
+    }
+
+    /// <summary>
+    /// Measures the bytes allocated by one run of serializing a value a number of times into a destination reset before
+    /// each call, after warm-up calls.
     /// </summary>
     /// <typeparam name="T">The type of the value.</typeparam>
     /// <param name="output">The destination.</param>
     /// <param name="value">The value.</param>
     /// <param name="calls">The number of measured calls.</param>
     /// <returns>The bytes allocated on the current thread by the measured calls.</returns>
-    private static long MeasureSerializeCalls<T>(ArrayBufferWriter<byte> output, T value, int calls)
+    private static long MeasureSerializeRun<T>(ArrayBufferWriter<byte> output, T value, int calls)
     {
         for (int i = 0; i < 3; i++)
         {
