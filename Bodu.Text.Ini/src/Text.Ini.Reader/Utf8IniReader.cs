@@ -540,6 +540,75 @@ public ref struct Utf8IniReader
     }
 
     /// <summary>
+    /// Reads the next line of a raw reader over the whole input as one entry, its key and its value in one step, when
+    /// the line is an entry that <see cref="Read" /> would read as a key and then a value.
+    /// </summary>
+    /// <param name="keyStart">When this method returns <see langword="true" />, the offset of the key, trimmed.</param>
+    /// <param name="keyLength">
+    /// When this method returns <see langword="true" />, the length of the key, trimmed.
+    /// </param>
+    /// <param name="valueStart">
+    /// When this method returns <see langword="true" />, the offset of the value, trimmed.
+    /// </param>
+    /// <param name="valueLength">
+    /// When this method returns <see langword="true" />, the length of the value, trimmed.
+    /// </param>
+    /// <param name="line">When this method returns <see langword="true" />, the line number of the entry.</param>
+    /// <returns>
+    /// <see langword="true" /> when the entry was read; <see langword="false" />, with nothing read, when the reader
+    /// does not report ranges, reads a block that is not the last, has a value still to report, or the next line is
+    /// blank, a comment, a section header, or one that <see cref="Read" /> throws for.
+    /// </returns>
+    /// <remarks>
+    /// The entry is read as <see cref="Read" /> reads it, its key and value trimmed of spaces and tabs, and the reader
+    /// is left after its line ending, where two calls of <see cref="Read" /> would leave it. The offsets and the line
+    /// are the <see cref="RawStart" /> and <see cref="LineNumber" /> those calls would report for the key and the
+    /// value, the key's offset being its <see cref="TokenStartIndex" />; the token properties themselves are left as
+    /// they were, and the next call of <see cref="Read" /> sets them for the token it reads.
+    /// </remarks>
+    internal bool TryReadRawEntry(out int keyStart, out int keyLength, out int valueStart, out int valueLength, out int line)
+    {
+        keyStart = 0;
+        keyLength = 0;
+        valueStart = 0;
+        valueLength = 0;
+        line = _line;
+        if (!_raw || !_isFinalBlock || _pendingString || _byteOrderMarkPending)
+            return false;
+
+        ReadOnlySpan<byte> data = _data;
+        int position = _position;
+        while (position < data.Length && data[position] is (byte)' ' or (byte)'\t')
+            position++;
+
+        if (position >= data.Length)
+            return false;
+
+        byte first = data[position];
+        if (Utf8LineCursor.IsLineEnding(first) || IsCommentStart(first) || first == (byte)'[')
+            return false;
+
+        // The checks ReadEntry throws for decline instead, so that Read reads the line and throws for it.
+        int start = position;
+        position = KeyEnd(data, position);
+        if (position >= data.Length || data[position] != (byte)'=')
+            return false;
+
+        (keyStart, keyLength) = Trim(start, position);
+        if (keyLength == 0)
+            return false;
+
+        position++;
+        int valueBegin = position;
+        position = Utf8LineCursor.EndOfLine(data, position);
+        (valueStart, valueLength) = Trim(valueBegin, position);
+
+        _position = position;
+        SkipLineEnding();
+        return true;
+    }
+
+    /// <summary>
     /// Finds the end of the key of an entry: the first <c>=</c>, CR or LF at or after a position.
     /// </summary>
     /// <param name="data">The source bytes.</param>

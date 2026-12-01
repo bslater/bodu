@@ -136,8 +136,19 @@ internal ref partial struct IniEntryTable
         int pendingKeyLine = 0;
         int pendingKeyOffset = 0;
 
-        while (reader.Read())
+        while (true)
         {
+            // An entry line is read in one step, its key and value together; any other line, and an entry line the
+            // reader declines to read so, is read token by token.
+            if (reader.TryReadRawEntry(out int keyStart, out int keyLength, out int valueStart, out int valueLength, out int keyLine))
+            {
+                AddEntry(current, keyStart, keyLength, valueStart, valueLength, options.DuplicateKeyBehavior, keyLine, keyStart);
+                continue;
+            }
+
+            if (!reader.Read())
+                break;
+
             switch (reader.TokenType)
             {
                 case IniTokenType.SectionHeader:
