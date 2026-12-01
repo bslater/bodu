@@ -35,6 +35,19 @@ public sealed partial class IniEntryTableTests
     }
 
     /// <summary>
+    /// Verifies that an entry line of every shape, after each kind of line and followed by another entry or by itself,
+    /// is normalized under every duplicate policy as the normalized document normalizes it, or throws its exception,
+    /// message, line and offset included.
+    /// </summary>
+    [TestMethod]
+    public void Fill_WhenEntryLinesTakeEveryShape_ShouldNormalizeAsTheNormalizedDocumentDoes()
+    {
+        List<string> failures = CheckDocuments(CreateEntryLineDocuments());
+
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures.Take(12)));
+    }
+
+    /// <summary>
     /// Verifies that a document of more sections and keys than the storage a table keeps holds, so that the table grows
     /// and rehashes, is normalized as the normalized document normalizes it.
     /// </summary>

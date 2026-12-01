@@ -168,6 +168,60 @@ public sealed partial class IniEntryTableTests
         string.Create(CultureInfo.InvariantCulture, $"{ex.GetType().Name}: {ex.Message} line {ex.LineNumber} offset {ex.Offset}");
 
     /// <summary>
+    /// Creates a document for each shape of an entry line: spaces and tabs before the key, around the <c>=</c> and after
+    /// the value or not; a key that is plain, holds a space, lies beyond ASCII, is empty, or opens a comment or a
+    /// section; the <c>=</c> or none; a value that is empty, plain, holds a <c>=</c>, a comment's opening or text beyond
+    /// ASCII; and each line ending or none. Each line follows, in turn, nothing, an entry, a comment, a blank line, a
+    /// section header or an entry of the same key, and is followed, when it has a line ending, by nothing, another
+    /// entry, or itself again.
+    /// </summary>
+    /// <returns>The documents, as UTF-8.</returns>
+    internal static IEnumerable<byte[]> CreateEntryLineDocuments()
+    {
+        string[] leads = [string.Empty, " \t"];
+        string[] keys = ["k", "k k", "\u00E9", string.Empty, ";c", "#h", "[s]"];
+        string[] gaps = [string.Empty, " \t"];
+        string[] separators = ["=", string.Empty];
+        string[] values = [string.Empty, "v", "a=b", "; c", "\u00E9t\u00E9"];
+        string[] endings = ["\n", "\r\n", "\r", string.Empty];
+        string[] befores = [string.Empty, "a=1\n", "; c\n", "\n", "[s]\n", "k=0\n"];
+        int index = 0;
+        foreach (string lead in leads)
+        {
+            foreach (string key in keys)
+            {
+                foreach (string before in gaps)
+                {
+                    foreach (string separator in separators)
+                    {
+                        foreach (string after in gaps)
+                        {
+                            foreach (string value in values)
+                            {
+                                foreach (string trail in gaps)
+                                {
+                                    foreach (string ending in endings)
+                                    {
+                                        string line = lead + key + before + separator + after + value + trail;
+                                        string next = ending.Length == 0 ? string.Empty : (index % 3) switch
+                                        {
+                                            0 => string.Empty,
+                                            1 => "z=9\n",
+                                            _ => line + "\n",
+                                        };
+
+                                        yield return Encoding.UTF8.GetBytes(befores[index++ % befores.Length] + line + ending + next);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Creates seeded random documents: lines of sections, keys and values drawn from a few names so that sections and
     /// keys repeat, with comments, blank lines, white space, text beyond ASCII and bytes that are not valid UTF-8.
     /// </summary>
