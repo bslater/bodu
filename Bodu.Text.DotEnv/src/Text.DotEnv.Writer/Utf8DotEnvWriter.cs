@@ -37,6 +37,10 @@ public ref struct Utf8DotEnvWriter
     /// <summary>The characters that can make a value need quoting wherever they fall: a line feed, a carriage return, a quote, a backslash and a <c>#</c>.</summary>
     private static readonly SearchValues<char> s_quotingCharacters = SearchValues.Create("\n\r\"\\#");
 
+    /// <summary>The characters a plain ASCII value holds: printable ASCII, from a space to <c>~</c>, other than a quote, a backslash and <c>#</c>.</summary>
+    private static readonly SearchValues<char> s_plainCharacters =
+        SearchValues.Create(" !$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~");
+
     /// <summary>The writer options.</summary>
     private readonly DotEnvWriterOptions _options;
 
@@ -112,6 +116,17 @@ public ref struct Utf8DotEnvWriter
     /// </summary>
     /// <value>The pending byte count; always zero in direct buffer-writer mode.</value>
     public readonly long BytesPending => _sink.BytesPending;
+
+    /// <summary>
+    /// Gets the prefix a key is written with when <see cref="DotEnvWriterOptions.WriteExportPrefix" /> is set.
+    /// </summary>
+    private static ReadOnlySpan<byte> ExportPrefix => "export "u8;
+
+    /// <summary>
+    /// Gets the number of bytes of the prefix each key is written with: those of the <c>export</c> prefix when
+    /// <see cref="DotEnvWriterOptions.WriteExportPrefix" /> is set; otherwise none.
+    /// </summary>
+    private readonly int PrefixLength => _options.WriteExportPrefix ? ExportPrefix.Length : 0;
 
     /// <summary>
     /// Writes the document object start. DotEnv has no object delimiter, so this method emits no bytes; it exists to
@@ -264,6 +279,24 @@ public ref struct Utf8DotEnvWriter
     }
 
     /// <summary>
+    /// Determines whether a value is plain ASCII: printable ASCII characters other than a quote, a backslash and
+    /// <c>#</c>, the first of which is neither a space nor an apostrophe and the last not a space.
+    /// </summary>
+    /// <param name="value">The value to test, which is not <see langword="null" />.</param>
+    /// <returns>
+    /// <see langword="true" /> when the value is plain ASCII, the empty value included, which
+    /// <see cref="WriteString(string)" /> writes unquoted and whose UTF-8 is its characters, one byte each; otherwise
+    /// <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// The only white space among printable ASCII characters is the space, so neither end of a plain ASCII value is
+    /// white space; it begins with no quote and holds no line break, quote, backslash or <c>#</c>, so nothing in it
+    /// calls for quoting.
+    /// </remarks>
+    internal static bool IsPlainAscii(string value) =>
+        !value.AsSpan().ContainsAnyExcept(s_plainCharacters) && (value.Length == 0 || (value[0] is not (' ' or '\'') && value[^1] != ' '));
+
+    /// <summary>
     /// Writes a key that <see cref="IsKey(string)" /> accepts, from its UTF-8 bytes, followed by the <c>=</c>
     /// assignment, as <see cref="WritePropertyName(string)" /> writes it, the <c>export</c> prefix included when the
     /// options ask for it.
@@ -271,13 +304,11 @@ public ref struct Utf8DotEnvWriter
     /// <param name="utf8Name">The UTF-8 bytes of a name <see cref="IsKey(string)" /> accepts.</param>
     internal void WriteKeyUtf8(scoped ReadOnlySpan<byte> utf8Name)
     {
-        ReadOnlySpan<byte> prefix = _options.WriteExportPrefix ? "export "u8 : default;
-        int length = prefix.Length + utf8Name.Length + 1;
+        int length = PrefixLength + utf8Name.Length + 1;
         Span<byte> destination = _sink.GetSpan(length);
 
-        prefix.CopyTo(destination);
-        utf8Name.CopyTo(destination[prefix.Length..]);
-        destination[length - 1] = (byte)'=';
+        int position = WriteKeyStart(destination, utf8Name);
+        destination[position] = (byte)'=';
         _sink.Advance(length);
     }
 
@@ -307,13 +338,10 @@ public ref struct Utf8DotEnvWriter
     /// <param name="utf8Value">The UTF-8 bytes of a value <see cref="WriteString(string)" /> writes unquoted.</param>
     internal void WritePlainEntry(scoped ReadOnlySpan<byte> utf8Name, scoped ReadOnlySpan<byte> utf8Value)
     {
-        ReadOnlySpan<byte> prefix = _options.WriteExportPrefix ? "export "u8 : default;
-        int length = prefix.Length + utf8Name.Length + utf8Value.Length + 2;
+        int length = PrefixLength + utf8Name.Length + utf8Value.Length + 2;
         Span<byte> destination = _sink.GetSpan(length);
 
-        prefix.CopyTo(destination);
-        utf8Name.CopyTo(destination[prefix.Length..]);
-        int position = prefix.Length + utf8Name.Length;
+        int position = WriteKeyStart(destination, utf8Name);
         destination[position++] = (byte)'=';
         utf8Value.CopyTo(destination[position..]);
         destination[length - 1] = (byte)'\n';
@@ -337,17 +365,60 @@ public ref struct Utf8DotEnvWriter
             return;
         }
 
-        ReadOnlySpan<byte> prefix = _options.WriteExportPrefix ? "export "u8 : default;
-        int length = prefix.Length + utf8Name.Length + Encoding.UTF8.GetByteCount(value) + 2;
+        int length = PrefixLength + utf8Name.Length + Encoding.UTF8.GetByteCount(value) + 2;
         Span<byte> destination = _sink.GetSpan(length);
 
-        prefix.CopyTo(destination);
-        utf8Name.CopyTo(destination[prefix.Length..]);
-        int position = prefix.Length + utf8Name.Length;
+        int position = WriteKeyStart(destination, utf8Name);
         destination[position++] = (byte)'=';
         position += Encoding.UTF8.GetBytes(value, destination[position..]);
         destination[position] = (byte)'\n';
         _sink.Advance(length);
+    }
+
+    /// <summary>
+    /// Writes one <c>KEY=VALUE</c> line of a key that <see cref="IsKey(string)" /> accepts, from its UTF-8 bytes, and a
+    /// value that <see cref="IsPlainAscii(string)" /> accepts, narrowing each character of the value to its byte, as
+    /// <see cref="WriteStringEntry(ReadOnlySpan{byte}, string)" /> writes it.
+    /// </summary>
+    /// <param name="utf8Name">The UTF-8 bytes of a name <see cref="IsKey(string)" /> accepts.</param>
+    /// <param name="value">A value <see cref="IsPlainAscii(string)" /> accepts.</param>
+    /// <remarks>
+    /// The line is as long as the one <see cref="WriteStringEntry(ReadOnlySpan{byte}, string)" /> writes, since each
+    /// character of the value is one byte of UTF-8, so the destination is asked for, and advanced by, the same number
+    /// of bytes, once each.
+    /// </remarks>
+    internal void WriteAsciiEntry(scoped ReadOnlySpan<byte> utf8Name, string value)
+    {
+        int length = PrefixLength + utf8Name.Length + value.Length + 2;
+        Span<byte> destination = _sink.GetSpan(length);
+
+        int position = WriteKeyStart(destination, utf8Name);
+        destination[position++] = (byte)'=';
+        _ = Ascii.FromUtf16(value, destination.Slice(position, value.Length), out _);
+        destination[length - 1] = (byte)'\n';
+        _sink.Advance(length);
+    }
+
+    /// <summary>
+    /// Writes the <c>export</c> prefix, when the options ask for it, and a key's UTF-8 bytes at the start of a buffer,
+    /// copying nothing for an absent prefix.
+    /// </summary>
+    /// <param name="destination">
+    /// The buffer, which holds at least <see cref="PrefixLength" /> bytes more than the key.
+    /// </param>
+    /// <param name="utf8Name">The UTF-8 bytes of a name <see cref="IsKey(string)" /> accepts.</param>
+    /// <returns>The number of bytes written: <see cref="PrefixLength" /> and the key's.</returns>
+    private readonly int WriteKeyStart(Span<byte> destination, scoped ReadOnlySpan<byte> utf8Name)
+    {
+        int position = 0;
+        if (_options.WriteExportPrefix)
+        {
+            ExportPrefix.CopyTo(destination);
+            position = ExportPrefix.Length;
+        }
+
+        utf8Name.CopyTo(destination[position..]);
+        return position + utf8Name.Length;
     }
 
     /// <summary>

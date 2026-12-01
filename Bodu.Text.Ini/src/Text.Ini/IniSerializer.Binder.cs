@@ -256,9 +256,15 @@ public static partial class IniSerializer
     /// the writer's <see cref="ArgumentException" /> is the inner exception.
     /// </exception>
     /// <remarks>
+    /// <para>
     /// The value is read, and the ignore condition applied, before anything is written, and a key or value the writer
     /// refuses is refused by the writer itself, so the member is written, or fails, at the same point and with the same
     /// exception as through reflection.
+    /// </para>
+    /// <para>
+    /// A text value of plain ASCII, which the writer always accepts, is written by narrowing its characters, which
+    /// writes the bytes encoding it would and asks the destination for the same buffer.
+    /// </para>
     /// </remarks>
     [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
     [RequiresDynamicCode(RequiresDynamicCodeMessage)]
@@ -287,6 +293,12 @@ public static partial class IniSerializer
         if (result == FlatFormatResult.Utf8)
         {
             writer.WritePlainEntry(member.NameUtf8, utf8[..length]);
+            return;
+        }
+
+        if (Utf8IniWriter.IsPlainAscii(text!))
+        {
+            writer.WriteAsciiEntry(member.NameUtf8, text!);
             return;
         }
 

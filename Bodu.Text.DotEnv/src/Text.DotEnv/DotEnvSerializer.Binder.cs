@@ -188,9 +188,15 @@ public static partial class DotEnvSerializer
     /// Thrown when the member's name is not a key the reader reads back.
     /// </exception>
     /// <remarks>
+    /// <para>
     /// The value is read, and the ignore condition applied, before the key is written, and a name the writer refuses is
     /// refused by the writer itself, so the member is written, or fails, at the same point and with the same exception
     /// as through reflection.
+    /// </para>
+    /// <para>
+    /// A text value of plain ASCII is written by narrowing its characters, which writes the bytes encoding it would and
+    /// asks the destination for the same buffer.
+    /// </para>
     /// </remarks>
     private static void WriteScalarMember(ref Utf8DotEnvWriter writer, object value, FlatMemberDescriptor member, FlatMemberAccessor accessor, DotEnvSerializerOptions options, scoped Span<byte> utf8)
     {
@@ -203,6 +209,8 @@ public static partial class DotEnvSerializer
         {
             if (result == FlatFormatResult.Utf8)
                 writer.WritePlainEntry(member.NameUtf8, utf8[..length]);
+            else if (Utf8DotEnvWriter.IsPlainAscii(text!))
+                writer.WriteAsciiEntry(member.NameUtf8, text!);
             else
                 writer.WriteStringEntry(member.NameUtf8, text!);
 
