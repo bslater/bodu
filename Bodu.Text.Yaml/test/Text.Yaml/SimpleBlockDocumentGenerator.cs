@@ -67,7 +67,7 @@ internal static class SimpleBlockDocumentGenerator
     private static readonly string[] s_insertions =
     [
         "\t", "\r", "#", " #c", "&a ", "*a", "!t ", "|", ">", "? ", "%", "[", "{", "'", "\"", "é", "---", "...", ": ", "- ",
-        "  ", "\n", "<<: x\n", "\n  x\n", "[]", "{}", "]", "}",
+        "  ", "\n", "<<: x\n", "\n  x\n", "[]", "{}", "]", "}", "\r\n", "\r\r",
     ];
 
     /// <summary>The line templates a line soup is drawn from.</summary>
@@ -140,7 +140,33 @@ internal static class SimpleBlockDocumentGenerator
         if (random.Next(6) == 0)
             document = Mutate(random, document);
 
+        // Line breaks of a carriage return and line feed, on every line or some.
+        if (random.Next(8) == 0)
+            document = WithCarriageReturns(document, random.Next(1, 4));
+
         return document;
+    }
+
+    /// <summary>
+    /// Puts a carriage return before line feeds of a document, so that its lines end in a carriage return and line
+    /// feed.
+    /// </summary>
+    /// <param name="document">The document's text.</param>
+    /// <param name="every">The number of line feeds from one that gains a carriage return to the next, one for every line feed.</param>
+    /// <returns>The changed text.</returns>
+    public static string WithCarriageReturns(string document, int every)
+    {
+        var text = new StringBuilder(document.Length + (document.Length / 8));
+        int lineFeeds = 0;
+        foreach (char c in document)
+        {
+            if (c == '\n' && lineFeeds++ % every == 0)
+                text.Append('\r');
+
+            text.Append(c);
+        }
+
+        return text.ToString();
     }
 
     /// <summary>
@@ -167,7 +193,7 @@ internal static class SimpleBlockDocumentGenerator
                 text.Append('\n');
         }
 
-        return text.ToString();
+        return random.Next(6) == 0 ? WithCarriageReturns(text.ToString(), random.Next(1, 3)) : text.ToString();
     }
 
     /// <summary>

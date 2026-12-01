@@ -87,7 +87,9 @@ public partial class YamlParserTests
     [DataRow("x: @q\n")]
     [DataRow("x: `q\n")]
     [DataRow("x:\tq\n")]
-    [DataRow("x: q\r\n")]
+    [DataRow("x: q\r")]
+    [DataRow("x: q\rr\n")]
+    [DataRow("x: q\r\r\n")]
     [DataRow("x: \u00e9\n")]
     [DataRow("x: \u007f\n")]
     public void TryParseSimpleBlockDocument_WhenALateLineHoldsARejectedByte_ShouldDeclineBeforeWritingARow(string tail)
@@ -193,6 +195,110 @@ public partial class YamlParserTests
             Assert.IsTrue(AssertReadsAsGeneralParse(Encoding.UTF8.GetBytes(itemAtLimit), options, $"item {empty} at depth {maxDepth}"), $"item {empty} at depth {maxDepth}: declined");
             Assert.IsFalse(AssertReadsAsGeneralParse(Encoding.UTF8.GetBytes(itemPastLimit), options, $"item {empty} past depth {maxDepth}"), $"item {empty} past depth {maxDepth}: read");
         }
+    }
+
+    /// <summary>
+    /// Verifies that a document whose lines end in a carriage return and line feed, every line or some, is read in one
+    /// pass, under every option set, into the rows the general parse produces for it: entries and items with values,
+    /// with values on the lines after them and with null values, mappings that begin on a dash's line, blank and
+    /// comment lines, spaces and comments before the line break, a colon before the line break, quoted scalars, empty
+    /// flow collections and document markers.
+    /// </summary>
+    /// <param name="document">The document, with <c>\r\n</c> for each carriage return and line feed.</param>
+    [TestMethod]
+    [DataRow("a: 1\r\n")]
+    [DataRow("a: 1\r\nb: two\r\nc: 3.5\r\nd: true\r\ne: null\r\n")]
+    [DataRow("a: 1\r\nb: 2")]
+    [DataRow("a: 1  \r\nb: x y \r\n")]
+    [DataRow("a:\r\n  b: 1\r\n  c:\r\n    - x\r\n    -\r\n    - y\r\nd:\r\n")]
+    [DataRow("a:\r\nb:  \r\nc:")]
+    [DataRow("- 1\r\n-\r\n- \r\n-  \r\n- k: v\r\n  l:\r\n- m:\r\n")]
+    [DataRow("a:\r\n- 1\r\n- 2\r\nb: 3\r\n")]
+    [DataRow("\r\na: 1\r\n\r\n  \r\nb: 2\r\n\r\n")]
+    [DataRow("# c\r\na: 1 # d\r\nb: # e\r\n  c: 2\r\n  # f\r\n")]
+    [DataRow("a: b:\r\nc: d:e\r\n")]
+    [DataRow("- b:\r\n- c:\r\n  d: e\r\n")]
+    [DataRow("\"k\": \"v\"\r\n'l': 'w' \r\n\"m\":\r\n  - \"x\\ty\"\r\n")]
+    [DataRow("a: []\r\nb: {} \r\nc:\r\n- []\r\n")]
+    [DataRow("---\r\na: 1\r\n")]
+    [DataRow("--- # c\r\na: 1\r\n...\r\n")]
+    [DataRow("a: 1\r\n---\r\nb: 2\r\n")]
+    [DataRow("a: 1\r\n... \r\n")]
+    [DataRow("a:\r\n...\r\n")]
+    [DataRow("a: 1\nb: 2\r\nc:\n  d: 3\r\n  e: 4\n")]
+    [DataRow("a: 1\r\n  ")]
+    public void TryParseSimpleBlockDocument_WhenLinesEndInACarriageReturnAndLineFeed_ShouldReadTheRowsOfTheGeneralParse(string document)
+    {
+        Assert.IsTrue(AssertReadsAsGeneralParse(Encoding.UTF8.GetBytes(document), default, document), "The document was declined.");
+        _ = AssertReadsAsGeneralParseUnderEveryOption(document, document);
+    }
+
+    /// <summary>
+    /// Verifies that a document holding a carriage return that is not right before a line feed, which is a line break
+    /// of its own, or holding a carriage return and line feed inside a construct the general parse reads across lines,
+    /// is declined, with nothing left in the store.
+    /// </summary>
+    /// <param name="document">The document, with <c>\r</c> for each carriage return and <c>\n</c> for each line feed.</param>
+    [TestMethod]
+    [DataRow("a: 1\r")]
+    [DataRow("a: 1\rb: 2\r")]
+    [DataRow("a: 1\r\r\n")]
+    [DataRow("a: x\ry\r\n")]
+    [DataRow("a:\r  b: 1\r\n")]
+    [DataRow("\ra: 1\r\n")]
+    [DataRow("a: \"x\r\n  y\"\r\n")]
+    [DataRow("a: 'x\r\n  y'\r\n")]
+    [DataRow("a: x\r\n  y\r\n")]
+    [DataRow("a: |\r\n  x\r\n")]
+    [DataRow("a: [\r\n]\r\n")]
+    [DataRow("a\r\n")]
+    [DataRow("\"k\"\r\n: v\r\n")]
+    public void TryParseSimpleBlockDocument_WhenACarriageReturnIsReadOtherwise_ShouldDeclineAndLeaveNoRows(string document)
+    {
+        byte[] source = Encoding.UTF8.GetBytes(document);
+        foreach (YamlReaderOptions options in CrossCheckOptions)
+        {
+            YamlReaderStore store = CreateStore(source);
+            bool read = YamlParser.TryParseSimpleBlockDocument(
+                store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
+
+            Assert.IsFalse(read, $"The document was read under options with maximum depth {options.EffectiveMaxDepth}.");
+            Assert.AreEqual(0, store.RowCount);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a line of every shape the simple block form holds, ending in a carriage return and line feed, is
+    /// read into the rows of the general parse at every length around the width the reading examines at once, so that
+    /// the line break falls before, across and after the window's end and the line is read from its masks and byte by
+    /// byte alike.
+    /// </summary>
+    [TestMethod]
+    public void TryParseSimpleBlockDocument_WhenALineBreakFallsAnywhereAroundTheWindow_ShouldReadTheRowsOfTheGeneralParse()
+    {
+        string[] shapes =
+        [
+            "k: {0}", "k:{1}", "- {0}", "-{1}", "- k: {0}", "- k:{1}", "k: {0} # c", "k: \"{0}\"", "k: '{0}'", "k: []{1}",
+            "{1}# {0}", "{1}", "k: {0}:",
+        ];
+
+        int read = 0;
+        foreach (string shape in shapes)
+        {
+            for (int width = 0; width < 72; width++)
+            {
+                string text = shape
+                    .Replace("{0}", new string('v', Math.Max(1, width)), StringComparison.Ordinal)
+                    .Replace("{1}", new string(' ', width), StringComparison.Ordinal);
+                bool item = shape.StartsWith('-');
+                string first = item ? "- s\r\n" : "s: t\r\n";
+                string fillers = string.Concat(Enumerable.Range(0, 20).Select(i => (item ? "- f" : "f") + i.ToString(CultureInfo.InvariantCulture) + (item ? "\r\n" : ": g\r\n")));
+                string document = first + text + "\r\n" + fillers;
+                read += AssertReadsAsGeneralParseUnderEveryOption(document, string.Create(CultureInfo.InvariantCulture, $"{shape} at width {width}")) > 0 ? 1 : 0;
+            }
+        }
+
+        Assert.AreEqual(shapes.Length * 72, read, "Some lines were declined.");
     }
 
     /// <summary>
@@ -393,7 +499,9 @@ public partial class YamlParserTests
     [DataRow("   ")]
     [DataRow("a")]
     [DataRow("a\nb\n")]
-    [DataRow("a: 1\r\n")]
+    [DataRow("a: 1\r")]
+    [DataRow("a: 1\r2\n")]
+    [DataRow("a: 1\n\rb: 2\n")]
     [DataRow("a:\t1\n")]
     [DataRow("\ta: 1\n")]
     [DataRow("\uFEFFa: 1\n")]
@@ -639,16 +747,17 @@ public partial class YamlParserTests
 
     /// <summary>
     /// Determines whether the prescan rejects a byte wherever it stands: every byte outside printable ASCII but the
-    /// line feed, and the indicators that begin a construct the one-pass reading leaves to the general parse.
+    /// line feed and carriage return, and the indicators that begin a construct the one-pass reading leaves to the
+    /// general parse.
     /// </summary>
     /// <param name="b">The byte.</param>
     /// <returns><see langword="true" /> when the byte is rejected.</returns>
     private static bool IsRejectedByPrescan(byte b) =>
-        b >= 0x7F || (b < 0x20 && b != '\n') || "!%&*>?@`|".Contains((char)b, StringComparison.Ordinal);
+        b >= 0x7F || (b < 0x20 && b is not ((byte)'\n' or (byte)'\r')) || "!%&*>?@`|".Contains((char)b, StringComparison.Ordinal);
 
     /// <summary>
     /// Returns the byte the prescan requires right after a byte that opens a pair, or zero for a byte that opens none:
-    /// the closing bracket or brace after an opening one.
+    /// the closing bracket or brace after an opening one, and the line feed after a carriage return.
     /// </summary>
     /// <param name="b">The byte.</param>
     /// <returns>The partner, or zero.</returns>
@@ -657,6 +766,7 @@ public partial class YamlParserTests
         {
             (byte)'[' => (byte)']',
             (byte)'{' => (byte)'}',
+            (byte)'\r' => (byte)'\n',
             _ => 0,
         };
 

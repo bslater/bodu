@@ -53,7 +53,8 @@ public partial class YamlParserTests
 
     /// <summary>
     /// Verifies that a kernel of the prescan decides seeded sources of mixed lengths, mostly bytes the simple block form
-    /// holds with rejected bytes sown among them, as the byte-by-byte reference decides them.
+    /// holds with rejected bytes sown among them, as the byte-by-byte reference decides them, and reports a carriage
+    /// return in exactly the accepted sources that hold one.
     /// </summary>
     /// <param name="kernelName">The name of the kernel.</param>
     [TestMethod]
@@ -65,7 +66,7 @@ public partial class YamlParserTests
     public void IsSimpleBlockSource_WhenSourcesAreSeeded_ShouldDecideAsTheReference(string kernelName)
     {
         YamlParser.SimpleSourceKernel kernel = ParseSupportedPrescanKernel(kernelName);
-        byte[] common = "ab :-.#\n\"'\\[]{}"u8.ToArray();
+        byte[] common = "ab :-.#\n\r\"'\\[]{}"u8.ToArray();
         var random = new Random(731);
         int declined = 0;
         for (int i = 0; i < 20000; i++)
@@ -74,7 +75,8 @@ public partial class YamlParserTests
             for (int j = 0; j < source.Length; j++)
                 source[j] = random.Next(400) == 0 ? (byte)random.Next(256) : common[random.Next(common.Length)];
 
-            // Most bytes that open a pair are closed, so that many sources are accepted and the pairs after them tested.
+            // Most bytes that open a pair, brackets, braces and carriage returns, are closed, so that many sources are
+            // accepted and the pairs after them tested.
             for (int j = 0; j + 1 < source.Length; j++)
             {
                 if (PrescanPartner(source[j]) != 0 && random.Next(8) != 0)
@@ -85,8 +87,11 @@ public partial class YamlParserTests
             if (!expected)
                 declined++;
 
-            if (YamlParser.IsSimpleBlockSource(source, kernel) != expected)
+            if (YamlParser.IsSimpleBlockSource(source, kernel, out bool carriageReturns) != expected)
                 Assert.Fail($"{kernelName}: source {Convert.ToHexString(source)}: expected {expected}");
+
+            if (expected && carriageReturns != source.AsSpan().Contains((byte)'\r'))
+                Assert.Fail($"{kernelName}: source {Convert.ToHexString(source)}: reported carriage returns {carriageReturns}");
         }
 
         Assert.IsTrue(declined is > 500 and < 19500, $"The seeded sources were declined {declined} times in 20000.");
@@ -119,9 +124,10 @@ public partial class YamlParserTests
     }
 
     /// <summary>
-    /// Verifies that a kernel of the prescan accepts each byte that opens a pair, at every position of sources around
-    /// the vector widths, exactly when the byte after it closes it: never at the source's end, nor before any other
-    /// byte, another opening one included.
+    /// Verifies that a kernel of the prescan accepts each byte that opens a pair, an opening bracket or brace or a
+    /// carriage return, at every position of sources around the vector widths, exactly when the byte after it closes
+    /// it: never at the source's end, nor before any other byte, another opening one included; and that it reports a
+    /// carriage return exactly when the byte is one.
     /// </summary>
     /// <param name="kernelName">The name of the kernel.</param>
     [TestMethod]
@@ -152,7 +158,8 @@ public partial class YamlParserTests
                         continue;
 
                     source[position + 1] = partner;
-                    Assert.IsTrue(YamlParser.IsSimpleBlockSource(source, kernel), label + " before its partner");
+                    Assert.IsTrue(YamlParser.IsSimpleBlockSource(source, kernel, out bool carriageReturns), label + " before its partner");
+                    Assert.AreEqual(opener == '\r', carriageReturns, label + ": the carriage returns reported");
                     source[position + 1] = (byte)opener;
                     Assert.IsFalse(YamlParser.IsSimpleBlockSource(source, kernel), label + " before another opening byte");
                 }

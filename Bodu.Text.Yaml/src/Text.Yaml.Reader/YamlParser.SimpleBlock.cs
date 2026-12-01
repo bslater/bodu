@@ -17,17 +17,19 @@ namespace Bodu.Text.Yaml.Reader;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A document is in the simple block form when it holds only printable ASCII characters and line feeds, and each of its
-/// lines is blank, a comment, or one of: <c>key: value</c> or <c>key:</c> in a block mapping, <c>- value</c> or
-/// <c>-</c> in a block sequence, or <c>- key: value</c> or <c>- key:</c>, which begins a mapping as an item of a
-/// sequence, each of which a comment may follow. Every key and value is a plain scalar on its line: a key begins with
-/// an ASCII letter, digit or underscore and holds no colon or number sign; a value begins as
+/// A document is in the simple block form when it holds only printable ASCII characters and line breaks, each a line
+/// feed or a carriage return and line feed, and each of its lines is blank, a comment, or one of: <c>key: value</c> or
+/// <c>key:</c> in a block mapping, <c>- value</c> or <c>-</c> in a block sequence, or <c>- key: value</c> or
+/// <c>- key:</c>, which begins a mapping as an item of a sequence, each of which a comment may follow. Every key and
+/// value is a scalar on its line, or a value an empty flow collection, <c>[]</c> or <c>{}</c>. A plain key begins with
+/// an ASCII letter, digit or underscore and holds no colon or number sign; a plain value begins as
 /// <see cref="IsPlainValueStart(int)" /> requires and holds no colon before a space, and, as a sequence item, no colon
-/// before a space or the end of its line; a number sign after a space begins a comment, which ends the line's content
-/// as it ends a plain scalar. A container nests by indentation as the general parse nests it, no deeper than the
-/// maximum depth, and no mapping repeats a key. A document start marker alone on its line may come before the root, and
-/// the document ends at the end of the input or at a line that begins with a document marker, as the general parse ends
-/// the first document of a stream.
+/// before a space or the end of its line; a quoted key or value closes on its line, with escapes the general parse's
+/// decoding accepts; a number sign after a space begins a comment, which ends the line's content as it ends a plain
+/// scalar. A container nests by indentation as the general parse nests it, no deeper than the maximum depth, and no
+/// mapping repeats a key. A document start marker alone on its line may come before the root, and the document ends at
+/// the end of the input or at a line that begins with a document marker, as the general parse ends the first document
+/// of a stream.
 /// </para>
 /// <para>
 /// The reading is a recursive descent over lines, as the general parse is over bytes: <see cref="ReadSimpleMapping" />
@@ -96,7 +98,8 @@ internal sealed partial class YamlParser
     {
         int length = _length;
         ReadOnlySpan<byte> source = _source.AsSpan(0, length);
-        if (length == 0 || !IsSimpleBlockSource(source))
+        int shape = length == 0 ? SimpleSourceDeclined : ClassifySimpleBlockSource(source);
+        if (shape == SimpleSourceDeclined)
             return false;
 
         int textLength = _store.TextLength;
@@ -106,7 +109,7 @@ internal sealed partial class YamlParser
         _simpleRows = _store.Rows;
         _simpleRowCount = 0;
         _simpleKeyTop = 0;
-        bool read = ScanSimpleBlock(source);
+        bool read = ScanSimpleBlock(source, shape == SimpleSourceCarriageReturns);
         _simpleRows = [];
         if (!read)
         {
@@ -130,10 +133,11 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
-    /// Reads a document whose bytes are all printable ASCII characters and line feeds into the store's rows, as the
+    /// Reads a document whose bytes are all printable ASCII characters and line breaks into the store's rows, as the
     /// general parse would, unless a line is not in the simple block form.
     /// </summary>
     /// <param name="source">The document's source.</param>
+    /// <param name="carriageReturns">Whether the document holds a carriage return, each before a line feed.</param>
     /// <returns>
     /// <see langword="true" /> when the document was read, with the store's row count set; otherwise
     /// <see langword="false" />.
@@ -146,9 +150,10 @@ internal sealed partial class YamlParser
     /// content after the document, which the general parse rejects. An empty document is left to the general parse,
     /// which reads it as a null.
     /// </remarks>
-    private bool ScanSimpleBlock(ReadOnlySpan<byte> source)
+    private bool ScanSimpleBlock(ReadOnlySpan<byte> source, bool carriageReturns)
     {
         SimpleBlockLine line = default;
+        line.CarriageReturns = carriageReturns;
         ReadSimpleContentLine(source, 0, ref line);
         if (line.Kind == SimpleLineEnd && line.Start < source.Length)
         {

@@ -27,7 +27,7 @@ internal sealed partial class YamlParser
         /// <summary>The byte offset of the line's first byte that is not a space.</summary>
         public int Start;
 
-        /// <summary>The byte offset of the line feed that ends the line, or the source length.</summary>
+        /// <summary>The byte offset of the line feed that ends the line, after the carriage return of a carriage return and line feed, or the source length.</summary>
         public int End;
 
         /// <summary>The byte offset of an entry's key, or of the key of the mapping an item begins: its first byte, or its opening quote.</summary>
@@ -41,5 +41,8 @@ internal sealed partial class YamlParser
 
         /// <summary>The byte offset just past a plain value's last byte that is not a space.</summary>
         public int ValueEnd;
+
+        /// <summary>Whether the document holds a carriage return, which the window reading then looks for before each line feed; set once for the document.</summary>
+        public bool CarriageReturns;
     }
 }

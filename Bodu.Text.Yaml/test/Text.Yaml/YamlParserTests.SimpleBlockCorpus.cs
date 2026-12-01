@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Globalization;
+using System.Text;
 
 namespace Bodu.Text.Yaml;
 
@@ -32,6 +33,43 @@ public partial class YamlParserTests
         }
 
         Console.WriteLine($"{read} of {Documents * CrossCheckOptions.Length} readings were in one pass.");
+        Assert.IsTrue(read > Documents, $"Only {read} readings were in one pass.");
+    }
+
+    /// <summary>
+    /// Verifies that every generated document that holds no carriage return, once each of its line feeds, or every
+    /// other one, follows a carriage return, is read into the rows of the general parse under every option set, and in
+    /// one pass under every option set that reads the document with line feeds alone in one pass.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TryParseSimpleBlockDocument_WhenGeneratedDocumentsEndTheirLinesInCarriageReturns_ShouldReadTheRowsOfTheGeneralParse()
+    {
+        int read = 0;
+        int readWithLineFeeds = 0;
+        const int Documents = 2000;
+        for (int seed = 0; seed < Documents; seed++)
+        {
+            string document = SimpleBlockDocumentGenerator.Document(new Random(seed));
+            if (document.Contains('\r', StringComparison.Ordinal))
+                continue;
+
+            for (int every = 1; every <= 2; every++)
+            {
+                string crlf = SimpleBlockDocumentGenerator.WithCarriageReturns(document, every);
+                for (int i = 0; i < CrossCheckOptions.Length; i++)
+                {
+                    string label = string.Create(CultureInfo.InvariantCulture, $"seed {seed}, every {every} [options {i}]:\n{document}");
+                    bool lineFeeds = AssertReadsAsGeneralParse(Encoding.UTF8.GetBytes(document), CrossCheckOptions[i], label);
+                    bool carriageReturns = AssertReadsAsGeneralParse(Encoding.UTF8.GetBytes(crlf), CrossCheckOptions[i], label);
+                    Assert.IsTrue(carriageReturns || !lineFeeds, $"{label}: declined once its lines end in carriage returns.");
+                    read += carriageReturns ? 1 : 0;
+                    readWithLineFeeds += lineFeeds ? 1 : 0;
+                }
+            }
+        }
+
+        Console.WriteLine($"{read} readings with carriage returns were in one pass, {readWithLineFeeds} with line feeds alone.");
         Assert.IsTrue(read > Documents, $"Only {read} readings were in one pass.");
     }
 

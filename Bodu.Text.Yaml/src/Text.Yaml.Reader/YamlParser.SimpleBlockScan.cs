@@ -22,6 +22,15 @@ namespace Bodu.Text.Yaml.Reader;
 /// end of the source, is read byte by byte. The two readings decide every line alike.
 /// </para>
 /// <para>
+/// A line ends at its line feed, and its content at its line break: the carriage return before the line feed when one
+/// stands there, which the prescan allows nowhere else. Both readings take the carriage return as the general parse
+/// takes it, as the start of the line break that ends a plain scalar, a key, a value indicator's or dash's line and a
+/// document marker, and so as the space the byte reading passes over and trims before the line feed; only a colon in a
+/// plain value is not stopped by it, as the general parse's scan of the value does not stop it. The window reading
+/// looks for the carriage return only in a document the prescan found one in, so that a document of line feeds reads as
+/// it did before carriage returns were read.
+/// </para>
+/// <para>
 /// Both readings leave what does not begin a plain scalar to the same helpers, which read it byte by byte: a comment
 /// line, a quoted key, a quoted value, a comment after a value indicator or a dash, and a document marker line.
 /// </para>
@@ -68,6 +77,10 @@ internal sealed partial class YamlParser
         while (start < length && source[start] == (byte)' ')
             start++;
 
+        // A carriage return stands only before a line feed, so the line it follows the spaces of is blank.
+        if (start < length && source[start] == (byte)'\r')
+            start++;
+
         line.LineStart = lineStart;
         line.Start = start;
         line.Flags = 0;
@@ -79,14 +92,11 @@ internal sealed partial class YamlParser
         }
 
         byte first = source[start];
-        if (first == (byte)'-' && (start + 1 == length || source[start + 1] is (byte)' ' or (byte)'\n'))
+        if (first == (byte)'-' && (start + 1 == length || source[start + 1] is (byte)' ' or (byte)'\n' or (byte)'\r'))
         {
             // An item: the dash, then the separating spaces, then the item's content, if the line holds any.
             line.Kind = SimpleLineItem;
-            int content = start + 1;
-            while (content < length && source[content] == (byte)' ')
-                content++;
-
+            int content = SkipSimpleSpaces(source, start + 1);
             line.ValueStart = content;
             if (content == length || source[content] == (byte)'\n')
             {
@@ -101,8 +111,8 @@ internal sealed partial class YamlParser
                 return;
             }
 
-            // The item is a mapping when a colon before a space, a line feed or the end of the input follows its key on
-            // the line, as the general parse's probe for a mapping finds it, before any comment; it is otherwise a
+            // The item is a mapping when a colon before a space, a line break or the end of the input follows its key
+            // on the line, as the general parse's probe for a mapping finds it, before any comment; it is otherwise a
             // scalar, which a comment ends.
             int stop = FindSimpleItemStop(source, content, out bool mapping);
             if (!mapping)
@@ -331,13 +341,23 @@ internal sealed partial class YamlParser
     private static bool ReadSimpleWindowLine(ReadOnlySpan<byte> source, int lineStart, ref SimpleBlockLine line)
     {
         LoadSimpleMasks(ref Unsafe.AsRef(in source[lineStart]), out ulong spaces, out ulong breaks, out ulong colons, out ulong hashes);
-        int end = BitOperations.TrailingZeroCount(breaks);
-        if (end == SimpleBlockWindow)
+        int lineFeed = BitOperations.TrailingZeroCount(breaks);
+        if (lineFeed == SimpleBlockWindow)
             return false;
+
+        // The line ends at its line feed, and its content at its line break: the carriage return right before the line
+        // feed, when the document holds carriage returns and one stands there, which then marks the line break in the
+        // line-feed mask as the line feed does.
+        int end = lineFeed;
+        if (line.CarriageReturns && end > 0 && source[lineStart + end - 1] == (byte)'\r')
+        {
+            end--;
+            breaks |= 1UL << end;
+        }
 
         ulong nonSpaces = ~spaces;
         int start = BitOperations.TrailingZeroCount(nonSpaces);
-        line.End = lineStart + end;
+        line.End = lineStart + lineFeed;
         line.LineStart = lineStart;
         line.Start = lineStart + start;
         line.Flags = 0;
@@ -354,9 +374,14 @@ internal sealed partial class YamlParser
         {
             line.Kind = SimpleLineItem;
             int content = BitOperations.TrailingZeroCount(nonSpaces & (~0UL << (start + 1)));
-            line.ValueStart = lineStart + content;
             if (content == end)
+            {
+                // Nothing follows the dash: the item's content starts at the line feed, as the byte reading starts it.
+                line.ValueStart = line.End;
                 return true;
+            }
+
+            line.ValueStart = lineStart + content;
 
             if (!IsSimpleValueStart(source, lineStart + content))
             {
@@ -364,7 +389,7 @@ internal sealed partial class YamlParser
                 return true;
             }
 
-            // The first colon before a space or line feed makes the item a mapping, unless a number sign after a space,
+            // The first colon before a space or line break makes the item a mapping, unless a number sign after a space,
             // a comment, comes first, which ends the item's scalar.
             ulong rest = lineBits & (~0UL << (content + 1));
             int mappingColon = BitOperations.TrailingZeroCount(colons & ((spaces | breaks) >> 1) & rest);
@@ -410,9 +435,14 @@ internal sealed partial class YamlParser
     /// <param name="source">The document's source.</param>
     /// <param name="lineStart">The byte offset at which the line begins.</param>
     /// <param name="key">The key's first byte, a word byte, relative to the line's start.</param>
-    /// <param name="end">The line feed that ends the line, relative to the line's start, below 64.</param>
+    /// <param name="end">
+    /// The line break that ends the line's content, relative to the line's start, below 64: its line feed, or the
+    /// carriage return before it.
+    /// </param>
     /// <param name="spaces">The mask of the window's spaces.</param>
-    /// <param name="breaks">The mask of the window's line feeds.</param>
+    /// <param name="breaks">
+    /// The mask of the window's line feeds, and of the carriage return that ends the line's content when one does.
+    /// </param>
     /// <param name="colons">The mask of the window's colons.</param>
     /// <param name="hashes">The mask of the window's number signs.</param>
     /// <param name="line">The line, whose key and value are filled in, or whose kind becomes other.</param>
@@ -428,8 +458,8 @@ internal sealed partial class YamlParser
         ulong hashes,
         ref SimpleBlockLine line)
     {
-        // The key ends at the first colon, number sign or line feed after its first byte; it must be a colon, followed
-        // by a space or the line feed.
+        // The key ends at the first colon, number sign or line break after its first byte; it must be a colon, followed
+        // by a space or the line break.
         int colon = BitOperations.TrailingZeroCount((colons | hashes | breaks) & (~0UL << (key + 1)));
         if (colon == end || ((hashes >> colon) & 1) != 0 || (((spaces | breaks) >> (colon + 1)) & 1) == 0)
         {
@@ -442,9 +472,14 @@ internal sealed partial class YamlParser
         line.KeyStart = lineStart + key;
         line.KeyEnd = lineStart + SimpleBlockWindow - BitOperations.LeadingZeroCount(nonSpaces & ((1UL << colon) - 1) & (~0UL << key));
         int value = BitOperations.TrailingZeroCount(nonSpaces & (~0UL << (colon + 1)));
-        line.ValueStart = lineStart + value;
         if (value == end)
+        {
+            // Nothing follows the value indicator: the value starts at the line feed, as the byte reading starts it.
+            line.ValueStart = line.End;
             return;
+        }
+
+        line.ValueStart = lineStart + value;
 
         if (!IsSimpleValueStart(source, lineStart + value))
         {
@@ -459,7 +494,8 @@ internal sealed partial class YamlParser
         ulong comments = hashes & (spaces << 1) & lineBits & (~0UL << (value + 1));
         ulong valueBits = lineBits & (comments - 1) & ~comments;
 
-        // A colon before a space in the value, which the general parse rejects, leaves the line to the general parse.
+        // A colon before a space in the value, which the general parse rejects, leaves the line to the general parse; a
+        // colon before the carriage return is content, as the general parse's scan of the value reads it.
         if ((colons & (spaces >> 1) & valueBits & (~0UL << (value + 1))) != 0)
         {
             line.Kind = SimpleLineOther;
@@ -584,7 +620,7 @@ internal sealed partial class YamlParser
     /// <param name="source">The document's source.</param>
     /// <param name="start">The byte offset of the item's first byte, which cannot stop it.</param>
     /// <param name="mapping">
-    /// When the method returns, <see langword="true" /> when a colon before a space, a line feed or the end of the
+    /// When the method returns, <see langword="true" /> when a colon before a space, a line break or the end of the
     /// input makes the item a mapping, whose key ends at the returned offset.
     /// </param>
     /// <returns>
@@ -602,7 +638,7 @@ internal sealed partial class YamlParser
             if (b == (byte)'\n' || (b == (byte)'#' && source[p - 1] == (byte)' '))
                 break;
 
-            if (b == (byte)':' && (p + 1 == length || source[p + 1] is (byte)' ' or (byte)'\n'))
+            if (b == (byte)':' && (p + 1 == length || source[p + 1] is (byte)' ' or (byte)'\n' or (byte)'\r'))
             {
                 mapping = true;
                 return p;
@@ -616,7 +652,7 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
-    /// Determines whether a value indicator stands at a byte offset: a colon followed by a space, a line feed or the
+    /// Determines whether a value indicator stands at a byte offset: a colon followed by a space, a line break or the
     /// end of the input, as the general parse's probe for a mapping and its key reading require.
     /// </summary>
     /// <param name="source">The document's source.</param>
@@ -624,17 +660,18 @@ internal sealed partial class YamlParser
     /// <returns><see langword="true" /> when a value indicator stands there.</returns>
     private static bool IsSimpleValueIndicator(ReadOnlySpan<byte> source, int offset) =>
         offset < source.Length && source[offset] == (byte)':'
-        && (offset + 1 == source.Length || source[offset + 1] is (byte)' ' or (byte)'\n');
+        && (offset + 1 == source.Length || source[offset + 1] is (byte)' ' or (byte)'\n' or (byte)'\r');
 
     /// <summary>
-    /// Returns the offset of the first byte at or after a byte offset that is not a space.
+    /// Returns the offset of the first byte at or after a byte offset that is neither a space nor a carriage return,
+    /// which stands only before a line feed.
     /// </summary>
     /// <param name="source">The document's source.</param>
     /// <param name="offset">The byte offset, at most the source length.</param>
     /// <returns>The offset of that byte, or the source length.</returns>
     private static int SkipSimpleSpaces(ReadOnlySpan<byte> source, int offset)
     {
-        while (offset < source.Length && source[offset] == (byte)' ')
+        while (offset < source.Length && source[offset] is (byte)' ' or (byte)'\r')
             offset++;
 
         return offset;
@@ -655,7 +692,7 @@ internal sealed partial class YamlParser
     /// <summary>
     /// Determines whether the line at a byte offset is a document marker line that ends the document, as the general
     /// parse's boundary test and its reading of an end marker's line decide: three dashes, followed by a space, a line
-    /// feed or the end of the input, or three dots, followed on their line by nothing but spaces and a comment.
+    /// break or the end of the input, or three dots, followed on their line by nothing but spaces and a comment.
     /// </summary>
     /// <param name="source">The document's source.</param>
     /// <param name="lineStart">The byte offset at which the line begins.</param>
@@ -674,7 +711,7 @@ internal sealed partial class YamlParser
         if (marker is not ((byte)'-' or (byte)'.') || source[lineStart + 1] != marker || source[lineStart + 2] != marker)
             return false;
 
-        if (after == source.Length || source[after] == (byte)'\n')
+        if (after == source.Length || source[after] is (byte)'\n' or (byte)'\r')
             return true;
 
         return source[after] == (byte)' ' && (marker == (byte)'-' || IsSimpleLineTail(source, after));
@@ -694,7 +731,8 @@ internal sealed partial class YamlParser
 
     /// <summary>
     /// Determines whether the rest of a line, from a byte offset, holds nothing but spaces and, after a space, a
-    /// comment, as the general parse's reading of a line's trailing space and comment accepts it.
+    /// comment, before its line break, as the general parse's reading of a line's trailing space and comment accepts
+    /// it.
     /// </summary>
     /// <param name="source">The document's source.</param>
     /// <param name="offset">The byte offset, at most the source length.</param>
@@ -709,17 +747,19 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
-    /// Returns the end of a source range once its trailing spaces are removed, for a range whose first byte is not a
-    /// space.
+    /// Returns the end of a source range once its trailing spaces, and the carriage return that may end it before a
+    /// line feed, are removed, for a range whose first byte is neither.
     /// </summary>
     /// <param name="source">The document's source.</param>
     /// <param name="start">The byte offset at which the range begins.</param>
     /// <param name="end">The byte offset just past the range.</param>
-    /// <returns>The byte offset just past the range's last byte that is not a space.</returns>
+    /// <returns>
+    /// The byte offset just past the range's last byte that is neither a space nor a carriage return.
+    /// </returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int TrimmedSimpleEnd(ReadOnlySpan<byte> source, int start, int end)
     {
-        while (end > start && source[end - 1] == (byte)' ')
+        while (end > start && source[end - 1] is (byte)' ' or (byte)'\r')
             end--;
 
         return end;
