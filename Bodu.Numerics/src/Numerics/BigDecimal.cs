@@ -17,8 +17,14 @@ namespace Bodu.Numerics;
 /// <remarks>
 /// <para>
 /// A <see cref="BigDecimal" /> is the value <c>UnscaledValue &#215; 10<sup>-Scale</sup></c>. Unlike
-/// <see cref="decimal" /> it has no fixed precision or range limit: both the number of significant digits and the
-/// exponent grow as needed.
+/// <see cref="decimal" /> it has no fixed precision: the number of significant digits grows as needed.
+/// </para>
+/// <para>
+/// The scale is bounded in both directions. A value's canonical scale is at most 1,000,000 fractional digits, and a
+/// negative scale given to the constructor, which widens the unscaled value, is at least -1,000,000, so that a few
+/// characters of text cannot describe a value whose formatting or arithmetic would take gigabytes of memory or hours.
+/// The constructor rejects a scale outside that range, parsing treats text naming such a value as malformed, and an
+/// operation whose exact result would need a larger scale throws <see cref="OverflowException" />.
 /// </para>
 /// <para>
 /// Every value is held in a single canonical form so equal values share one representation and compare and hash
@@ -51,14 +57,16 @@ public readonly partial struct BigDecimal
     /// <summary>The default number of fractional decimal places produced by the <c>/</c> operator and <see cref="Divide(BigDecimal, BigDecimal)" />.</summary>
     public const int DefaultDivisionScale = 50;
 
-    /// <summary>The maximum magnitude permitted for a negative scale before it is rejected as unrepresentable.</summary>
+    /// <summary>The largest magnitude a scale may have: the largest canonical scale, and the negation of the smallest negative scale the constructor folds into the unscaled value.</summary>
     /// <remarks>
-    /// A negative scale is folded into the unscaled value as <c>mantissa &#215; 10<sup>-scale</sup></c>. Left
-    /// unbounded, an attacker-supplied scale or parse exponent drives <see cref="BigInteger.Pow(BigInteger, int)" />
-    /// with an arbitrarily large exponent, producing a multi-gigabyte value that exhausts memory or hangs. Capping the
-    /// magnitude keeps the widening bounded while still admitting any realistic value.
+    /// A negative scale is folded into the unscaled value as <c>mantissa &#215; 10<sup>-scale</sup></c>, and a positive
+    /// one is kept, so formatting writes that many fractional digits and aligning scales, rounding and conversion to
+    /// <see cref="BigInteger" /> compute a power of ten of that size. Left unbounded, an attacker-supplied scale or
+    /// parse exponent drives <see cref="BigInteger.Pow(BigInteger, int)" /> with an arbitrarily large exponent, or
+    /// formatting with an arbitrarily long run of zeros, producing a multi-gigabyte value that exhausts memory or
+    /// hangs. Capping the magnitude keeps that work bounded while still admitting any realistic value.
     /// </remarks>
-    private const int MaxNegativeScaleMagnitude = 1_000_000;
+    private const int MaxScaleMagnitude = 1_000_000;
 
     /// <summary>The unscaled integer significand; the value is <see cref="_mantissa" /> &#215; 10<sup>-<see cref="_scale" /></sup>.</summary>
     private readonly BigInteger _mantissa;
@@ -75,11 +83,18 @@ public readonly partial struct BigDecimal
     /// The base-ten scale; a negative scale multiplies the unscaled value by <c>10<sup>-scale</sup></c>.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="scale" /> is less than -1,000,000, and <paramref name="unscaledValue" /> is not zero.
+    /// <paramref name="unscaledValue" /> is not zero, and <paramref name="scale" /> is less than -1,000,000 or is
+    /// greater than 1,000,000 once the trailing zeros of <paramref name="unscaledValue" /> are taken from it.
     /// </exception>
     public BigDecimal(BigInteger unscaledValue, int scale)
     {
-        Normalize(ref unscaledValue, ref scale);
+        if (!TryNormalize(ref unscaledValue, ref scale))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(scale),
+                string.Format(CultureInfo.CurrentCulture, NumericsResourceStrings.Arg_OutOfRange_BigDecimalScale, MaxScaleMagnitude));
+        }
+
         _mantissa = unscaledValue;
         _scale = scale;
     }
@@ -165,17 +180,22 @@ public readonly partial struct BigDecimal
     }
 
     /// <summary>
-    /// Reduces an unscaled value and scale to canonical form: a non-negative scale with no trailing zeros in the
-    /// unscaled value unless the scale is already zero, and <c>(0, 0)</c> for the value zero.
+    /// Attempts to reduce an unscaled value and scale to canonical form: a non-negative scale with no trailing zeros in
+    /// the unscaled value unless the scale is already zero, and <c>(0, 0)</c> for the value zero.
     /// </summary>
     /// <param name="mantissa">The unscaled value to reduce, updated in place.</param>
     /// <param name="scale">The scale to reduce, updated in place.</param>
-    private static void Normalize(ref BigInteger mantissa, ref int scale)
+    /// <returns>
+    /// <see langword="true" /> when the canonical form is within range; <see langword="false" /> when
+    /// <paramref name="mantissa" /> is not zero and <paramref name="scale" /> is less than -1,000,000, or the canonical
+    /// scale is greater than 1,000,000.
+    /// </returns>
+    private static bool TryNormalize(ref BigInteger mantissa, ref int scale)
     {
         if (mantissa.IsZero)
         {
             scale = 0;
-            return;
+            return true;
         }
 
         // A negative scale is folded into the unscaled value so the canonical scale is always non-negative. Bound
@@ -184,16 +204,12 @@ public readonly partial struct BigDecimal
         if (scale < 0)
         {
             long power = -(long)scale;
-            if (power > MaxNegativeScaleMagnitude)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(scale),
-                    string.Format(CultureInfo.CurrentCulture, NumericsResourceStrings.Arg_OutOfRange_BigDecimalScale, MaxNegativeScaleMagnitude));
-            }
+            if (power > MaxScaleMagnitude)
+                return false;
 
             mantissa *= BigInteger.Pow(BigInteger.CreateChecked(10), (int)power);
             scale = 0;
-            return;
+            return true;
         }
 
         // Strip trailing base-ten zeros, but stop at scale zero so integers keep their full digit run.
@@ -207,6 +223,10 @@ public readonly partial struct BigDecimal
             mantissa = quotient;
             scale--;
         }
+
+        // The canonical scale is what formatting writes and what aligning scales and rounding raise ten to, so it is
+        // bounded only once the trailing zeros are gone: 100000 at a scale of 1,000,005 is 1 at 1,000,000.
+        return scale <= MaxScaleMagnitude;
     }
 
     /// <summary>

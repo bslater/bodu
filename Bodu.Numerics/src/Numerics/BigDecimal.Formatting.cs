@@ -132,11 +132,11 @@ public readonly partial struct BigDecimal
             }
 
             // An attacker-sized precision would drive the trailing-zero re-expansion below into an unbounded
-            // BigInteger.Pow; cap it at the same magnitude the parse path allows for exponents.
-            if (places > MaxNegativeScaleMagnitude)
+            // BigInteger.Pow; cap it at the largest scale a value may have.
+            if (places > MaxScaleMagnitude)
             {
                 throw new FormatException(
-                    string.Format(CultureInfo.CurrentCulture, NumericsResourceStrings.Format_Invalid_BigDecimalPrecision, places, MaxNegativeScaleMagnitude));
+                    string.Format(CultureInfo.CurrentCulture, NumericsResourceStrings.Format_Invalid_BigDecimalPrecision, places, MaxScaleMagnitude));
             }
         }
 

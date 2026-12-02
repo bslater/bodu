@@ -394,6 +394,15 @@ namespace Bodu.Numerics.Serialization.Json {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The BigDecimal scale {0} is outside the supported range..
+        /// </summary>
+        internal static string Json_Invalid_BigDecimalScale {
+            get {
+                return ResourceManager.GetString("Json_Invalid_BigDecimalScale", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to The JSON object is missing the required '{0}' property..
         /// </summary>
         internal static string Json_Invalid_MissingProperty {

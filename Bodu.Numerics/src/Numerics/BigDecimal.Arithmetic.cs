@@ -41,18 +41,20 @@ public readonly partial struct BigDecimal
     /// <param name="right">The second value.</param>
     /// <returns>The exact product.</returns>
     /// <exception cref="OverflowException">
-    /// The resulting scale (<c><paramref name="left" />.Scale + <paramref name="right" />.Scale</c>) does not fit in an
-    /// <see cref="int" />.
+    /// The product's canonical scale, <c><paramref name="left" />.Scale + <paramref name="right" />.Scale</c> less the
+    /// trailing zeros of the product of the unscaled values, is greater than 1,000,000.
     /// </exception>
     public static BigDecimal Multiply(BigDecimal left, BigDecimal right)
     {
-        // The product's scale is the scale sum; computed in 64-bit and rejected when out of int range so extreme
-        // operand scales cannot wrap the sum and silently fold into the mantissa as a wrong value.
-        long scale = (long)left._scale + right._scale;
-        if (scale > int.MaxValue || scale < int.MinValue)
+        // The product's scale is the scale sum, which fits an int since neither operand's exceeds 1,000,000. Its
+        // canonical form can have a smaller scale (5E-1000000 * 0.2 is 1E-1000000), so the bound is checked once the
+        // trailing zeros are taken.
+        BigInteger mantissa = left._mantissa * right._mantissa;
+        int scale = left._scale + right._scale;
+        if (!TryNormalize(ref mantissa, ref scale))
             throw new OverflowException(NumericsResourceStrings.Overflow_BigDecimalScale);
 
-        return new BigDecimal(left._mantissa * right._mantissa, (int)scale);
+        return new BigDecimal(mantissa, scale);
     }
 
     /// <summary>
@@ -75,11 +77,14 @@ public readonly partial struct BigDecimal
     /// <param name="mode">The rounding mode applied at the requested scale.</param>
     /// <returns>The quotient rounded to <paramref name="scale" /> decimal places, in canonical form.</returns>
     /// <exception cref="DivideByZeroException"><paramref name="right" /> is zero.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="scale" /> is negative.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="scale" /> is negative or greater than 1,000,000.
+    /// </exception>
     public static BigDecimal Divide(BigDecimal left, BigDecimal right, int scale, MidpointRounding mode)
     {
         if (right.IsZero) throw new DivideByZeroException(NumericsResourceStrings.DivideByZero_BigDecimalDivision);
         ThrowHelper.ThrowIfNegative(scale);
+        ThrowHelper.ThrowIfGreaterThan(scale, MaxScaleMagnitude);
 
         // left / right rounded to `scale` decimals: quotient Q = round( m_l / m_r * 10^(s_r - s_l + scale) ).
         int exponent = right._scale - left._scale + scale;
@@ -140,8 +145,9 @@ public readonly partial struct BigDecimal
     /// <paramref name="value" /> is zero and <paramref name="exponent" /> is negative.
     /// </exception>
     /// <exception cref="OverflowException">
-    /// The resulting scale (<c><paramref name="value" />.Scale × <paramref name="exponent" /></c>) does not fit in an
-    /// <see cref="int" />.
+    /// The scale of <paramref name="value" /> raised to the magnitude of <paramref name="exponent" />,
+    /// <c><paramref name="value" />.Scale × |<paramref name="exponent" />|</c>, is greater than 1,000,000, or
+    /// <paramref name="exponent" /> is <see cref="int.MinValue" />.
     /// </exception>
     public static BigDecimal Pow(BigDecimal value, int exponent)
     {
@@ -150,12 +156,14 @@ public readonly partial struct BigDecimal
 
         if (exponent > 0)
         {
-            // The result scale is scale × exponent. Compute it in 64-bit and reject an out-of-range result before
-            // constructing, so a power-of-ten base (mantissa ±1, where BigInteger.Pow returns cheaply) cannot silently
-            // overflow the scale to a wrong value.
+            // The result scale is scale × exponent, and it is canonical: an unscaled value with a positive scale ends
+            // in no zero, so 2 and 5 do not both divide it, and no power of it ends in a zero either. Compute it in
+            // 64-bit and reject a scale beyond the bound before computing the power, so a power-of-ten base (mantissa
+            // ±1, where BigInteger.Pow returns cheaply) cannot create a value whose formatting and arithmetic grow with
+            // its scale.
             long scale = (long)value._scale * exponent;
-            if (scale > int.MaxValue || scale < int.MinValue)
-                throw new OverflowException(NumericsResourceStrings.Overflow_ExponentMagnitude);
+            if (scale > MaxScaleMagnitude)
+                throw new OverflowException(NumericsResourceStrings.Overflow_BigDecimalScale);
 
             return new BigDecimal(BigInteger.Pow(value._mantissa, exponent), (int)scale);
         }

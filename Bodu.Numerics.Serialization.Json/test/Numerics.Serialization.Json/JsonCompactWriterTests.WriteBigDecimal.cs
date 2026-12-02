@@ -4,8 +4,10 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Globalization;
 using System.Numerics;
+using System.Text.Json;
 using Bodu.Test;
 
 namespace Bodu.Numerics.Serialization.Json;
@@ -63,37 +65,65 @@ public partial class JsonCompactWriterTests
 
     /// <summary>
     /// Verifies that decimals whose text is either side of the longest a pooled buffer holds, past which it is still
-    /// formatted as a string, are written exactly as the strings their <c>ToString</c> returns were written.
+    /// formatted as a string, are written exactly as the strings their <c>ToString</c> returns were written. A scale is
+    /// at most 1,000,000, so only an unscaled value of about a million digits reaches the limit, and formatting one takes
+    /// tens of seconds: each value is written once, under the default writer, rather than under every configuration.
     /// </summary>
     [TestMethod]
+    [TestCategory(TestCategories.Stress)]
     public void WriteBigDecimal_WhenTextIsAroundThePooledBufferLimit_ShouldWriteTheTextOfToString()
     {
-        var atLimit = new BigDecimal(1, JsonCompactWriter.MaxPooledLength - 2);
-        var pastLimit = new BigDecimal(1, JsonCompactWriter.MaxPooledLength - 1);
+        BigDecimal atLimit = DecimalWithMaxLength(JsonCompactWriter.MaxPooledLength);
+        BigDecimal pastLimit = DecimalWithMaxLength(JsonCompactWriter.MaxPooledLength + 1);
         Assert.AreEqual(JsonCompactWriter.MaxPooledLength, JsonCompactWriter.MaxLength(atLimit));
         Assert.AreEqual(JsonCompactWriter.MaxPooledLength + 1, JsonCompactWriter.MaxLength(pastLimit));
 
-        AssertWritesTextOfToString(atLimit, JsonCompactWriter.WriteBigDecimal);
-        AssertWritesTextOfToString(pastLimit, JsonCompactWriter.WriteBigDecimal);
-        AssertWritesTextOfToString(new BigDecimal(-12345, JsonCompactWriter.MaxPooledLength), JsonCompactWriter.WriteBigDecimal);
+        foreach (BigDecimal value in new[] { atLimit, pastLimit })
+        {
+            string text = value.ToString(null, CultureInfo.InvariantCulture);
+            var expected = new ArrayBufferWriter<byte>();
+            using (var writer = new Utf8JsonWriter(expected))
+                writer.WriteStringValue(text);
+
+            var actual = new ArrayBufferWriter<byte>();
+            using (var writer = new Utf8JsonWriter(actual))
+                JsonCompactWriter.WriteBigDecimal(writer, value);
+
+            Assert.IsTrue(expected.WrittenSpan.SequenceEqual(actual.WrittenSpan), $"{text.Length} characters");
+        }
     }
 
     /// <summary>
-    /// Verifies that a decimal whose scale is so large that its <c>ToString</c> throws is still reported with the
-    /// exception, and message, that <c>ToString</c> throws.
+    /// Verifies that decimals of the largest scale, 1,000,000, whose text is about a megabyte but within the longest a
+    /// pooled buffer holds, are written exactly as the strings their <c>ToString</c> returns were written.
     /// </summary>
     [TestMethod]
-    public void WriteBigDecimal_WhenScaleIsTooLargeToFormat_ShouldThrowAsToStringThrows()
+    public void WriteBigDecimal_WhenScaleIsMaximum_ShouldWriteTheTextOfToString()
     {
-        var value = new BigDecimal(1, int.MaxValue);
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
+        BigDecimal[] values = [new(1, 1_000_000), new(-12345, 1_000_000), new(BigInteger.Pow(7, 6000), 1_000_000)];
+        foreach (BigDecimal value in values)
         {
-            _ = value.ToString(null, CultureInfo.InvariantCulture);
-        });
+            Assert.IsTrue(JsonCompactWriter.MaxLength(value) <= JsonCompactWriter.MaxPooledLength);
+            AssertWritesTextOfToString(value, JsonCompactWriter.WriteBigDecimal);
+        }
+    }
 
-        AssertWritesTextOfToString(value, JsonCompactWriter.WriteBigDecimal);
-        AssertWritesTextOfToString(new BigDecimal(-7, int.MaxValue), JsonCompactWriter.WriteBigDecimal);
-        AssertWritesTextOfToString(new BigDecimal(1, 1 << 30), JsonCompactWriter.WriteBigDecimal);
+    /// <summary>
+    /// Returns a decimal of one fractional digit whose text bound,
+    /// <see cref="JsonCompactWriter.MaxLength(BigDecimal)" />, is exactly <paramref name="length" />: one more than a
+    /// power of two, of the first bit length whose digit bound gives it.
+    /// </summary>
+    /// <param name="length">The text bound wanted.</param>
+    /// <returns>The decimal.</returns>
+    private static BigDecimal DecimalWithMaxLength(long length)
+    {
+        // The bound grows by at most one a bit, so the first bit length that reaches the length gives it exactly.
+        for (int bits = (int)((length - 2) / 0.30104) - 16; ; bits++)
+        {
+            var value = new BigDecimal((BigInteger.One << bits) + 1, 1);
+            if (JsonCompactWriter.MaxLength(value) >= length)
+                return value;
+        }
     }
 
     /// <summary>

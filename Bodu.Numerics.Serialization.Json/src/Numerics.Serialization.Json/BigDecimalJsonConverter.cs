@@ -137,8 +137,8 @@ public sealed class BigDecimalJsonConverter
     /// <param name="reader">The reader positioned at the value to convert.</param>
     /// <returns>The deserialized value.</returns>
     /// <exception cref="JsonException">
-    /// The JSON is not an object, is missing a required property, declares a duplicate property, or carries a value
-    /// that cannot be parsed.
+    /// The JSON is not an object, is missing a required property, declares a duplicate property, carries a value that
+    /// cannot be parsed, or carries a scale outside the range <see cref="BigDecimal" /> accepts.
     /// </exception>
     private static BigDecimal ReadObject(ref Utf8JsonReader reader)
     {
@@ -180,7 +180,18 @@ public sealed class BigDecimalJsonConverter
         if (!scaleSeen)
             throw JsonTokenReader.MissingProperty("scale");
 
-        return new BigDecimal(unscaledValue, scale);
+        // The constructor bounds the scale in both directions (a canonical scale above 1,000,000, a negative scale
+        // below -1,000,000); a payload outside that range is a value this converter cannot read, as malformed text is.
+        try
+        {
+            return new BigDecimal(unscaledValue, scale);
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            throw new JsonException(
+                string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_BigDecimalScale, scale),
+                ex);
+        }
     }
 
     /// <summary>

@@ -160,17 +160,20 @@ public partial class BigDecimalTests
     }
 
     /// <summary>
-    /// Verifies that multiplying two values whose scales sum past <see cref="int.MaxValue" /> throws
-    /// <see cref="OverflowException" /> instead of wrapping the scale in unchecked <see cref="int" /> addition: two
-    /// scales of <see cref="int.MaxValue" /> wrap to −2, which normalization silently folds into the mantissa,
-    /// producing an astronomically wrong value (100 instead of 10^−4294967294).
+    /// Verifies that multiplying two values of the largest scale, whose scales sum to 2,000,000, throws
+    /// <see cref="OverflowException" /> instead of creating a value beyond the largest scale. A scale can no longer
+    /// reach <see cref="int.MaxValue" />, so the sum of two scales can no longer wrap in <see cref="int" /> addition
+    /// and fold into the mantissa as an astronomically wrong value.
     /// </summary>
     [TestMethod]
-    public void Multiply_WhenScaleSumOverflowsInt_ShouldThrowOverflowException()
+    public void Multiply_WhenBothScalesAreMaximum_ShouldThrowOverflowException()
     {
-        var value = new BigDecimal(System.Numerics.BigInteger.One, int.MaxValue);
+        var value = new BigDecimal(System.Numerics.BigInteger.One, 1_000_000);
 
-        Assert.ThrowsExactly<OverflowException>(() => _ = value * value);
+        Assert.ThrowsExactly<OverflowException>(() =>
+        {
+            _ = value * value;
+        });
     }
 
     /// <summary>
