@@ -112,18 +112,51 @@ public partial class BigDecimalTests
     }
 
     /// <summary>
-    /// Verifies that constructing a <see cref="BigDecimal" /> with a negative scale of excessive magnitude throws
-    /// <see cref="ArgumentOutOfRangeException" /> rather than driving an unbounded widening.
+    /// Verifies that <see cref="BigDecimal.TryParse(string, IFormatProvider, out BigDecimal)" /> returns false for
+    /// text whose canonical scale, the fraction digits less the exponent once trailing zeros are taken, exceeds
+    /// 1,000,000, as it does for an exponent beyond the negative bound, rather than returning a value whose formatting
+    /// and arithmetic grow with its scale (bslater/bodu#1408).
+    /// </summary>
+    /// <param name="text">The text to parse.</param>
+    [TestMethod]
+    [DataRow("1e-2147483647", DisplayName = "int.MaxValue")]
+    [DataRow("1e-1000001", DisplayName = "one past the maximum")]
+    [DataRow("0.1e-1000000", DisplayName = "one past the maximum, with a fraction digit")]
+    [DataRow("-25e-1000002", DisplayName = "negative, two past the maximum")]
+    [DataRow("1000000e-1000007", DisplayName = "one past the maximum once six trailing zeros are taken")]
+    public void TryParse_WhenCanonicalScaleExceedsMaximum_ShouldReturnFalse(string text)
+    {
+        Assert.IsFalse(BigDecimal.TryParse(text, CultureInfo.InvariantCulture, out BigDecimal value));
+        Assert.AreEqual(BigDecimal.Zero, value);
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="BigDecimal.Parse(string, IFormatProvider)" /> throws <see cref="FormatException" />
+    /// for text whose canonical scale exceeds 1,000,000 (bslater/bodu#1408).
     /// </summary>
     [TestMethod]
-    [TestCategory("Regression")]
-    public void Ctor_WhenNegativeScaleMagnitudeExcessive_ShouldThrowArgumentOutOfRangeException()
+    public void Parse_WhenCanonicalScaleExceedsMaximum_ShouldThrowFormatException()
     {
-        var ex = Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
+        Assert.ThrowsExactly<FormatException>(() =>
         {
-            _ = new BigDecimal(System.Numerics.BigInteger.One, int.MinValue);
+            _ = BigDecimal.Parse("1E-2147483647", CultureInfo.InvariantCulture);
         });
+    }
 
-        Assert.AreEqual("scale", ex.ParamName);
+    /// <summary>
+    /// Verifies that text whose canonical scale is exactly 1,000,000 parses, including text with a larger scale that
+    /// trailing zeros bring down to it.
+    /// </summary>
+    /// <param name="text">The text to parse.</param>
+    /// <param name="expectedUnscaled">The expected canonical unscaled value.</param>
+    [TestMethod]
+    [DataRow("1e-1000000", 1L, DisplayName = "the maximum")]
+    [DataRow("-0.5e-999999", -5L, DisplayName = "negative, the maximum, with a fraction digit")]
+    [DataRow("100000e-1000005", 1L, DisplayName = "the maximum once five trailing zeros are taken")]
+    public void TryParse_WhenCanonicalScaleIsMaximum_ShouldParse(string text, long expectedUnscaled)
+    {
+        Assert.IsTrue(BigDecimal.TryParse(text, CultureInfo.InvariantCulture, out BigDecimal value));
+        Assert.AreEqual(new System.Numerics.BigInteger(expectedUnscaled), value.UnscaledValue);
+        Assert.AreEqual(1_000_000, value.Scale);
     }
 }
