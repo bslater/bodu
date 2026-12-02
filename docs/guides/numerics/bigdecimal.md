@@ -19,11 +19,20 @@ value = unscaledValue × 10^-scale
 Every value is held in one canonical form, with trailing fractional
 zeros removed: `12.340` is `(unscaledValue: 1234, scale: 2)`, the same
 value as `12.34`. There is no `MinValue` or `MaxValue`: the unscaled
-value is unbounded, like `BigInteger`. The scale is an `int`, so an
-operation whose scale would leave that range (a `Multiply` or `Pow` of
-values with extreme scales) throws `OverflowException`, and the
-`(BigInteger, int)` constructor rejects a scale below -1,000,000 with
-`ArgumentOutOfRangeException`.
+value is unbounded, like `BigInteger`. The scale is bounded, so that a
+few characters of text cannot describe a value whose formatting or
+arithmetic would take gigabytes of memory or hours:
+
+- A value's canonical scale is at most 1,000,000 fractional digits. An
+  operation whose exact result would need more (a `Multiply` or `Pow` of
+  values with large scales) throws `OverflowException`, and `Divide`
+  rejects a requested scale above it with `ArgumentOutOfRangeException`.
+- The `(BigInteger, int)` constructor rejects, with
+  `ArgumentOutOfRangeException`, a scale below -1,000,000 or one that is
+  still above 1,000,000 once the unscaled value's trailing zeros are
+  taken from it: `new BigDecimal(100000, 1000005)` is `1E-1000000`.
+- `Parse` and `TryParse` treat text naming a value beyond either bound,
+  such as `1E-2000000` or `1E2000000`, as malformed.
 
 `BigDecimal` implements the full `INumber<BigDecimal>` /
 `ISignedNumber<BigDecimal>` generic-math surface, so it composes with

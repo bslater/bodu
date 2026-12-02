@@ -282,6 +282,13 @@ changes no public API. Its fixes:
   the state the reader's own container stack, which the reader kept
   writing to, so a state captured inside a nested container changed as
   the reader read on, and a reader resumed from it failed (#1402).
+- **`BigDecimal`'s scale, bounded both ways.** A negative scale was
+  limited to -1,000,000 but a positive one was not, so text such as
+  `1E-2147483647` parsed to a value whose formatting threw and whose
+  rounding and arithmetic computed a power of ten of that size. The
+  canonical scale is now at most 1,000,000: the constructor, parsing,
+  `Multiply`, `Pow`, `Divide` and the JSON converter reject a larger one
+  (#1408).
 
 Its additions, each on an existing type or beside one:
 

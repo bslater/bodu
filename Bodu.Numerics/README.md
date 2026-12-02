@@ -83,7 +83,7 @@ DiscreteInterval<int>.Open(1, 2).IsEmpty;  // True  - no integer lies strictly b
 
 ## `BigDecimal`
 
-`BigDecimal` is an unbounded decimal: a `BigInteger` unscaled value paired with a non-negative `int` scale, so the value is `unscaledValue × 10^-scale`. It grows to whatever precision a value needs - there is no `MinValue`/`MaxValue`, and only an operation whose `int` scale would overflow throws (`OverflowException`). Add, subtract, and multiply are exact; division computes to a default 50-digit working precision (half-to-even) unless you pass an explicit scale and rounding mode.
+`BigDecimal` is an arbitrary-precision decimal: a `BigInteger` unscaled value paired with a non-negative `int` scale, so the value is `unscaledValue × 10^-scale`. It grows to whatever precision a value needs - there is no `MinValue`/`MaxValue` - but its scale is at most 1,000,000 fractional digits: an operation whose result would need more throws `OverflowException`, and parsing rejects text naming such a value, so that a few characters cannot describe a value whose formatting or arithmetic takes gigabytes. Add, subtract, and multiply are exact; division computes to a default 50-digit working precision (half-to-even) unless you pass an explicit scale and rounding mode.
 
 ```csharp
 using Bodu.Numerics;
