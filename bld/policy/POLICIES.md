@@ -28,7 +28,7 @@ catch should be distilled into the Learning log below so the next author applies
 | BODU-P002 | File-scoped namespaces (`namespace X;`) | 0/1 | IDE0161 · `check-policy.sh` (added files) | `namespace Bodu.X;` - never the `{ }` block form |
 | BODU-P003 | No string-literal exception messages | 1 | `check-policy.sh` (added src lines) | `throw new ArgumentException(ResourceStrings.Arg_Invalid_X, nameof(x))` |
 | BODU-P004 | Folder ↔ namespace alignment (flat, dotted) | 1 | `check-folder-namespace-alignment.sh` | Folder = namespace − RootNamespace, dots preserved |
-| BODU-P005 | `var` per the CLAUDE.md cascade | 0 | IDE0007 | `var` for built-ins / apparent types; explicit otherwise |
+| BODU-P005 | `var` per the CLAUDE.md cascade | 0 | IDE0007 / IDE0008 at `suggestion` (offered in the IDE, never a build failure) | Explicit type for built-ins; `var` where the right-hand side names the type; explicit otherwise |
 | BODU-P006 | XML docs on every member | 0 | CS1591 (WarningsAsErrors) | `<summary>` on all members; `<value>` not `<returns>` on properties |
 | BODU-P007 | Test lives in the correct member/subject partial | 2 | Claude Policy Review | Route by member/subject per CLAUDE.md > Test File Organisation |
 | BODU-P008 | Reuse a shared KAT generic where it fits | 2 | Claude Policy Review | `ValidKat<,>` / `RoundTripKat<,>` / `BinaryKat<,>` / `InvalidKat<>` over a bespoke record |
