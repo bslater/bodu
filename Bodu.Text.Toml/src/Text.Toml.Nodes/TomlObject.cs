@@ -147,14 +147,18 @@ public sealed partial class TomlObject
 
     /// <inheritdoc />
     /// <remarks>
-    /// The collection is a read-only snapshot in insertion order.
+    /// The collection is a read-only view of the table's keys in insertion order, not a copy. Like
+    /// <see cref="Dictionary{TKey, TValue}.Keys" />, a collection taken earlier lists the keys added to the table after
+    /// it and no longer lists the keys removed, and an enumeration of it fails when the table changes.
+    /// <see cref="Values" />, by contrast, is a snapshot.
     /// </remarks>
     public ICollection<string> Keys =>
         _order.AsReadOnly();
 
     /// <inheritdoc />
     /// <remarks>
-    /// The collection is a read-only snapshot in insertion order.
+    /// The collection is a read-only snapshot in insertion order, copied when the property is read, so later changes to
+    /// the table do not appear in it.
     /// </remarks>
     public ICollection<TomlNode?> Values
     {
