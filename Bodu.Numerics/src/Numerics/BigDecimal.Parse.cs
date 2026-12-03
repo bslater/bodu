@@ -158,6 +158,16 @@ public readonly partial struct BigDecimal
             integerPart.CopyTo(target);
             fractionPart.CopyTo(target[integerPart.Length..]);
 
+            // The digits' trailing zeros come off as text, as many as the scale has places for, so a value written
+            // with many of them is parsed from its other digits, rather than parsed whole and divided by ten for each.
+            if (scale > 0)
+            {
+                int zeros = target.Length - 1 - target.LastIndexOfAnyExcept('0');
+                int taken = (int)Math.Min(zeros, scale);
+                target = target[..^taken];
+                scale -= taken;
+            }
+
             BigInteger magnitude = target.IsEmpty ? BigInteger.Zero : BigInteger.Parse(target, NumberStyles.None, CultureInfo.InvariantCulture);
             BigInteger mantissa = sign < 0 ? -magnitude : magnitude;
             int canonicalScale = (int)scale;

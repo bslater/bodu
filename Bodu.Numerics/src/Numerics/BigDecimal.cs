@@ -213,16 +213,8 @@ public readonly partial struct BigDecimal
         }
 
         // Strip trailing base-ten zeros, but stop at scale zero so integers keep their full digit run.
-        var ten = new BigInteger(10);
-        while (scale > 0)
-        {
-            var quotient = BigInteger.DivRem(mantissa, ten, out BigInteger remainder);
-            if (!remainder.IsZero)
-                break;
-
-            mantissa = quotient;
-            scale--;
-        }
+        if (scale > 0)
+            StripTrailingZeros(ref mantissa, ref scale);
 
         // The canonical scale is what formatting writes and what aligning scales and rounding raise ten to, so it is
         // bounded only once the trailing zeros are gone: 100000 at a scale of 1,000,005 is 1 at 1,000,000.

@@ -190,6 +190,22 @@ public partial class BigDecimalTests
     }
 
     /// <summary>
+    /// Verifies that text whose digits end in more zeros than the scale has places for keeps the rest in the unscaled
+    /// value: an integer of a million and one zeros written with one fraction digit parses, as the integer, rather than
+    /// failing as a value whose scale, had every zero been taken, would be below -1,000,000.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TryParse_WhenZerosOutnumberTheScale_ShouldKeepTheRestInTheUnscaledValue()
+    {
+        string text = "1" + new string('0', 1_000_001) + ".0";
+
+        Assert.IsTrue(BigDecimal.TryParse(text, CultureInfo.InvariantCulture, out BigDecimal value));
+        Assert.AreEqual(System.Numerics.BigInteger.Pow(10, 1_000_001), value.UnscaledValue);
+        Assert.AreEqual(0, value.Scale);
+    }
+
+    /// <summary>
     /// Verifies that text whose digits end in half a million zeros, in the fraction or before a negative exponent,
     /// parses quickly, rather than parsing every zero and then taking each off with a division by ten
     /// (bslater/bodu#1409).

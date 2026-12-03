@@ -95,16 +95,20 @@ public partial class BigDecimalTests
 
     /// <summary>
     /// Verifies that constructing a <see cref="BigDecimal" /> takes as many trailing zeros off the unscaled value as the
-    /// scale allows, exactly as taking them one division by ten at a time does: for unscaled values whose zeros sit
-    /// either side of 16, 256, 1,024, 2,048 and 4,096, with significands that hold further factors of two or of five,
-    /// of either sign, at scales below, at and above the number of zeros, and for seeded values built from random
-    /// numbers of twos and fives.
+    /// scale allows, exactly as taking them one division by ten at a time does: for unscaled values whose zeros number
+    /// every count up to nine and sit either side of each power of two to 4,096, with significands that hold further
+    /// factors of two or of five, of either sign, at scales below, at and above the number of zeros, and for seeded
+    /// values built from random numbers of twos and fives.
     /// </summary>
     [TestMethod]
     [TestCategory("Regression")]
     public void Ctor_WhenUnscaledValueHasTrailingZeros_ShouldTakeAsManyAsTheScaleAllows()
     {
-        int[] zeroCounts = [0, 1, 15, 16, 17, 255, 256, 257, 1_022, 1_023, 1_024, 1_025, 2_047, 2_048, 4_096, 4_097];
+        int[] zeroCounts =
+        [
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 255, 256, 257, 511, 512, 513,
+            1_022, 1_023, 1_024, 1_025, 2_047, 2_048, 4_095, 4_096, 4_097,
+        ];
         BigInteger[] significands =
         [
             1, 3, 7, 8, 25, 123_456_789, BigInteger.Pow(5, 17), 3 * BigInteger.Pow(2, 17), BigInteger.Pow(5, 300) + 1,
