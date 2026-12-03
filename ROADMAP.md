@@ -282,6 +282,15 @@ changes no public API. Its fixes:
   the state the reader's own container stack, which the reader kept
   writing to, so a state captured inside a nested container changed as
   the reader read on, and a reader resumed from it failed (#1402).
+- **Copies of the Bencode and YAML readers.** A copy of
+  `Utf8BencodeReader` or `Utf8YamlReader` shared the reader's record of
+  its open containers, so reading the copy moved the reader it was
+  copied from. Each copy now holds that record itself and reads on its
+  own, as a copy of `Utf8JsonReader` does (#1398).
+- **YAML's 32-bit escapes past `7FFFFFFF`.** The reader read a `\U`
+  escape from `\U80000000` to `\UFFFFFFFF` as the character of its
+  lowest byte, where it rejected `\U7FFFFFFF`; it now rejects every
+  escape that names no Unicode character (#1405).
 - **`BigDecimal`'s scale, bounded both ways.** A negative scale was
   limited to -1,000,000 but a positive one was not, so text such as
   `1E-2147483647` parsed to a value whose formatting threw and whose
