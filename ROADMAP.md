@@ -289,6 +289,11 @@ changes no public API. Its fixes:
   canonical scale is now at most 1,000,000: the constructor, parsing,
   `Multiply`, `Pow`, `Divide` and the JSON converter reject a larger one
   (#1408).
+- **`BigDecimal`'s trailing zeros, found at once.** Normalizing took
+  them off one division by ten at a time, a pass over the whole value for
+  each, so a value of a million digits ending mostly in zeros took
+  minutes. They are now counted as factors of two and five, and parsing
+  takes them off the text (#1409).
 
 Its additions, each on an existing type or beside one:
 
