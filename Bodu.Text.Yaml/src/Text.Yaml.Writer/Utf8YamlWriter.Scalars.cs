@@ -100,17 +100,17 @@ public ref partial struct Utf8YamlWriter
     }
 
     /// <summary>
-    /// Formats a string as a plain scalar when unambiguous, or as a double-quoted scalar otherwise.
+    /// Formats a mapping key as a plain scalar when unambiguous, or as a double-quoted scalar otherwise.
     /// </summary>
-    /// <param name="value">The string value.</param>
+    /// <param name="name">The key text.</param>
     /// <returns>The scalar literal to emit.</returns>
-    /// <exception cref="ArgumentException"><paramref name="value" /> contains an unpaired surrogate.</exception>
-    private static string FormatScalar(string value)
+    /// <exception cref="ArgumentException"><paramref name="name" /> contains an unpaired surrogate.</exception>
+    private static string FormatKey(string name)
     {
-        if (!TryClassify(value, out bool plain, out _))
-            ThrowUnpairedSurrogate(value);
+        if (!TryClassify(name, out bool plain, out _))
+            ThrowUnpairedSurrogate(nameof(name));
 
-        return plain ? value : DoubleQuote(value);
+        return plain ? name : DoubleQuote(name);
     }
 
     /// <summary>
@@ -195,11 +195,11 @@ public ref partial struct Utf8YamlWriter
     /// Throws the exception that reports a string holding an unpaired surrogate, which could not be encoded as valid
     /// UTF-8.
     /// </summary>
-    /// <param name="value">The string, whose parameter name the exception reports.</param>
+    /// <param name="paramName">The name of the public parameter that held the string.</param>
     /// <exception cref="ArgumentException">Always.</exception>
     [DoesNotReturn]
-    private static void ThrowUnpairedSurrogate(scoped ReadOnlySpan<char> value) =>
-        throw new ArgumentException(YamlResourceStrings.Arg_Invalid_YamlUnpairedSurrogate, nameof(value));
+    private static void ThrowUnpairedSurrogate(string paramName) =>
+        throw new ArgumentException(YamlResourceStrings.Arg_Invalid_YamlUnpairedSurrogate, paramName);
 
     /// <summary>
     /// Determines whether a string contains an unpaired surrogate, which could not be encoded as valid UTF-8.

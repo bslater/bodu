@@ -155,7 +155,7 @@ public ref partial struct Utf8YamlWriter
         internal void WritePropertyName(string name)
         {
             RequireMappingForKey();
-            _pendingKey = FormatScalar(name);
+            _pendingKey = FormatKey(name);
         }
 
         /// <summary>
@@ -327,7 +327,7 @@ public ref partial struct Utf8YamlWriter
         private void WriteClassifiedString(scoped ReadOnlySpan<char> value, int stop)
         {
             if (!TryClassify(value, stop, out bool plain, out bool printableAscii))
-                ThrowUnpairedSurrogate(value);
+                ThrowUnpairedSurrogate(nameof(value));
 
             if (!plain)
                 EmitQuoted(value);
