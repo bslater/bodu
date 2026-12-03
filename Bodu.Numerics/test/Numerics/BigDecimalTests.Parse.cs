@@ -159,4 +159,49 @@ public partial class BigDecimalTests
         Assert.AreEqual(new System.Numerics.BigInteger(expectedUnscaled), value.UnscaledValue);
         Assert.AreEqual(1_000_000, value.Scale);
     }
+
+    /// <summary>
+    /// Verifies that text whose digits end in zeros parses to the canonical form, with as many zeros taken off as the
+    /// scale, the fraction digits less the exponent, has places for: in the integer part, the fraction or both, with a
+    /// negative, zero or positive exponent, and for zero.
+    /// </summary>
+    /// <param name="text">The text to parse.</param>
+    /// <param name="expectedUnscaled">The expected canonical unscaled value.</param>
+    /// <param name="expectedScale">The expected canonical scale.</param>
+    [TestMethod]
+    [DataRow("1.000", 1L, 0)]
+    [DataRow("-100.0", -100L, 0)]
+    [DataRow("1000E-2", 10L, 0)]
+    [DataRow("12000e-2", 120L, 0)]
+    [DataRow("1.2300E1", 123L, 1)]
+    [DataRow("10.50e-1", 105L, 2)]
+    [DataRow("-0.0500", -5L, 2)]
+    [DataRow("5000.00e-3", 5L, 0)]
+    [DataRow("5000.00e-7", 5L, 4)]
+    [DataRow("1000e3", 1_000_000L, 0)]
+    [DataRow("0.000", 0L, 0)]
+    [DataRow(".000", 0L, 0)]
+    [DataRow("0e-5", 0L, 0)]
+    public void TryParse_WhenDigitsEndInZeros_ShouldTakeAsManyAsTheScaleAllows(string text, long expectedUnscaled, int expectedScale)
+    {
+        Assert.IsTrue(BigDecimal.TryParse(text, CultureInfo.InvariantCulture, out BigDecimal value));
+        Assert.AreEqual(new System.Numerics.BigInteger(expectedUnscaled), value.UnscaledValue);
+        Assert.AreEqual(expectedScale, value.Scale);
+    }
+
+    /// <summary>
+    /// Verifies that text whose digits end in half a million zeros, in the fraction or before a negative exponent,
+    /// parses quickly, rather than parsing every zero and then taking each off with a division by ten
+    /// (bslater/bodu#1409).
+    /// </summary>
+    [TestMethod]
+    [Timeout(ManyZerosTimeout)]
+    public void Parse_WhenDigitsEndInManyZeros_ShouldParseQuickly()
+    {
+        string zeros = new('0', ManyZeros);
+        string exponent = (ManyZeros + 2).ToString(CultureInfo.InvariantCulture);
+
+        Assert.AreEqual(BigDecimal.One, BigDecimal.Parse("1." + zeros, CultureInfo.InvariantCulture));
+        Assert.AreEqual(BD(-25, 2), BigDecimal.Parse("-25" + zeros + "E-" + exponent, CultureInfo.InvariantCulture));
+    }
 }

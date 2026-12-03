@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
 
@@ -11,6 +12,46 @@ namespace Bodu.Numerics.Serialization.Json;
 
 public partial class BigDecimalJsonConverterTests
 {
+    /// <summary>
+    /// The number of trailing zeros the normalization speed tests give a value: enough that taking them off one division
+    /// by ten at a time, as before bslater/bodu#1409, takes over a minute.
+    /// </summary>
+    private const int ManyZeros = 500_000;
+
+    /// <summary>
+    /// The time limit, in milliseconds, of each normalization speed test: many times what reading the value takes, and
+    /// a fraction of what taking its zeros off one at a time took.
+    /// </summary>
+    private const int ManyZerosTimeout = 30_000;
+
+    /// <summary>
+    /// Verifies that reading the object form whose unscaled value ends in half a million zeros, at a scale that takes
+    /// them all, returns the value quickly rather than taking the zeros off one division by ten at a time
+    /// (bslater/bodu#1409).
+    /// </summary>
+    [TestMethod]
+    [Timeout(ManyZerosTimeout)]
+    public void Read_WhenObjectUnscaledValueEndsInManyZeros_ShouldReadQuickly()
+    {
+        string json = "{\"unscaledValue\":1" + new string('0', ManyZeros) + ",\"scale\":"
+            + ManyZeros.ToString(CultureInfo.InvariantCulture) + "}";
+
+        Assert.AreEqual(BigDecimal.One, JsonSerializer.Deserialize<BigDecimal>(json, Options()));
+    }
+
+    /// <summary>
+    /// Verifies that reading the compact form of text whose fraction ends in half a million zeros returns the value
+    /// quickly rather than taking the zeros off one division by ten at a time (bslater/bodu#1409).
+    /// </summary>
+    [TestMethod]
+    [Timeout(ManyZerosTimeout)]
+    public void Read_WhenCompactTextEndsInManyZeros_ShouldReadQuickly()
+    {
+        string json = "\"1." + new string('0', ManyZeros) + "\"";
+
+        Assert.AreEqual(BigDecimal.One, JsonSerializer.Deserialize<BigDecimal>(json, Options(NumericsJsonPolicy.Compact)));
+    }
+
     /// <summary>
     /// Verifies that reading the object form with a scale <see cref="BigDecimal" /> does not accept, a canonical scale
     /// above 1,000,000 or a negative scale below -1,000,000, throws <see cref="JsonException" /> wrapping the

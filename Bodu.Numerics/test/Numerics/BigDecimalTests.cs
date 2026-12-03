@@ -16,6 +16,18 @@ namespace Bodu.Numerics;
 public partial class BigDecimalTests
 {
     /// <summary>
+    /// The number of trailing zeros the normalization speed tests give a value: enough that taking them off one division
+    /// by ten at a time, as before bslater/bodu#1409, takes over a minute.
+    /// </summary>
+    private const int ManyZeros = 500_000;
+
+    /// <summary>
+    /// The time limit, in milliseconds, of each normalization speed test: many times what the search for trailing zeros
+    /// takes, and a fraction of what taking them one at a time took.
+    /// </summary>
+    private const int ManyZerosTimeout = 30_000;
+
+    /// <summary>
     /// Builds a <see cref="BigDecimal" /> from an unscaled value and scale.
     /// </summary>
     /// <param name="unscaled">The unscaled value.</param>

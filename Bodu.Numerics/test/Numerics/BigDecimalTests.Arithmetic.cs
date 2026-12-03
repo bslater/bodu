@@ -276,4 +276,46 @@ public partial class BigDecimalTests
         Assert.AreEqual(1_000_000, quotient.Scale);
         Assert.AreEqual(System.Numerics.BigInteger.Pow(10, 1_000_000) / 3, quotient.UnscaledValue);
     }
+
+    /// <summary>
+    /// Verifies that an exact quotient rounded to a scale of half a million, whose unscaled value then ends in all but
+    /// one of those places as zeros, is normalized quickly rather than with one division by ten for each zero
+    /// (bslater/bodu#1409): <c>1 / 2</c> is <c>0.5</c>.
+    /// </summary>
+    [TestMethod]
+    [Timeout(ManyZerosTimeout)]
+    public void Divide_WhenExactQuotientEndsInManyZeros_ShouldNormalizeQuickly()
+    {
+        BigDecimal half = BigDecimal.Divide(BD(1, 0), BD(2, 0), ManyZeros, MidpointRounding.ToEven);
+
+        Assert.AreEqual(BD(5, 1), half);
+    }
+
+    /// <summary>
+    /// Verifies that a sum whose unscaled value ends in half a million zeros, <c>0.999…9 + 0.000…1</c>, is normalized
+    /// quickly rather than with one division by ten for each zero (bslater/bodu#1409).
+    /// </summary>
+    [TestMethod]
+    [Timeout(ManyZerosTimeout)]
+    public void Add_WhenSumEndsInManyZeros_ShouldNormalizeQuickly()
+    {
+        var almostOne = new BigDecimal(System.Numerics.BigInteger.Pow(10, ManyZeros) - 1, ManyZeros);
+        var smallest = new BigDecimal(System.Numerics.BigInteger.One, ManyZeros);
+
+        Assert.AreEqual(BigDecimal.One, almostOne + smallest);
+    }
+
+    /// <summary>
+    /// Verifies that a product whose unscaled value ends in half a million zeros, <c>2^n × 5^n</c>, is normalized
+    /// quickly rather than with one division by ten for each zero (bslater/bodu#1409).
+    /// </summary>
+    [TestMethod]
+    [Timeout(ManyZerosTimeout)]
+    public void Multiply_WhenProductEndsInManyZeros_ShouldNormalizeQuickly()
+    {
+        var twos = new BigDecimal(System.Numerics.BigInteger.Pow(2, ManyZeros), 1);
+        var fives = new BigDecimal(System.Numerics.BigInteger.Pow(5, ManyZeros), ManyZeros);
+
+        Assert.AreEqual(BD(1, 1), twos * fives);
+    }
 }
