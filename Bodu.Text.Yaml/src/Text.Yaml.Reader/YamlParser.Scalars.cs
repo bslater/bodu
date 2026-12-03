@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
+using System.Text;
 
 namespace Bodu.Text.Yaml.Reader;
 
@@ -538,11 +539,17 @@ internal sealed partial class YamlParser
     /// <param name="codePoint">The decoded escape code point.</param>
     /// <returns>The validated code point.</returns>
     /// <exception cref="YamlFormatException">
-    /// The code point is a surrogate (<c>U+D800</c>-<c>U+DFFF</c>) or exceeds <c>U+10FFFF</c>.
+    /// The code point is not a Unicode scalar value: a surrogate (<c>U+D800</c>-<c>U+DFFF</c>), a value above
+    /// <c>U+10FFFF</c>, or a negative value, which is what <see cref="ReadHex" /> makes of eight hexadecimal digits
+    /// from <c>80000000</c> up.
     /// </exception>
+    /// <remarks>
+    /// A negative code point was once accepted and written as its lowest byte, so that <c>\U80000041</c> read as
+    /// <c>A</c> (bslater/bodu#1405).
+    /// </remarks>
     private int ValidateEscapeCodePoint(int codePoint)
     {
-        if (codePoint > 0x10FFFF || codePoint is >= 0xD800 and <= 0xDFFF)
+        if (!Rune.IsValid(codePoint))
             throw Error(YamlResourceStrings.Format_Invalid_YamlInvalidEscape);
 
         return codePoint;

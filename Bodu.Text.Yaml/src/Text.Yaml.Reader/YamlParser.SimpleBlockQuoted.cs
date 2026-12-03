@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Runtime.CompilerServices;
+using System.Text;
 
 namespace Bodu.Text.Yaml.Reader;
 
@@ -89,8 +90,9 @@ internal sealed partial class YamlParser
     /// <returns>The escape's length less its backslash; or <c>-1</c> when the decoding rejects the escape.</returns>
     /// <remarks>
     /// An escape of eight hexadecimal digits is read as <see cref="ReadHex" /> reads it, into a 32-bit integer, so that
-    /// a value past <c>7FFFFFFF</c> is the negative integer the decoding validates and encodes. A high surrogate must
-    /// be followed directly by the escape of a low surrogate, as <see cref="ReadUtf16Escape" /> requires.
+    /// a value past <c>7FFFFFFF</c> is the negative integer the decoding rejects, as it rejects every value that is not
+    /// a Unicode scalar value. A high surrogate must be followed directly by the escape of a low surrogate, as
+    /// <see cref="ReadUtf16Escape" /> requires.
     /// </remarks>
     private static int SimpleEscapeWidth(ReadOnlySpan<byte> source, int at)
     {
@@ -165,9 +167,12 @@ internal sealed partial class YamlParser
     /// Determines whether <see cref="ValidateEscapeCodePoint" /> accepts the code point an escape spells.
     /// </summary>
     /// <param name="codePoint">The code point.</param>
-    /// <returns><see langword="true" /> unless the code point exceeds <c>U+10FFFF</c> or is a surrogate.</returns>
+    /// <returns>
+    /// <see langword="true" /> when the code point is a Unicode scalar value: not negative, not a surrogate, and at
+    /// most <c>U+10FFFF</c>.
+    /// </returns>
     private static bool IsValidSimpleEscapeCodePoint(int codePoint) =>
-        !(codePoint > 0x10FFFF || codePoint is >= 0xD800 and <= 0xDFFF);
+        Rune.IsValid(codePoint);
 
     /// <summary>
     /// Decodes a quoted key through the general parse's decoding and adds it to an open mapping unless the mapping
