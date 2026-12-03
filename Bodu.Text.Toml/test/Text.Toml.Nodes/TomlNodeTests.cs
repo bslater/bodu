@@ -5,8 +5,10 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using Bodu.Text.Serialization;
+using System.Buffers;
 using System.Text;
 using Bodu.Text.Toml.Serialization;
+using Bodu.Text.Toml.Writer;
 
 namespace Bodu.Text.Toml.Nodes;
 
@@ -367,6 +369,51 @@ public partial class TomlNodeTests
         obj["empty"] = null;
 
         _ = Assert.ThrowsExactly<TomlSerializationException>(() =>
+        {
+            _ = obj.ToUtf8Bytes();
+        });
+    }
+
+    /// <summary>
+    /// Verifies that writing a table whose string value holds an unpaired surrogate throws
+    /// <see cref="ArgumentException" />, because the string has no UTF-8 encoding.
+    /// </summary>
+    [TestMethod]
+    public void WriteTo_WhenStringValueHoldsUnpairedSurrogate_ShouldThrowArgumentException()
+    {
+        var obj = new TomlObject { ["a"] = TomlValue.Create("a\uD800") };
+        var buffer = new ArrayBufferWriter<byte>();
+
+        _ = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            obj.WriteTo(new Utf8TomlWriter(buffer));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that encoding a table whose string value holds an unpaired surrogate throws
+    /// <see cref="ArgumentException" />.
+    /// </summary>
+    [TestMethod]
+    public void ToUtf8Bytes_WhenStringValueHoldsUnpairedSurrogate_ShouldThrowArgumentException()
+    {
+        var obj = new TomlObject { ["a"] = TomlValue.Create("a\uD800") };
+
+        _ = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            _ = obj.ToUtf8Bytes();
+        });
+    }
+
+    /// <summary>
+    /// Verifies that encoding a table whose key holds an unpaired surrogate throws <see cref="ArgumentException" />.
+    /// </summary>
+    [TestMethod]
+    public void ToUtf8Bytes_WhenKeyHoldsUnpairedSurrogate_ShouldThrowArgumentException()
+    {
+        var obj = new TomlObject { ["k\uDC00"] = TomlValue.Create("v") };
+
+        _ = Assert.ThrowsExactly<ArgumentException>(() =>
         {
             _ = obj.ToUtf8Bytes();
         });

@@ -712,4 +712,50 @@ public partial class TomlSerializerTests
 
         Assert.AreEqual("Value = 5\n", text);
     }
+
+    /// <summary>
+    /// Verifies that serializing a string member that holds an unpaired surrogate throws
+    /// <see cref="ArgumentException" />, because the string has no UTF-8 encoding.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenStringValueHoldsUnpairedSurrogate_ShouldThrowArgumentException()
+    {
+        var model = new StreamModel { Id = 1, Label = "a\uD800" };
+
+        _ = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            _ = TomlSerializer.Serialize(model);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that serializing a dictionary whose key holds an unpaired surrogate throws
+    /// <see cref="ArgumentException" />, because the key has no UTF-8 encoding.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenDictionaryKeyHoldsUnpairedSurrogate_ShouldThrowArgumentException()
+    {
+        var model = new Dictionary<string, int> { ["k\uDC00"] = 1 };
+
+        _ = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            _ = TomlSerializer.Serialize(model);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that serializing a string member that holds an unpaired surrogate to a buffer writer throws
+    /// <see cref="ArgumentException" />, as the overload that returns a string does.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenStringValueHoldsUnpairedSurrogate_ForBufferWriter_ShouldThrowArgumentException()
+    {
+        var model = new StreamModel { Id = 1, Label = "\uDFFFa" };
+        var destination = new ArrayBufferWriter<byte>();
+
+        _ = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            TomlSerializer.Serialize(destination, model);
+        });
+    }
 }

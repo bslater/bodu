@@ -88,4 +88,23 @@ public partial class TomlSerializerTests
         Assert.AreEqual("destination", ex.ParamName);
     }
 
+    /// <summary>
+    /// Verifies that <see cref="TomlSerializer.SerializeAsync{T}(Stream, T, TomlSerializerOptions?,
+    /// CancellationToken)" /> throws <see cref="ArgumentException" /> for a string member that holds an unpaired
+    /// surrogate, and writes nothing to the stream.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [TestMethod]
+    public async Task SerializeAsync_WhenStringValueHoldsUnpairedSurrogate_ShouldThrowArgumentException()
+    {
+        var model = new StreamModel { Id = 1, Label = "a\uD800b" };
+        using var destination = new MemoryStream();
+
+        _ = await Assert.ThrowsExactlyAsync<ArgumentException>(async () =>
+        {
+            await TomlSerializer.SerializeAsync(destination, model);
+        });
+
+        Assert.AreEqual(0, destination.Length);
+    }
 }
