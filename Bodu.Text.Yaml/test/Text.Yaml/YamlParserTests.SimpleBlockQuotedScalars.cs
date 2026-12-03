@@ -99,14 +99,48 @@ public partial class YamlParserTests
     [DataRow("\\U00000041")]
     [DataRow("\\U0001F600")]
     [DataRow("\\U0010FFFF")]
-    [DataRow("\\UFFFFFFFF")]
-    [DataRow("\\U80000000")]
     public void TryParseSimpleBlockDocument_WhenADoubleQuotedScalarHoldsAnEscape_ShouldReadTheRowsOfTheGeneralParse(string escape)
     {
         foreach (string document in EscapeDocuments(escape))
         {
             Assert.IsTrue(AssertReadsAsGeneralParse(Encoding.UTF8.GetBytes(document), default, document), $"{document}: declined");
             _ = AssertReadsAsGeneralParseUnderEveryOption(document, document);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a 32-bit escape from <c>\U80000000</c> to <c>\UFFFFFFFF</c>, whose value is not a Unicode scalar
+    /// value, in a key, a value and an item, is rejected by the general parse's decoding and declined by the one-pass
+    /// reading under every option set with nothing left behind, rather than read as the character of its lowest byte
+    /// (bslater/bodu#1405).
+    /// </summary>
+    /// <param name="escape">The escape, from its backslash.</param>
+    [TestMethod]
+    [DataRow("\\U80000000")]
+    [DataRow("\\U80000041")]
+    [DataRow("\\UFFFFFF41")]
+    [DataRow("\\Uffffff41")]
+    [DataRow("\\UFFFFFFFF")]
+    public void TryParseSimpleBlockDocument_WhenA32BitEscapeIsPast7FFFFFFF_ShouldDeclineAsTheGeneralParseRejectsIt(string escape)
+    {
+        foreach (string document in EscapeDocuments(escape))
+        {
+            byte[] source = Encoding.UTF8.GetBytes(document);
+            Assert.ThrowsExactly<YamlFormatException>(() =>
+            {
+                YamlParser.ParseGeneralDocument(CreateStore(source), YamlSpecVersion.V1_2, 64, YamlDuplicateKeyBehavior.Throw, YamlMergeKeyBehavior.Expand);
+            });
+
+            foreach (YamlReaderOptions options in CrossCheckOptions)
+            {
+                YamlReaderStore store = CreateStore(source);
+                bool read = YamlParser.TryParseSimpleBlockDocument(
+                    store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
+
+                Assert.IsFalse(read, $"{document}: read in one pass under options with maximum depth {options.EffectiveMaxDepth}.");
+                Assert.AreEqual(0, store.RowCount, document);
+                Assert.AreEqual(0, store.TextLength, document);
+            }
         }
     }
 

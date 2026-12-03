@@ -41,6 +41,52 @@ public partial class YamlDocumentTests
         Assert.AreEqual("C", doc.RootElement.GetProperty("b").GetString());
     }
 
+    /// <summary>
+    /// Verifies that a 32-bit Unicode escape from <c>\U80000000</c> to <c>\UFFFFFFFF</c>, whose value is not a Unicode
+    /// scalar value, is rejected with the <see cref="YamlFormatException" /> that <c>\U7FFFFFFF</c> raises, with its
+    /// message and position, in a value, a key, a sequence item, a flow sequence and a flow mapping, rather than read as
+    /// the character of its lowest byte (bslater/bodu#1405).
+    /// </summary>
+    /// <param name="digits">The escape's eight hexadecimal digits.</param>
+    [TestMethod]
+    [DataRow("80000000")]
+    [DataRow("80000041")]
+    [DataRow("FFFFFF41")]
+    [DataRow("ffffff41")]
+    [DataRow("FFFFFFFF")]
+    public void Parse_WhenA32BitEscapeIsPast7FFFFFFF_ShouldThrowYamlFormatException(string digits)
+    {
+        static string[] Documents(string escape) =>
+        [
+            "k: \"a" + escape + "b\"\n",
+            "\"" + escape + "\": 1\n",
+            "- \"" + escape + "\"\n",
+            "k: [\"" + escape + "\"]\n",
+            "k: {\"" + escape + "\": 1}\n",
+        ];
+
+        string[] references = Documents("\\U7FFFFFFF");
+        string[] documents = Documents("\\U" + digits);
+        for (int i = 0; i < documents.Length; i++)
+        {
+            string reference = references[i];
+            string document = documents[i];
+            var expected = Assert.ThrowsExactly<YamlFormatException>(() =>
+            {
+                using var doc = YamlDocument.Parse(reference);
+            });
+
+            var ex = Assert.ThrowsExactly<YamlFormatException>(() =>
+            {
+                using var doc = YamlDocument.Parse(document);
+            });
+
+            Assert.AreEqual(expected.Message, ex.Message, document);
+            Assert.AreEqual(expected.LineNumber, ex.LineNumber, document);
+            Assert.AreEqual(expected.ColumnNumber, ex.ColumnNumber, document);
+        }
+    }
+
     /// <summary>Verifies that a hash inside a double-quoted string is literal and not a comment.</summary>
     [TestMethod]
     [TestCategory("Regression")]
