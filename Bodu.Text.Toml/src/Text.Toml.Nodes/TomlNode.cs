@@ -174,6 +174,9 @@ public abstract class TomlNode
     /// Writes the normalized TOML encoding of this node to the supplied writer.
     /// </summary>
     /// <param name="writer">The destination writer.</param>
+    /// <exception cref="ArgumentException">
+    /// Thrown when a string or key in the subtree rooted at this node contains an unpaired surrogate.
+    /// </exception>
     /// <exception cref="TomlSerializationException">
     /// Thrown when the subtree rooted at this node contains a <see langword="null" /> entry, which has no TOML
     /// representation.
@@ -189,6 +192,9 @@ public abstract class TomlNode
     /// Serializes this node to a new normalized TOML byte array.
     /// </summary>
     /// <returns>The UTF-8 TOML encoding of this node.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when a string or key in the subtree rooted at this node contains an unpaired surrogate.
+    /// </exception>
     /// <exception cref="TomlSerializationException">
     /// Thrown when this node's root is not a <see cref="TomlObject" />, or the subtree rooted at this node contains a
     /// <see langword="null" /> entry, which has no TOML representation.

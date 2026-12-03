@@ -117,6 +117,7 @@ public abstract class YamlNode
     /// Serializes the node tree to YAML text.
     /// </summary>
     /// <returns>The YAML representation of the node.</returns>
+    /// <exception cref="ArgumentException">A string or key in the node tree contains an unpaired surrogate.</exception>
     public string ToYamlString()
     {
         var buffer = new ArrayBufferWriter<byte>();
@@ -129,6 +130,7 @@ public abstract class YamlNode
     /// Writes this node to the given writer.
     /// </summary>
     /// <param name="writer">The writer to emit into.</param>
+    /// <exception cref="ArgumentException">A string or key in the node tree contains an unpaired surrogate.</exception>
     public abstract void WriteTo(Utf8YamlWriter writer);
 
     /// <summary>

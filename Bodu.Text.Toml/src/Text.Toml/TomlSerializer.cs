@@ -61,6 +61,9 @@ public static class TomlSerializer
     /// <param name="value">The value to serialize.</param>
     /// <param name="options">The serializer options, or <see langword="null" /> to use the defaults.</param>
     /// <returns>The TOML representation of <paramref name="value" />.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when a string or key in the value contains an unpaired surrogate.
+    /// </exception>
     /// <exception cref="NotSupportedException">
     /// Thrown when no converter is configured for a type that is encountered.
     /// </exception>
@@ -85,6 +88,9 @@ public static class TomlSerializer
     /// <param name="options">The serializer options, or <see langword="null" /> to use the defaults.</param>
     /// <exception cref="ArgumentNullException">
     /// Thrown when <paramref name="destination" /> is <see langword="null" />.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when a string or key in the value contains an unpaired surrogate.
     /// </exception>
     /// <exception cref="NotSupportedException">
     /// Thrown when no converter is configured for a type that is encountered.
@@ -123,7 +129,11 @@ public static class TomlSerializer
     /// Thrown when <paramref name="destination" /> is <see langword="null" />.
     /// </exception>
     /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="destination" /> does not support writing.
+    /// Thrown when <paramref name="destination" /> does not support writing, or when a string or key in the value
+    /// contains an unpaired surrogate.
+    /// </exception>
+    /// <exception cref="NotSupportedException">
+    /// Thrown when no converter is configured for a type that is encountered.
     /// </exception>
     /// <exception cref="TomlSerializationException">
     /// Thrown when the value does not map to a table at the document root, or cannot be represented in TOML.
