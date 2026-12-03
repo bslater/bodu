@@ -329,8 +329,9 @@ public sealed partial class YamlDocument
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="elementIndex" /> is out of range.</exception>
     internal int GetSequenceElement(int index, int elementIndex)
     {
+        // Report the public element indexer's parameter name, which is the caller-facing contract for this guard.
         if (elementIndex < 0)
-            throw new ArgumentOutOfRangeException(nameof(elementIndex));
+            throw new ArgumentOutOfRangeException(nameof(index));
 
         int child = FirstChild(index);
         int i = 0;
@@ -343,7 +344,7 @@ public sealed partial class YamlDocument
             i++;
         }
 
-        throw new ArgumentOutOfRangeException(nameof(elementIndex));
+        throw new ArgumentOutOfRangeException(nameof(index));
     }
 
     /// <summary>
