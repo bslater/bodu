@@ -47,9 +47,6 @@ internal sealed partial class YamlReaderStore
     /// <summary>The smallest decoded-text buffer the store rents.</summary>
     private const int MinimumTextCapacity = 256;
 
-    /// <summary>The number of frames a reader's first frame buffer holds.</summary>
-    private const int InitialFrameCapacity = 8;
-
     /// <summary>The store the serializer reuses on this thread, or <see langword="null" /> while a deserialization on this thread holds it.</summary>
     [ThreadStatic]
     private static YamlReaderStore? s_cached;
@@ -92,9 +89,6 @@ internal sealed partial class YamlReaderStore
 
     /// <summary>The cache through which a reader decodes property names, so that a key the document repeats is one string; <see langword="null" /> until the first property name is read.</summary>
     private KeyStringCache? _keys;
-
-    /// <summary>A frame buffer kept for the next reader of a reused store, or <see langword="null" /> when none is kept.</summary>
-    private Utf8YamlReader.Frame[]? _frames;
 
     /// <summary>Indicates whether the row and decoded-text buffers are returned to the shared pools when the store is released.</summary>
     private bool _pooled;
@@ -200,20 +194,13 @@ internal sealed partial class YamlReaderStore
     /// on this thread, unless a document views it, in which case the store and its buffers are left to that document.
     /// </summary>
     /// <param name="store">The store <see cref="Rent" /> returned.</param>
-    /// <param name="frames">
-    /// The frame buffer the store's reader ended with, kept for the next reader, or <see langword="null" /> when no
-    /// reader was made over the store.
-    /// </param>
-    internal static void Return(YamlReaderStore store, Utf8YamlReader.Frame[]? frames)
+    internal static void Return(YamlReaderStore store)
     {
         store.ReleaseKeyCache();
         if (store._shared)
             return;
 
         store.Release();
-        if (frames is not null)
-            store._frames = frames;
-
         s_cached = store;
     }
 
@@ -484,18 +471,6 @@ internal sealed partial class YamlReaderStore
     /// </remarks>
     internal string GetKeyString(YamlText key) =>
         key.Length == 0 ? string.Empty : (_keys ??= new KeyStringCache()).GetString(GetSpan(key));
-
-    /// <summary>
-    /// Takes a frame buffer for a reader of the store: the one a previous reader of a reused store ended with, or a new
-    /// one.
-    /// </summary>
-    /// <returns>A frame buffer.</returns>
-    internal Utf8YamlReader.Frame[] TakeFrames()
-    {
-        Utf8YamlReader.Frame[]? frames = _frames;
-        _frames = null;
-        return frames ?? new Utf8YamlReader.Frame[InitialFrameCapacity];
-    }
 
     /// <summary>
     /// Moves the rows and the decoded text of an unpooled store, which is never released, from their rented buffers to

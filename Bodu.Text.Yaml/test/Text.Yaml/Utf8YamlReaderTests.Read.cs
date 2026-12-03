@@ -1,9 +1,10 @@
-// ---------------------------------------------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------------------------------------------
 // <copyright file="Utf8YamlReaderTests.Read.cs" company="Bodu Pty. Ltd.">
 // Copyright (c) Bodu Pty. Ltd. All rights reserved.
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using System.Text;
 using Bodu.Text.Yaml.Reader;
 
@@ -15,18 +16,20 @@ namespace Bodu.Text.Yaml;
 public partial class Utf8YamlReaderTests
 {
     /// <summary>
-    /// Verifies that a document whose mappings and sequences nest as deep as, or deeper than, the first frame buffer a
-    /// reader holds is read to its innermost scalar and back out, each container's start token matched by an end token,
-    /// at every depth.
+    /// Verifies that a document whose mappings and sequences nest to depths up to the maximum a document may nest to is
+    /// read to its innermost scalar and back out, each container's start token matched by an end token, at every depth.
     /// </summary>
     /// <param name="depth">The number of nested containers.</param>
     [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
     [DataRow(7)]
     [DataRow(8)]
     [DataRow(9)]
     [DataRow(17)]
+    [DataRow(63)]
     [DataRow(64)]
-    public void Read_WhenContainersNestPastTheFirstFrameBuffer_ShouldReadEveryLevel(int depth)
+    public void Read_WhenContainersNestUpToTheMaximumDepth_ShouldReadEveryLevel(int depth)
     {
         var yaml = new StringBuilder();
         for (int level = 0; level < depth; level++)
@@ -54,6 +57,82 @@ public partial class Utf8YamlReaderTests
             expected.Append(level % 2 == 0 ? YamlTokenType.EndMapping : YamlTokenType.EndSequence).Append(' ').Append(level).Append('\n');
 
         Assert.AreEqual(expected.ToString(), transcript.ToString());
+    }
+
+    /// <summary>
+    /// Verifies that aliases that nest the walk deeper than a document may nest are read to their innermost scalar and
+    /// back out, each container's start token matched by an end token, and each container's entries after the alias it
+    /// holds read once the alias is, at every depth.
+    /// </summary>
+    /// <param name="anchors">
+    /// The number of anchored mappings, each holding the one before it through an alias; the last nests the walk to a
+    /// depth of twice this number, plus one.
+    /// </param>
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(31)]
+    [DataRow(32)]
+    [DataRow(33)]
+    [DataRow(34)]
+    [DataRow(48)]
+    public void Read_WhenAliasesNestTheWalkPastTheMaximumDepth_ShouldReadEveryLevel(int anchors)
+    {
+        var yaml = new StringBuilder("l0: &l0 {k: [1, 2], z: 3}\n");
+        for (int anchor = 1; anchor < anchors; anchor++)
+            yaml.Append('l').Append(anchor).Append(": &l").Append(anchor).Append(" {k: [*l").Append(anchor - 1).Append(", 2], z: 3}\n");
+
+        var reader = new Utf8YamlReader(Encoding.UTF8.GetBytes(yaml.ToString()));
+        var transcript = new StringBuilder();
+        while (reader.Read())
+        {
+            string? value = reader.TokenType switch
+            {
+                YamlTokenType.PropertyName => reader.GetString(),
+                YamlTokenType.Integer => reader.GetInt64().ToString(CultureInfo.InvariantCulture),
+                _ => null,
+            };
+
+            AppendToken(transcript, reader.TokenType, reader.CurrentDepth, value);
+        }
+
+        var expected = new StringBuilder();
+        AppendToken(expected, YamlTokenType.StartMapping, 1, null);
+        for (int anchor = 0; anchor < anchors; anchor++)
+        {
+            AppendToken(expected, YamlTokenType.PropertyName, 1, "l" + anchor.ToString(CultureInfo.InvariantCulture));
+            AppendAnchored(expected, anchor, 1);
+        }
+
+        AppendToken(expected, YamlTokenType.EndMapping, 0, null);
+        Assert.AreEqual(expected.ToString(), transcript.ToString());
+
+        // The tokens of an anchored mapping, {k: [<the mapping before it, or 1>, 2], z: 3}, read inside a container
+        // at the given depth.
+        static void AppendAnchored(StringBuilder expected, int anchor, int depth)
+        {
+            AppendToken(expected, YamlTokenType.StartMapping, depth + 1, null);
+            AppendToken(expected, YamlTokenType.PropertyName, depth + 1, "k");
+            AppendToken(expected, YamlTokenType.StartSequence, depth + 2, null);
+            if (anchor == 0)
+                AppendToken(expected, YamlTokenType.Integer, depth + 2, "1");
+            else
+                AppendAnchored(expected, anchor - 1, depth + 2);
+
+            AppendToken(expected, YamlTokenType.Integer, depth + 2, "2");
+            AppendToken(expected, YamlTokenType.EndSequence, depth + 1, null);
+            AppendToken(expected, YamlTokenType.PropertyName, depth + 1, "z");
+            AppendToken(expected, YamlTokenType.Integer, depth + 1, "3");
+            AppendToken(expected, YamlTokenType.EndMapping, depth, null);
+        }
+
+        static void AppendToken(StringBuilder transcript, YamlTokenType tokenType, int depth, string? value)
+        {
+            transcript.Append(tokenType).Append(' ').Append(depth);
+            if (value is not null)
+                transcript.Append(' ').Append(value);
+
+            transcript.Append('\n');
+        }
     }
 
     /// <summary>Verifies that a block mapping produces start, property-name/value, and end tokens in order.</summary>

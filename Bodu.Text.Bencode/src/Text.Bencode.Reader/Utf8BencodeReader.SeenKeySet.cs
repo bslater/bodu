@@ -21,7 +21,8 @@ public ref partial struct Utf8BencodeReader
     /// </para>
     /// <para>
     /// The set keeps its arrays when it is cleared, so the dictionaries that open in turn at one depth of a read reuse
-    /// them.
+    /// them. It holds one dictionary's keys from the first, in the order they were read, so that a reader can tell from
+    /// the offsets whether the set is the one its dictionary filled (see <see cref="ValidateUniqueKey" />).
     /// </para>
     /// </remarks>
     private sealed class SeenKeySet
@@ -46,6 +47,12 @@ public ref partial struct Utf8BencodeReader
 
         /// <summary>Whether the keys are indexed in <see cref="_buckets" />.</summary>
         private bool _indexed;
+
+        /// <summary>
+        /// Gets the number of keys seen.
+        /// </summary>
+        /// <value>The number of keys the set holds.</value>
+        internal int Count => _count;
 
         /// <summary>
         /// Forgets every key seen, keeping the arrays for the next dictionary.
@@ -115,6 +122,41 @@ public ref partial struct Utf8BencodeReader
 
             return true;
         }
+
+        /// <summary>
+        /// Finds a key by its start offset, among keys held in the order of their offsets.
+        /// </summary>
+        /// <param name="start">The key's start offset.</param>
+        /// <returns>
+        /// The key's index in the order it was added; or <c>-1</c> when the set holds no key at the offset.
+        /// </returns>
+        internal int IndexOf(int start)
+        {
+            int low = 0;
+            int high = _count - 1;
+            while (low <= high)
+            {
+                int middle = low + ((high - low) >> 1);
+                int seen = _keys[middle].Start;
+                if (seen == start)
+                    return middle;
+
+                if (seen < start)
+                    low = middle + 1;
+                else
+                    high = middle - 1;
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// Gets the start offset of the key at an index.
+        /// </summary>
+        /// <param name="index">The key's index in the order it was added, less than <see cref="Count" />.</param>
+        /// <returns>The key's start offset.</returns>
+        internal int StartAt(int index) =>
+            _keys[index].Start;
 
         /// <summary>
         /// Computes a content hash of a key's bytes (FNV-1a).

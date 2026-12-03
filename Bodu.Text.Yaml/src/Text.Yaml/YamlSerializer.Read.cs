@@ -241,8 +241,8 @@ public static partial class YamlSerializer
         }
         finally
         {
-            // No copy of the reader outlives this call, so the store and its frame buffer can serve the next one.
-            YamlReaderStore.Return(store, reader.FrameBuffer);
+            // No copy of the reader outlives this call, so the store can serve the next one.
+            YamlReaderStore.Return(store);
         }
     }
 }

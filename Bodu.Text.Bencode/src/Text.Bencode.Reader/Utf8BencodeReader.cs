@@ -7,6 +7,7 @@
 using System.Buffers;
 using System.Buffers.Text;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Bodu.Text.Bencode.Reader;
@@ -32,6 +33,12 @@ namespace Bodu.Text.Bencode.Reader;
 /// Real-world documents produced by older encoders occasionally carry unsorted or duplicate dictionary keys. The opt-in
 /// <see cref="BencodeReaderOptions.AllowUnsortedKeys" /> and <see cref="BencodeReaderOptions.AllowDuplicateKeys" />
 /// options relax those two rules independently; every other grammar rule remains enforced.
+/// </para>
+/// <para>
+/// A copy of the reader, as an assignment makes, reads independently of the reader it was copied from, as a copy of
+/// <see cref="System.Text.Json.Utf8JsonReader" /> does: the copy goes on from the token the reader stood at, and
+/// reading either leaves the other where it was. A converter can therefore look ahead on a copy and go on reading the
+/// original.
 /// </para>
 /// <example>
 /// <code language="csharp">
@@ -76,8 +83,8 @@ public ref partial struct Utf8BencodeReader
     /// <summary>Whether a dictionary may contain more than one entry for the same key.</summary>
     private readonly bool _allowDuplicateKeys;
 
-    /// <summary>The stack of open containers, the innermost on top.</summary>
-    private readonly FrameStack _frames;
+    /// <summary>The seen-key set of each dictionary depth, which a read that permits unsorted keys but not duplicates keeps, and shares with the reader's copies; <see langword="null" /> for every other read.</summary>
+    private readonly SeenKeySet?[]? _seenKeys;
 
     /// <summary>The read position of the next byte to consume.</summary>
     private int _position;
@@ -103,6 +110,24 @@ public ref partial struct Utf8BencodeReader
     /// <summary>The length of the current token's value; zero for a container token or when no token is current.</summary>
     private int _valueLength;
 
+    /// <summary>The number of open containers.</summary>
+    private int _depth;
+
+    /// <summary>The kinds of the open containers: bit <c>n</c> is set when the container at depth <c>n</c> + 1 is a dictionary.</summary>
+    private ulong _dictionaries;
+
+    /// <summary>Whether the innermost open container is a dictionary whose next token is a key.</summary>
+    private bool _expectKey;
+
+    /// <summary>The start offset of the innermost open container's most recent key, or <c>-1</c> when it has read none.</summary>
+    private int _previousKeyStart;
+
+    /// <summary>The length of the innermost open container's most recent key.</summary>
+    private int _previousKeyLength;
+
+    /// <summary>The most recent key of each open container beneath the innermost one.</summary>
+    private EnclosingKeys _enclosingKeys;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="Utf8BencodeReader" /> struct over the supplied bytes.
     /// </summary>
@@ -121,7 +146,6 @@ public ref partial struct Utf8BencodeReader
 
         _data = data;
         _maxDepth = Math.Min(maxDepth, BencodeLimits.AbsoluteMaxDepth);
-        _frames = new FrameStack();
         _position = 0;
         _tokenType = BencodeTokenType.None;
     }
@@ -142,6 +166,8 @@ public ref partial struct Utf8BencodeReader
     {
         _allowUnsortedKeys = options.AllowUnsortedKeys;
         _allowDuplicateKeys = options.AllowDuplicateKeys;
+        if (_allowUnsortedKeys && !_allowDuplicateKeys)
+            _seenKeys = new SeenKeySet?[_maxDepth];
     }
 
     /// <summary>
@@ -154,7 +180,7 @@ public ref partial struct Utf8BencodeReader
     /// Gets the current container nesting depth.
     /// </summary>
     /// <value>The depth, where zero is the document root.</value>
-    public readonly int CurrentDepth => _frames.Count;
+    public readonly int CurrentDepth => _depth;
 
     /// <summary>
     /// Gets the byte offset within the source where the current token begins. For a byte string or property name the
@@ -318,8 +344,7 @@ public ref partial struct Utf8BencodeReader
     /// </exception>
     public bool Read()
     {
-        FrameStack frames = _frames;
-        int depth = frames.Count;
+        int depth = _depth;
 
         // Once the root value has completed, the document is closed: no trailing bytes are permitted.
         if (depth == 0 && _tokenType != BencodeTokenType.None)
@@ -354,18 +379,19 @@ public ref partial struct Utf8BencodeReader
             if (depth == 0)
                 throw UnexpectedByte(b, position);
 
-            ref Frame top = ref frames.Top;
-            if (top.IsDict && !top.ExpectKey)
+            bool isDict = IsDictionary(depth);
+            if (isDict && !_expectKey)
                 throw Error(BencodeResourceStrings.Format_Invalid_BencodeUnterminatedDictionary, position);
 
             _position = position + 1;
-            _tokenType = top.IsDict ? BencodeTokenType.EndDictionary : BencodeTokenType.EndList;
-            frames.Pop();
-            AfterValue();
+            _tokenType = isDict ? BencodeTokenType.EndDictionary : BencodeTokenType.EndList;
+            ExitContainer();
             return true;
         }
 
-        bool inDictKey = depth > 0 && frames.Top.IsDict && frames.Top.ExpectKey;
+        // The flag is set only while the innermost container is a dictionary awaiting a key, so it alone says the token
+        // is a key.
+        bool inDictKey = _expectKey;
         switch (b)
         {
             case (byte)'i':
@@ -393,13 +419,11 @@ public ref partial struct Utf8BencodeReader
                 ReadByteString();
                 if (inDictKey)
                 {
-                    // ReadByteString never touches the frame stack, so the reference to its top stays valid across it.
-                    ref Frame top = ref frames.Top;
-                    ValidateDictionaryKey(ref top, depth - 1);
+                    ValidateDictionaryKey(depth - 1);
 
-                    top.PreviousKeyStart = _valueStart;
-                    top.PreviousKeyLength = _valueLength;
-                    top.ExpectKey = false;
+                    _previousKeyStart = _valueStart;
+                    _previousKeyLength = _valueLength;
+                    _expectKey = false;
                     _tokenType = BencodeTokenType.PropertyName;
                 }
                 else
@@ -428,8 +452,8 @@ public ref partial struct Utf8BencodeReader
         if (_tokenType is not (BencodeTokenType.StartList or BencodeTokenType.StartDictionary))
             return;
 
-        int depth = _frames.Count;
-        while (_frames.Count >= depth && Read())
+        int depth = _depth;
+        while (_depth >= depth && Read())
         {
             // Read until the matching container end returns control to the original depth.
         }
@@ -631,27 +655,67 @@ public ref partial struct Utf8BencodeReader
     }
 
     /// <summary>
-    /// Updates the enclosing dictionary's key/value expectation after a complete value has been read.
+    /// Updates the enclosing container's key expectation after a complete value has been read: a dictionary expects its
+    /// next key.
     /// </summary>
-    private readonly void AfterValue()
+    private void AfterValue()
     {
-        FrameStack frames = _frames;
-        if (frames.Count > 0 && frames.Top.IsDict)
-            frames.Top.ExpectKey = true;
+        int depth = _depth;
+        _expectKey = depth > 0 && IsDictionary(depth);
     }
 
     /// <summary>
-    /// Records entry into a container and enforces the maximum nesting depth.
+    /// Records entry into a container and enforces the maximum nesting depth, keeping the enclosing container's most
+    /// recent key beneath it.
     /// </summary>
     /// <param name="isDict">Whether the container is a dictionary.</param>
     private void EnterContainer(bool isDict)
     {
-        if (_frames.Count + 1 > _maxDepth)
+        int depth = _depth;
+        if (depth + 1 > _maxDepth)
             throw Error(string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Format_Invalid_BencodeNestingTooDeep, _maxDepth), _position);
 
         _position++;
-        _frames.Push(isDict);
+        if (depth > 0)
+            _enclosingKeys[depth - 1] = (_previousKeyStart, _previousKeyLength);
+
+        // The depth is below the ceiling of 64, so the container's bit is within the mask.
+        ulong bit = 1UL << depth;
+        _dictionaries = isDict ? _dictionaries | bit : _dictionaries & ~bit;
+        _previousKeyStart = -1;
+        _previousKeyLength = 0;
+        _expectKey = isDict;
+        _depth = depth + 1;
     }
+
+    /// <summary>
+    /// Records exit from the innermost container, restoring the enclosing container's most recent key, after which a
+    /// dictionary expects its next key.
+    /// </summary>
+    private void ExitContainer()
+    {
+        int depth = _depth - 1;
+        _depth = depth;
+        if (depth == 0)
+        {
+            _expectKey = false;
+            return;
+        }
+
+        (_previousKeyStart, _previousKeyLength) = _enclosingKeys[depth - 1];
+        _expectKey = IsDictionary(depth);
+    }
+
+    /// <summary>
+    /// Determines whether the open container at a depth is a dictionary.
+    /// </summary>
+    /// <param name="depth">The container's depth, from one to the number of open containers.</param>
+    /// <returns>
+    /// <see langword="true" /> when the container is a dictionary; <see langword="false" /> for a list.
+    /// </returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private readonly bool IsDictionary(int depth) =>
+        ((_dictionaries >> (depth - 1)) & 1) != 0;
 
     /// <summary>
     /// Reads and validates a byte-string token beginning at the cursor, recording its content span.
@@ -798,23 +862,21 @@ public ref partial struct Utf8BencodeReader
     /// <summary>
     /// Validates the dictionary key just read against the ordering and uniqueness rules selected at construction.
     /// </summary>
-    /// <param name="top">The enclosing dictionary's frame.</param>
-    /// <param name="index">The enclosing dictionary's index in the frame stack, which names its seen-key set.</param>
+    /// <param name="index">The enclosing dictionary's depth less one, which names its seen-key set.</param>
     /// <exception cref="BencodeFormatException">
     /// Thrown when the key repeats an earlier key and duplicates are not permitted, or precedes the previous key in
     /// bytewise order and unsorted keys are not permitted.
     /// </exception>
-    private readonly void ValidateDictionaryKey(ref Frame top, int index)
+    private readonly void ValidateDictionaryKey(int index)
     {
-        ReadOnlySpan<byte> key = _data.Slice(_valueStart, _valueLength);
-
         if (!_allowUnsortedKeys)
         {
             // Canonical order makes equal keys adjacent, so a single comparison against the previous key detects
             // both unordered and duplicate keys.
-            if (top.PreviousKeyStart >= 0)
+            if (_previousKeyStart >= 0)
             {
-                int comparison = key.SequenceCompareTo(_data.Slice(top.PreviousKeyStart, top.PreviousKeyLength));
+                ReadOnlySpan<byte> key = _data.Slice(_valueStart, _valueLength);
+                int comparison = key.SequenceCompareTo(_data.Slice(_previousKeyStart, _previousKeyLength));
                 if (comparison == 0 && !_allowDuplicateKeys)
                     throw Error(BencodeResourceStrings.Format_Invalid_BencodeDuplicateDictionaryKeys, _valueStart);
                 if (comparison < 0)
@@ -825,13 +887,95 @@ public ref partial struct Utf8BencodeReader
         }
 
         if (!_allowDuplicateKeys)
+            ValidateUniqueKey(index);
+    }
+
+    /// <summary>
+    /// Validates that the dictionary key just read repeats none of the dictionary's earlier keys, which a read that
+    /// permits unsorted keys but not duplicates must remember wherever they stand.
+    /// </summary>
+    /// <param name="index">The enclosing dictionary's depth less one, which names its seen-key set.</param>
+    /// <exception cref="BencodeFormatException">
+    /// Thrown when the key repeats an earlier key of the dictionary.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// The set of a depth is shared by the reader's copies and by the dictionaries that open in turn at that depth, so
+    /// the reader checks it against the dictionary's previous key, which the reader holds itself, before relying on it.
+    /// The set always holds a dictionary's keys from its first, in the order they were read, which is the order of
+    /// their offsets: a first key starts the set afresh unless the set already starts with it, and any other key is
+    /// added only once the set ends with the key before it.
+    /// </para>
+    /// <para>
+    /// When the set ends with the previous key, it holds every earlier key of the dictionary and is checked. When it
+    /// holds the key after the previous one, a copy of the reader read ahead and accepted the key already. Otherwise a
+    /// copy went on to another dictionary at the depth, and the set is gathered again from the document.
+    /// </para>
+    /// </remarks>
+    private readonly void ValidateUniqueKey(int index)
+    {
+        SeenKeySet set = _seenKeys![index] ??= new SeenKeySet();
+        int start = _valueStart;
+        int previous = _previousKeyStart;
+        if (previous < 0)
         {
-            // Without an ordering guarantee duplicates can appear anywhere, so every key the dictionary has read is
-            // remembered. Its first key starts the set afresh, since the set of a closed dictionary at the same depth
-            // is reused.
-            SeenKeySet seen = _frames.GetSeenKeys(index, clear: top.PreviousKeyStart < 0);
-            if (!seen.TryAdd(_data, _valueStart, _valueLength))
-                throw Error(BencodeResourceStrings.Format_Invalid_BencodeDuplicateDictionaryKeys, _valueStart);
+            // The dictionary's first key repeats nothing.
+            if (set.Count == 0 || set.StartAt(0) != start)
+            {
+                set.Clear();
+                _ = set.TryAdd(_data, start, _valueLength);
+            }
+
+            return;
+        }
+
+        int count = set.Count;
+        if (count == 0 || set.StartAt(count - 1) != previous)
+        {
+            int at = set.IndexOf(previous);
+            if (at >= 0 && at + 1 < count && set.StartAt(at + 1) == start)
+                return;
+
+            GatherSeenKeys(set, index, previous);
+        }
+
+        if (!set.TryAdd(_data, start, _valueLength))
+            throw Error(BencodeResourceStrings.Format_Invalid_BencodeDuplicateDictionaryKeys, start);
+    }
+
+    /// <summary>
+    /// Fills a seen-key set with the keys of the dictionary at a depth that holds a key, from the dictionary's first
+    /// key to that key, by reading the document again from its start.
+    /// </summary>
+    /// <param name="set">The set to fill.</param>
+    /// <param name="index">The dictionary's depth less one.</param>
+    /// <param name="lastKeyStart">The start offset of the last key to gather, which the reader has read.</param>
+    /// <remarks>
+    /// The reader accepted each of the keys when it read them, so they are read again without checks. The document is
+    /// read again only when a copy of the reader took the set for another dictionary while the reader stood in this
+    /// one.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private readonly void GatherSeenKeys(SeenKeySet set, int index, int lastKeyStart)
+    {
+        set.Clear();
+        var scan = new Utf8BencodeReader(_data, new BencodeReaderOptions { MaxDepth = _maxDepth, AllowUnsortedKeys = true, AllowDuplicateKeys = true });
+        while (scan.Read())
+        {
+            if (scan._depth != index + 1)
+                continue;
+
+            if (scan._tokenType == BencodeTokenType.StartDictionary)
+            {
+                // A dictionary opens at the depth, so the keys gathered so far were another dictionary's.
+                set.Clear();
+            }
+            else if (scan._tokenType == BencodeTokenType.PropertyName)
+            {
+                _ = set.TryAdd(_data, scan._valueStart, scan._valueLength);
+                if (scan._valueStart == lastKeyStart)
+                    return;
+            }
         }
     }
 }
