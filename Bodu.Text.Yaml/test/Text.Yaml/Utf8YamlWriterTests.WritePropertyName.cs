@@ -31,7 +31,7 @@ public partial class Utf8YamlWriterTests
 
     /// <summary>
     /// Verifies that writing a key whose unpaired surrogate follows printable ASCII, a colon or a number sign throws
-    /// <see cref="ArgumentException" /> naming the <c>value</c> parameter, and writes nothing.
+    /// <see cref="ArgumentException" /> naming the <c>name</c> parameter, and writes nothing.
     /// </summary>
     /// <param name="before">The printable text before the surrogate.</param>
     /// <param name="surrogate">The unpaired surrogate.</param>
@@ -55,7 +55,7 @@ public partial class Utf8YamlWriterTests
             writer.WritePropertyName(key);
         });
 
-        Assert.AreEqual("value", exception.ParamName);
+        Assert.AreEqual("name", exception.ParamName);
         Assert.AreEqual(0, buffer.WrittenCount);
     }
 
