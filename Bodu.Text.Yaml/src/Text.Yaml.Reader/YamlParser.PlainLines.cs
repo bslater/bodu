@@ -99,11 +99,12 @@ internal sealed partial class YamlParser
     /// <param name="offset">The byte offset of the value's first byte, which cannot stop it.</param>
     /// <returns>
     /// The byte offset of the line break that ends the value, or the source length; or <c>-1</c> when a comment begins
-    /// on the line or a colon before white space stops the value, which the general parse reads or rejects.
+    /// on the line or a value indicator stops the value, which the general parse reads or rejects.
     /// </returns>
     /// <remarks>
-    /// A number sign after white space begins a comment, and a colon before white space is a value indicator; any other
-    /// number sign or colon is content, a colon at the end of the line included.
+    /// A number sign after white space begins a comment, and a colon before white space, a line break or the end of the
+    /// input is a value indicator (production 130, <c>ns-plain-char</c>); any other number sign or colon is content.
+    /// The colon at the end of the line is found where the scan stops, at the line break or the end of the input.
     /// </remarks>
     private int FindPlainValueEnd(int offset)
     {
@@ -112,7 +113,7 @@ internal sealed partial class YamlParser
         {
             byte b = _source[stop];
             if (b is (byte)'\n' or (byte)'\r')
-                return stop;
+                break;
 
             int next = stop + 1;
             bool stopsValue = b == (byte)'#'
@@ -124,7 +125,8 @@ internal sealed partial class YamlParser
             stop = FindPlainLineStop(next);
         }
 
-        return stop;
+        // The value's first byte cannot stop it, so the byte before the stop is the value's.
+        return _source[stop - 1] == (byte)':' ? -1 : stop;
     }
 
     /// <summary>

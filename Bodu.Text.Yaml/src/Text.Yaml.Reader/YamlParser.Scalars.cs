@@ -225,6 +225,9 @@ internal sealed partial class YamlParser
     /// comment, and returns the byte offset just past the last non-space content byte.
     /// </summary>
     /// <returns>The byte offset of the end of the trimmed content.</returns>
+    /// <exception cref="YamlFormatException">
+    /// A value indicator, a colon followed by white space, a line break or the end of the input, stands on the line.
+    /// </exception>
     private int ScanPlainLineEnd()
     {
         _plainCommentTerminated = false;
@@ -245,10 +248,11 @@ internal sealed partial class YamlParser
                     break;
                 }
             }
-            else if (PeekAt(1) is (byte)' ' or (byte)'\t')
+            else if (IsBlankOrBreakOrEnd(PeekAt(1)))
             {
-                // A ' : ' mapping value indicator cannot appear inside a plain scalar; a trailing ':' at end of line is
-                // preserved as content.
+                // A plain scalar holds a colon only before a character that can continue it (production 130,
+                // ns-plain-char); a colon before white space, a line break or the end of the input is a value
+                // indicator, which cannot appear inside it.
                 throw ErrorAt(_pos, YamlResourceStrings.Format_Invalid_YamlUnexpectedContent);
             }
 

@@ -25,8 +25,8 @@ namespace Bodu.Text.Yaml.Reader;
 /// A line ends at its line feed, and its content at its line break: the carriage return before the line feed when one
 /// stands there, which the prescan allows nowhere else. Both readings take the carriage return as the general parse
 /// takes it, as the start of the line break that ends a plain scalar, a key, a value indicator's or dash's line and a
-/// document marker, and so as the space the byte reading passes over and trims before the line feed; only a colon in a
-/// plain value is not stopped by it, as the general parse's scan of the value does not stop it. The window reading
+/// document marker, and so as the space the byte reading passes over and trims before the line feed, and as the line
+/// break that makes a colon before it a value indicator, after a key and in a plain value alike. The window reading
 /// looks for the carriage return only in a document the prescan found one in, so that a document of line feeds reads as
 /// it did before carriage returns were read.
 /// </para>
@@ -494,9 +494,10 @@ internal sealed partial class YamlParser
         ulong comments = hashes & (spaces << 1) & lineBits & (~0UL << (value + 1));
         ulong valueBits = lineBits & (comments - 1) & ~comments;
 
-        // A colon before a space in the value, which the general parse rejects, leaves the line to the general parse; a
-        // colon before the carriage return is content, as the general parse's scan of the value reads it.
-        if ((colons & (spaces >> 1) & valueBits & (~0UL << (value + 1))) != 0)
+        // A colon in the value before a space or the line break, a value indicator the general parse rejects, leaves the
+        // line to the general parse. The mask of line breaks holds the carriage return that ends the line's content, when
+        // one does; a colon at the end of a comment lies outside the value's bits.
+        if ((colons & ((spaces | breaks) >> 1) & valueBits & (~0UL << (value + 1))) != 0)
         {
             line.Kind = SimpleLineOther;
             return;
@@ -591,9 +592,15 @@ internal sealed partial class YamlParser
     /// <param name="start">The byte offset of the value's first byte, which cannot stop it.</param>
     /// <returns>
     /// The byte offset of the line feed that ends the value, or the source length, or of the number sign after a space
-    /// that begins a comment, which ends the value; or <c>-1</c> when a colon before a space, which the general parse
-    /// rejects, comes first.
+    /// that begins a comment, which ends the value; or <c>-1</c> when a value indicator, which the general parse
+    /// rejects, stands in the value: a colon before a space, or a colon at the end of the line, before its line break
+    /// or the end of the input.
     /// </returns>
+    /// <remarks>
+    /// Only once the scan stops at the line feed or the end of the input is the byte before it, or before the carriage
+    /// return that ends the line's content, tested for a colon, so the scan of the value's bytes does no more work for
+    /// a colon at the end of the line.
+    /// </remarks>
     private static int FindSimpleValueEnd(ReadOnlySpan<byte> source, int start)
     {
         int length = source.Length;
@@ -601,7 +608,10 @@ internal sealed partial class YamlParser
         while (p < length)
         {
             byte b = source[p];
-            if (b == (byte)'\n' || (b == (byte)'#' && source[p - 1] == (byte)' '))
+            if (b == (byte)'\n')
+                break;
+
+            if (b == (byte)'#' && source[p - 1] == (byte)' ')
                 return p;
 
             if (b == (byte)':' && p + 1 < length && source[p + 1] == (byte)' ')
@@ -610,7 +620,10 @@ internal sealed partial class YamlParser
             p++;
         }
 
-        return length;
+        // The value's first byte cannot stop it, and a carriage return stands only before a line feed, so the last byte
+        // of the line's content is the value's.
+        int last = source[p - 1] == (byte)'\r' ? p - 2 : p - 1;
+        return source[last] == (byte)':' ? -1 : p;
     }
 
     /// <summary>

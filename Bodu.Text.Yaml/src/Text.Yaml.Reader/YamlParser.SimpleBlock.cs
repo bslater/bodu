@@ -23,13 +23,12 @@ namespace Bodu.Text.Yaml.Reader;
 /// <c>- key:</c>, which begins a mapping as an item of a sequence, each of which a comment may follow. Every key and
 /// value is a scalar on its line, or a value an empty flow collection, <c>[]</c> or <c>{}</c>. A plain key begins with
 /// an ASCII letter, digit or underscore and holds no colon or number sign; a plain value begins as
-/// <see cref="IsPlainValueStart(int)" /> requires and holds no colon before a space, and, as a sequence item, no colon
-/// before a space or the end of its line; a quoted key or value closes on its line, with escapes the general parse's
-/// decoding accepts; a number sign after a space begins a comment, which ends the line's content as it ends a plain
-/// scalar. A container nests by indentation as the general parse nests it, no deeper than the maximum depth, and no
-/// mapping repeats a key. A document start marker alone on its line may come before the root, and the document ends at
-/// the end of the input or at a line that begins with a document marker, as the general parse ends the first document
-/// of a stream.
+/// <see cref="IsPlainValueStart(int)" /> requires and holds no colon before a space or the end of its line; a quoted
+/// key or value closes on its line, with escapes the general parse's decoding accepts; a number sign after a space
+/// begins a comment, which ends the line's content as it ends a plain scalar. A container nests by indentation as the
+/// general parse nests it, no deeper than the maximum depth, and no mapping repeats a key. A document start marker
+/// alone on its line may come before the root, and the document ends at the end of the input or at a line that begins
+/// with a document marker, as the general parse ends the first document of a stream.
 /// </para>
 /// <para>
 /// The reading is a recursive descent over lines, as the general parse is over bytes: <see cref="ReadSimpleMapping" />
