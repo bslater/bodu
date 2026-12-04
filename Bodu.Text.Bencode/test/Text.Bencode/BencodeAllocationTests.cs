@@ -6,6 +6,7 @@
 
 using System.Buffers;
 using System.Text;
+using Bodu.Test.Diagnostics;
 using Bodu.Text.Bencode.Reader;
 using Bodu.Text.Bencode.Writer;
 
@@ -156,12 +157,15 @@ public sealed class BencodeAllocationTests
     /// <summary>
     /// Verifies that serializing objects to a buffer writer - a list of POCO rows, and a graph of nested objects, lists
     /// and dictionaries written out of key order - allocates nothing per call once the writer state, write state and
-    /// pooled buffers are cached, so two hundred more calls allocate no more than ten.
+    /// pooled buffers are cached, so two hundred more calls allocate no more than ten. The test is inconclusive in a
+    /// build without optimizations, whose code boxes each value the engine tests for null (bslater/bodu#1411).
     /// </summary>
     [TestMethod]
     [TestCategory("Regression")]
     public void BencodeSerializer_WhenSerializingToBufferWriter_ShouldNotAllocatePerCall()
     {
+        OptimizedCode.Require(typeof(BencodeSerializer).Assembly);
+
         ItemsModel rows = BencodeSerializer.Deserialize<ItemsModel>(BuildItemsDocument(SampleEntryCount));
         var graph = new GraphModel
         {

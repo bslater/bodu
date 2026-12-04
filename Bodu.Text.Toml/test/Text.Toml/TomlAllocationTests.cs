@@ -8,6 +8,7 @@ using System.Buffers;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using Bodu.Test.Diagnostics;
 using Bodu.Text.Toml.Document;
 using Bodu.Text.Toml.Nodes;
 using Bodu.Text.Toml.Reader;
@@ -313,11 +314,14 @@ public sealed class TomlAllocationTests
     /// <summary>
     /// Verifies that serializing an object of scalar members into a reused buffer writer allocates nothing once the
     /// thread has written a document: the writer's state and the write stack are reused, and each member's key was
-    /// encoded once.
+    /// encoded once. The test is inconclusive in a build without optimizations, whose code boxes each value the engine
+    /// tests for null (bslater/bodu#1411).
     /// </summary>
     [TestMethod]
     public void TomlSerializer_WhenSerializingAnObjectToABufferWriter_ShouldNotAllocate()
     {
+        OptimizedCode.Require(typeof(TomlSerializer).Assembly);
+
         var model = new FlatModel { Id = "rec-1", Name = "storage", Count = 42, Size = 9_876_543_210, Ratio = 0.25, Enabled = true, Level = Level.High, Rating = 4 };
         var buffer = new ArrayBufferWriter<byte>(4096);
 
@@ -332,11 +336,15 @@ public sealed class TomlAllocationTests
 
     /// <summary>
     /// Verifies that serializing rows of objects, each with a nested table, a dictionary and inline arrays, into a
-    /// reused buffer writer allocates nothing per value, written as arrays of tables and sections as they arrive.
+    /// reused buffer writer allocates nothing per value, written as arrays of tables and sections as they arrive. The
+    /// test is inconclusive in a build without optimizations, whose code boxes each value the engine tests for null
+    /// (bslater/bodu#1411).
     /// </summary>
     [TestMethod]
     public void TomlSerializer_WhenSerializingNestedRowsToABufferWriter_ShouldNotAllocate()
     {
+        OptimizedCode.Require(typeof(TomlSerializer).Assembly);
+
         var model = new RowsModel
         {
             Rows = [.. Enumerable.Range(0, 200).Select(i => new RowModel

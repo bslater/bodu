@@ -7,6 +7,7 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Text;
+using Bodu.Test.Diagnostics;
 using Bodu.Text.Serialization;
 using Bodu.Text.Yaml.Document;
 using Bodu.Text.Yaml.Reader;
@@ -246,16 +247,19 @@ public sealed class YamlAllocationTests
     }
 
     /// <summary>
-    /// Verifies that serializing rows of objects to a buffer writer allocates nothing per value - five hundred more rows,
-    /// each holding plain and quoted strings, a key written quoted, integers of several widths, a floating-point
+    /// Verifies that serializing rows of objects to a buffer writer allocates nothing per value - five hundred more
+    /// rows, each holding plain and quoted strings, a key written quoted, integers of several widths, a floating-point
     /// number, a Boolean, an enumeration, a nullable integer, a sequence, a mapping and a nested object, allocate no
     /// more than ten - and nothing per call, since the writer's state and the serializer's write state are both taken
-    /// from the thread's caches.
+    /// from the thread's caches. The test is inconclusive in a build without optimizations, whose code boxes each value
+    /// the engine tests for null (bslater/bodu#1411).
     /// </summary>
     [TestMethod]
     [TestCategory("Regression")]
     public void YamlSerializer_WhenSerializingToBufferWriter_ShouldNotAllocatePerValue()
     {
+        OptimizedCode.Require(typeof(YamlSerializer).Assembly);
+
         var output = new ArrayBufferWriter<byte>(1 << 20);
 
         long few = MeasureSerializeCalls(output, CreateRows(10), SerializeCallCount);

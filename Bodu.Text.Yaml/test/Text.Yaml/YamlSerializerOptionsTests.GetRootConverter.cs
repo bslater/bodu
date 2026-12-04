@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
+using Bodu.Test.Diagnostics;
 using Bodu.Text.Yaml.Reader;
 using Bodu.Text.Yaml.Serialization;
 using Bodu.Text.Yaml.Writer;
@@ -101,12 +102,15 @@ public partial class YamlSerializerOptionsTests
     }
 
     /// <summary>
-    /// Verifies that serializing values of two root types in alternation through one options instance allocates
-    /// nothing once each type has been written, as writing one type repeatedly does.
+    /// Verifies that serializing values of two root types in alternation through one options instance allocates nothing
+    /// once each type has been written, as writing one type repeatedly does. The test is inconclusive in a build
+    /// without optimizations, whose code boxes each value the engine tests for null (bslater/bodu#1411).
     /// </summary>
     [TestMethod]
     public void GetRootConverter_WhenTypesAlternate_ShouldNotAllocate()
     {
+        OptimizedCode.Require(typeof(YamlSerializer).Assembly);
+
         var options = new YamlSerializerOptions();
         var output = new ArrayBufferWriter<byte>(1 << 16);
         var point = new Point { X = 1 };
