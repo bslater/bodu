@@ -112,7 +112,11 @@ Two consequences to know:
 - **Changing an import is not tracked.** Only the document itself is an input. If a file under `ResolverDir` changes, touch the document or delete the `.bcal` to force a recompile.
 - **Renaming a document orphans its pack.** The old `.bcal` stays in the output path until a clean; the copy-to-output step only copies packs that correspond to current items.
 
-The target runs `BeforeTargets="AssignTargetPaths"` so the compiled packs can join the normal content copy in the same build. The repository's `CompileNotableDatePackIntegrationTests` drives a fixture project through this pipeline and asserts both the incremental skip and that an invalid document fails the build with its diagnostic code.
+The target runs `BeforeTargets="AssignTargetPaths"` so the compiled packs can join the normal content copy in the same build.
+
+A design-time build, which Visual Studio runs for every project it loads, skips `CompileNotableDatePacks`, so it neither loads the task assembly nor launches `bodu-calendar`. Packs are copied content, not compiler inputs, so a design-time build needs only their copy-to-output items, which it still lists: the up-to-date check tracks each pack, and the next build compiles it.
+
+The repository's `CompileNotableDatePackIntegrationTests` drives a fixture project through this pipeline and asserts the incremental skip, that an invalid document fails the build with its diagnostic code, and that a design-time build compiles nothing but still lists the packs for copying.
 
 ## Pattern 2 - consume the compiled pack at run time
 

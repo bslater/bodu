@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Diagnostics;
+using System.Text.Json;
 using Bodu.Globalization.Calendar;
 
 namespace Bodu.Globalization.Calendar.Build;
@@ -61,13 +62,17 @@ public sealed class CompileNotableDatePackIntegrationTests
     /// </summary>
     /// <param name="projectDir">The fixture project directory.</param>
     /// <param name="documentXml">The rule document content.</param>
-    private static void WriteFixtureProject(string projectDir, string documentXml)
+    /// <param name="taskAssembly">
+    /// The task assembly path the fixture imports the task from, or <see langword="null" /> for the one the repository
+    /// built.
+    /// </param>
+    private static void WriteFixtureProject(string projectDir, string documentXml, string? taskAssembly = null)
     {
         _ = Directory.CreateDirectory(Path.Combine(projectDir, "rules"));
         File.WriteAllText(Path.Combine(projectDir, "rules", "holidays.xml"), documentXml);
 
         string configuration = AppContext.BaseDirectory.Contains($"{Path.DirectorySeparatorChar}Release{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) ? "Release" : "Debug";
-        string taskAssembly = Path.Combine(RepoRoot, "Bodu.Globalization.Calendar.Build", "src", "bin", configuration, "netstandard2.0", "Bodu.Globalization.Calendar.Build.dll");
+        taskAssembly ??= Path.Combine(RepoRoot, "Bodu.Globalization.Calendar.Build", "src", "bin", configuration, "netstandard2.0", "Bodu.Globalization.Calendar.Build.dll");
         string toolDll = Path.Combine(RepoRoot, "Bodu.Globalization.Calendar.Tool", "src", "bin", configuration, "net8.0", "Bodu.Globalization.Calendar.Tool.dll");
         string targets = Path.Combine(RepoRoot, "Bodu.Globalization.Calendar.Build", "build", "Bodu.Globalization.Calendar.Build.targets");
 
@@ -108,6 +113,44 @@ public sealed class CompileNotableDatePackIntegrationTests
 
         return (process.ExitCode, output);
     }
+
+    /// <summary>
+    /// Runs a design-time build of the fixture project, as Visual Studio runs one for every project it loads, through
+    /// the <c>GetCopyToOutputDirectoryItems</c> target that its up-to-date check collects the copied items from.
+    /// </summary>
+    /// <param name="projectDir">The fixture project directory.</param>
+    /// <returns>
+    /// The exit code, the standard output, which holds the target's result as JSON, and the standard error, which holds
+    /// the build's errors.
+    /// </returns>
+    private static (int ExitCode, string Output, string Errors) DotnetDesignTimeBuild(string projectDir)
+    {
+        ProcessStartInfo start = new(
+            "dotnet",
+            "msbuild Fixture.csproj -restore -nologo -nodeReuse:false -t:GetCopyToOutputDirectoryItems -p:DesignTimeBuild=true -p:BuildingProject=false -getTargetResult:GetCopyToOutputDirectoryItems")
+        {
+            WorkingDirectory = projectDir,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        start.Environment["DOTNET_ROLL_FORWARD"] = "LatestMajor";
+
+        using Process process = Process.Start(start)!;
+        string output = process.StandardOutput.ReadToEnd();
+        string errors = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+
+        return (process.ExitCode, output, errors);
+    }
+
+    /// <summary>
+    /// Writes a fixture project whose task assembly does not exist, as a project that the active solution
+    /// configuration does not build sees it.
+    /// </summary>
+    /// <param name="projectDir">The fixture project directory.</param>
+    private static void WriteFixtureProjectWithoutTaskAssembly(string projectDir) =>
+        WriteFixtureProject(projectDir, ValidXml, Path.Combine(projectDir, "missing", "Bodu.Globalization.Calendar.Build.dll"));
 
     /// <summary>
     /// Verifies the full lifecycle: the first build compiles a loadable pack into the output directory, a second
@@ -170,5 +213,48 @@ public sealed class CompileNotableDatePackIntegrationTests
 
         Assert.AreNotEqual(0, exitCode, "An invalid document must fail the build.");
         Assert.IsTrue(output.Contains("BODU-CAL-ALGORITHM", StringComparison.Ordinal), $"The diagnostic code must surface in the build log:\n{output}");
+    }
+
+    /// <summary>
+    /// Verifies that a design-time build neither loads the task assembly nor compiles a pack, so that it succeeds when
+    /// the task assembly has not been built, where it failed with MSB4062.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void DesignTimeBuild_WhenTaskAssemblyIsMissing_ShouldSucceedWithoutCompilingPacks()
+    {
+        string projectDir = Path.Combine(Scratch, "design-time-compile");
+        WriteFixtureProjectWithoutTaskAssembly(projectDir);
+
+        (int exitCode, _, string errors) = DotnetDesignTimeBuild(projectDir);
+
+        Assert.AreEqual(0, exitCode, $"The design-time build failed:\n{errors}");
+        Assert.IsFalse(File.Exists(Path.Combine(projectDir, "obj", "Debug", "net8.0", "bcal", "holidays.bcal")), "A design-time build must not compile a pack.");
+    }
+
+    /// <summary>
+    /// Verifies that a design-time build still lists each pack among the items copied to the output directory, so that
+    /// Visual Studio's up-to-date check tracks the packs although the design-time build does not compile them.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void DesignTimeBuild_WhenTaskAssemblyIsMissing_ShouldListPacksForCopyToOutput()
+    {
+        string projectDir = Path.Combine(Scratch, "design-time-items");
+        WriteFixtureProjectWithoutTaskAssembly(projectDir);
+
+        (int exitCode, string output, string errors) = DotnetDesignTimeBuild(projectDir);
+        Assert.AreEqual(0, exitCode, $"The design-time build failed:\n{errors}");
+
+        using JsonDocument result = JsonDocument.Parse(output);
+        List<string?> targetPaths = result.RootElement
+            .GetProperty("TargetResults")
+            .GetProperty("GetCopyToOutputDirectoryItems")
+            .GetProperty("Items")
+            .EnumerateArray()
+            .Select(item => item.GetProperty("TargetPath").GetString())
+            .ToList();
+
+        Assert.Contains("holidays.bcal", targetPaths, $"The pack must be listed for copying to the output directory:\n{output}");
     }
 }

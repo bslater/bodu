@@ -41,11 +41,17 @@
     Incremental compilation: MSBuild skips up-to-date (input, output) pairs, and the format's byte-stable
     output keeps downstream up-to-date checks sound. Runs before content assignment so compiled packs can
     join the output-directory copy below.
+
+    A design-time build skips it. Visual Studio runs one for every project it loads, including a project
+    the active configuration does not build, and reaches AssignTargetPaths through the items its up-to-date
+    check copies to the output directory. Packs are copied content, not compiler inputs, so a design-time
+    build needs only the items _IncludeNotableDatePackOutputs adds, which it still adds; compiling there
+    would load the task assembly, and fail with MSB4062 where that assembly has not been built.
   -->
   <Target Name="CompileNotableDatePacks"
           BeforeTargets="AssignTargetPaths"
           DependsOnTargets="_InitNotableDatePackProperties"
-          Condition="'@(NotableDatePack)' != ''"
+          Condition="'@(NotableDatePack)' != '' and '$(DesignTimeBuild)' != 'true'"
           Inputs="@(NotableDatePack)"
           Outputs="@(NotableDatePack->'$(NotableDatePackOutputPath)%(Filename).bcal')">
 

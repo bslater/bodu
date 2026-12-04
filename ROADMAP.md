@@ -322,6 +322,15 @@ changes no public API. Its fixes:
   each, so a value of a million digits ending mostly in zeros took
   minutes. They are now counted as factors of two and five, and parsing
   takes them off the text (#1409).
+- **Concurrent writes to the SQLite caches.** The connection pool of
+  Microsoft.Data.Sqlite could lease one native connection to two
+  operations that opened or returned connections at the same moment, in
+  every 8.0 release and up to 10.0.12, and the second operation's write
+  failed, which the cache logs and drops unless `ThrowOnStorageFailure`
+  is set, so a rate or a year went unstored. The SQLite rate and
+  notable-date caches now open, close and clear the connections of one
+  connection string one at a time, and on .NET 10 depend on
+  Microsoft.Data.Sqlite 10.0.15, whose pool no longer does it (#1413).
 
 Its additions, each on an existing type or beside one:
 
@@ -1254,8 +1263,10 @@ diagnostics), turning XML / JSON documents into the sealed `.bcal`
 packs that `NotableDateResourceLoader.LoadBinary` loads without parsing
 or validation. `Build` wires `NotableDatePack` items to incremental
 build-time compilation through the `CompileNotableDatePack` task over
-the same tool. Both, with the `RulePackToolchain` sample that runs
-them, build only in the Release solution configuration.
+the same tool; a design-time build skips the compilation and only
+lists the packs for copying (#1414). Both, with the `RulePackToolchain`
+sample that runs them, build only in the Release solution
+configuration.
 
 Forward-looking:
 

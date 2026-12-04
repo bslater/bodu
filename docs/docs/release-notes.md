@@ -14,6 +14,7 @@ Every Bodu release moves one or both of the two version streams, Stable and Prev
 
 - **Move every Stable Bodu package to 1.4.0 in the same change.** No public member is removed or changed, so code that builds against 1.3.0 builds against 1.4.0.
 - **`Bodu.Financial.DependencyInjection` depends on `Microsoft.Extensions.Logging.Abstractions`**, which it uses to report a monetary-context reload it rejects.
+- **On .NET 10, `Bodu.Financial.ExchangeRates.Caching.Sqlite` and `Bodu.Globalization.Calendar.Caching.Sqlite` depend on `Microsoft.Data.Sqlite` 10.0.15**, where 1.3.0 depended on 10.0.12, whose connection pool could lease one connection to two concurrent operations and lose a cached write.
 - **The IMF, Yahoo, and OFX providers stay at 0.7.2.** They depend on the 1.3.0 Stable packages and run beside the 1.4.0 ones you reference.
 
 ### Breaking changes
