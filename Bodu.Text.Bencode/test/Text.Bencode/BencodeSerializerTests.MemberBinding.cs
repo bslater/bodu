@@ -324,18 +324,42 @@ public partial class BencodeSerializerTests
     }
 
     /// <summary>
-    /// Verifies that a constructor parameter whose type differs from its member's fails with the conversion the boxed
-    /// member value always failed with, naming the member value's type and then the parameter's, on every framework.
+    /// Verifies that a member whose value does not convert to the type of the constructor parameter it is bound to is
+    /// reported with the parameter's type and no offset, since the member's value has been read by then, and with the
+    /// conversion the boxed member value fails with, naming the member value's type and then the parameter's on every
+    /// framework, as the inner exception.
     /// </summary>
     [TestMethod]
-    public void Deserialize_WhenConstructorParameterTypeDiffersFromMember_ShouldThrowInvalidCastException()
+    public void Deserialize_WhenConstructorParameterTypeDiffersFromMember_ShouldReportTheParameterType()
     {
-        InvalidCastException ex = Assert.ThrowsExactly<InvalidCastException>(() =>
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
         {
             _ = BencodeSerializer.Deserialize<CtorMismatchModel>(Bytes("d5:Counti5ee"));
         });
 
-        Assert.AreEqual("Unable to cast object of type 'System.Int64' to type 'System.Int32'.", ex.Message);
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.IsNull(ex.BytesOffset);
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
+        Assert.AreEqual("Unable to cast object of type 'System.Int64' to type 'System.Int32'.", ex.InnerException.Message);
+    }
+
+    /// <summary>
+    /// Verifies that a member whose value does not convert to the type of its constructor parameter, in an object a
+    /// list member holds, is reported as it is at the root.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenNestedConstructorParameterTypeDiffersFromMember_ShouldReportTheParameterType()
+    {
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            _ = BencodeSerializer.Deserialize<CtorMismatchHolder>(Bytes("d5:Itemslded5:Counti5eeee"));
+        });
+
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.IsNull(ex.BytesOffset);
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
     }
 
     /// <summary>
@@ -355,36 +379,241 @@ public partial class BencodeSerializerTests
     }
 
     /// <summary>
-    /// Verifies that a converter that reads a member's type only as an object, and returns a value of another type,
-    /// fails when the value is assigned, after every member has been read.
+    /// Verifies that a converter that reads a member's type only as an object, and returns a value of another type, is
+    /// reported as soon as the member is read, with the member's type and the offset of its value, and with the
+    /// conversion the value fails with as the inner exception, before any later member is read.
     /// </summary>
     [TestMethod]
-    public void Deserialize_WhenObjectConverterReturnsAnotherType_ShouldThrowInvalidCastExceptionOnAssignment()
+    public void Deserialize_WhenObjectConverterReturnsAnotherType_ShouldReportTheMemberWhenItIsRead()
     {
         BindingLog.Clear();
 
-        InvalidCastException ex = Assert.ThrowsExactly<InvalidCastException>(() =>
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
         {
             _ = BencodeSerializer.Deserialize<LooseModel>(Bytes("d5:Count1:x4:Namei1ee"));
         });
 
-        Assert.AreEqual("Unable to cast object of type 'System.String' to type 'System.Int32'.", ex.Message);
-        CollectionAssert.AreEqual(new[] { "read:Count", "read:Name" }, BindingLog);
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.AreEqual(8, ex.BytesOffset);
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
+        Assert.AreEqual("Unable to cast object of type 'System.String' to type 'System.Int32'.", ex.InnerException.Message);
+        CollectionAssert.AreEqual(new[] { "read:Count" }, BindingLog);
     }
 
     /// <summary>
-    /// Verifies that a malformed member is reported before the value of another type that a converter returned for
-    /// an earlier member fails to be assigned.
+    /// Verifies that the value of another type that a converter returned for a member is reported before a later
+    /// member that cannot be converted, in document order.
     /// </summary>
     [TestMethod]
-    public void Deserialize_WhenObjectConverterReturnsAnotherTypeAndALaterMemberIsMalformed_ShouldReportTheMalformedMember()
+    public void Deserialize_WhenObjectConverterReturnsAnotherTypeAndALaterMemberIsMalformed_ShouldReportTheEarlierMember()
     {
         BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
         {
             _ = BencodeSerializer.Deserialize<LooseModel>(Bytes("d5:Count1:x5:Other3:abce"));
         });
 
-        Assert.AreEqual("Expected an integer but found 'ByteString'.", ex.Message);
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.AreEqual(8, ex.BytesOffset);
+    }
+
+    /// <summary>
+    /// Verifies that a converter that reads a member's type only as an object, and returns a value of another type for
+    /// a member of an object a list member holds, is reported with the member's type and the offset of its value.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenNestedObjectConverterReturnsAnotherType_ShouldReportTheMemberOffset()
+    {
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            _ = BencodeSerializer.Deserialize<LooseHolder>(Bytes("d8:Childrenld5:Counti1eed5:Count1:xeee"));
+        });
+
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.AreEqual(32, ex.BytesOffset);
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
+    }
+
+    /// <summary>
+    /// Verifies that a value of another type that a member's converter returns is passed to the constructor parameter
+    /// the member is bound to when the parameter's type takes it, although the member's own type does not.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenObjectConverterReturnsAnotherTypeThatTheConstructorParameterTakes_ShouldPassTheValue()
+    {
+        BindingLog.Clear();
+
+        _ = BencodeSerializer.Deserialize<LooseCtorModel>(Bytes("d5:Count1:xe"));
+
+        CollectionAssert.AreEqual(new[] { "read:Count", "ctor:x" }, BindingLog);
+    }
+
+    /// <summary>
+    /// Verifies that a value of another type that a member's converter returns is ignored, as every value read for it
+    /// is, when the member has no setter, is bound to no constructor parameter and is not populated.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenObjectConverterReturnsAnotherTypeForAMemberWithoutASetter_ShouldIgnoreTheValue()
+    {
+        LooseGetOnlyModel model = BencodeSerializer.Deserialize<LooseGetOnlyModel>(Bytes("d5:Count1:xe"));
+
+        Assert.AreEqual(7, model.Count);
+    }
+
+    /// <summary>
+    /// Verifies that a collection of another type that a converter returns for a populated member is added to the
+    /// collection the member holds, as it always was.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenObjectConverterReturnsAnotherCollectionTypeForAPopulatedMember_ShouldAddItsElements()
+    {
+        ArrayReturningModel model = BencodeSerializer.Deserialize<ArrayReturningModel>(Bytes("d5:Itemsli2ei3eee"));
+
+        CollectionAssert.AreEqual(new[] { 1, 2, 3 }, model.Items);
+    }
+
+    /// <summary>
+    /// Verifies that a value of another type that a converter returns for a populated member, which is not a collection
+    /// and so cannot be added to the value the member holds, is reported as soon as the member is read, with the
+    /// member's type and the offset of its value, and with the conversion the value fails with as the inner exception.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenObjectConverterReturnsAnotherTypeForAPopulatedMember_ShouldReportTheMemberWhenItIsRead()
+    {
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            _ = BencodeSerializer.Deserialize<LoosePopulatedModel>(Bytes("d5:Count1:xe"));
+        });
+
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.AreEqual(8, ex.BytesOffset);
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
+        Assert.AreEqual("Unable to cast object of type 'System.String' to type 'System.Int32'.", ex.InnerException.Message);
+    }
+
+    /// <summary>
+    /// Verifies that a collection of another type that a converter returns for a populated member, which holds no
+    /// collection to add its elements to, and which the member's type does not take, is reported when it is assigned,
+    /// with the member's type and no offset, since the member's value has been read by then, and with the conversion
+    /// the value fails with as the inner exception.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenObjectConverterReturnsAnotherCollectionTypeForAPopulatedMemberHoldingNone_ShouldReportTheMemberType()
+    {
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            _ = BencodeSerializer.Deserialize<ArrayReplacingModel>(Bytes("d5:Itemsli2ei3eee"));
+        });
+
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Collections.Generic.List`1[System.Int32]'.", ex.Message);
+        Assert.IsNull(ex.BytesOffset);
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
+        Assert.AreEqual("Unable to cast object of type 'System.Int32[]' to type 'System.Collections.Generic.List`1[System.Int32]'.", ex.InnerException.Message);
+    }
+
+    /// <summary>
+    /// Verifies that a collection of another type that a converter returns for a populated member holding none, of an
+    /// object a populated member holds, is reported as it is for a member of the root object.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenNestedObjectConverterReturnsAnotherCollectionTypeForAPopulatedMemberHoldingNone_ShouldReportTheMemberType()
+    {
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            _ = BencodeSerializer.Deserialize<ArrayReplacingHolder>(Bytes("d5:Innerd5:Itemsli2ei3eeee"));
+        });
+
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Collections.Generic.List`1[System.Int32]'.", ex.Message);
+        Assert.IsNull(ex.BytesOffset);
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
+    }
+
+    /// <summary>
+    /// Verifies that a converter that reads a list's element type only as an object, and returns a value of another
+    /// type for an element, is reported with the element's type and offset, and with the conversion the value fails
+    /// with as the inner exception.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenElementConverterReturnsAnotherType_ShouldReportTheElement()
+    {
+        var options = new BencodeSerializerOptions { Converters = { new LooseConverter() } };
+
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            _ = BencodeSerializer.Deserialize<LooseContainersModel>(Bytes("d6:Valuesli1e1:xee"), options);
+        });
+
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.AreEqual(13, ex.BytesOffset);
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
+        Assert.AreEqual("Unable to cast object of type 'System.String' to type 'System.Int32'.", ex.InnerException.Message);
+    }
+
+    /// <summary>
+    /// Verifies that a converter that reads a list's value-type element only as an object, and returns
+    /// <see langword="null" /> for an element, is reported with the element's type and the offset of the last token the
+    /// converter read, the end of the list it skipped.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenElementConverterReturnsNull_ShouldReportTheElement()
+    {
+        var options = new BencodeSerializerOptions { Converters = { new LooseConverter() } };
+
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            _ = BencodeSerializer.Deserialize<LooseContainersModel>(Bytes("d6:Valuesli1elee"), options);
+        });
+
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.AreEqual(14, ex.BytesOffset);
+        Assert.IsNull(ex.InnerException);
+    }
+
+    /// <summary>
+    /// Verifies that a converter that reads a dictionary's value type only as an object, and returns a value of another
+    /// type for an entry, is reported with the value's type and offset, and with the conversion the value fails with as
+    /// the inner exception.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenDictionaryValueConverterReturnsAnotherType_ShouldReportTheEntry()
+    {
+        var options = new BencodeSerializerOptions { Converters = { new LooseConverter() } };
+
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            _ = BencodeSerializer.Deserialize<LooseContainersModel>(Bytes("d3:Mapd1:ai1e1:b1:xee"), options);
+        });
+
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.AreEqual(16, ex.BytesOffset);
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
+    }
+
+    /// <summary>
+    /// Verifies that a converter that reads the underlying type of a nullable member only as an object, and returns a
+    /// value of another type, is reported with the underlying type and the offset of the member's value, and with the
+    /// conversion the value fails with as the inner exception.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenNullableUnderlyingConverterReturnsAnotherType_ShouldReportTheMember()
+    {
+        var options = new BencodeSerializerOptions { Converters = { new LooseConverter() } };
+
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            _ = BencodeSerializer.Deserialize<LooseContainersModel>(Bytes("d5:Maybe1:xe"), options);
+        });
+
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.AreEqual(8, ex.BytesOffset);
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
     }
 
     /// <summary>
@@ -997,6 +1226,170 @@ public partial class BencodeSerializerTests
         /// <inheritdoc />
         public override void Write(Utf8BencodeWriter writer, object value, BencodeSerializerOptions options) =>
             throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// A model holding objects bound through a constructor whose parameter is of another type than its member.
+    /// </summary>
+    private sealed class CtorMismatchHolder
+    {
+        /// <summary>
+        /// Gets or sets the objects.
+        /// </summary>
+        /// <value>The objects.</value>
+        public CtorMismatchModel[] Items { get; set; } = [];
+    }
+
+    /// <summary>
+    /// A model holding objects whose integer members are read through a converter of objects.
+    /// </summary>
+    private sealed class LooseHolder
+    {
+        /// <summary>
+        /// Gets or sets the objects.
+        /// </summary>
+        /// <value>The objects.</value>
+        public LooseModel[] Children { get; set; } = [];
+    }
+
+    /// <summary>
+    /// A model bound through a constructor whose parameter takes any object, while its member, read through a
+    /// converter of objects, is an <see cref="int" />.
+    /// </summary>
+    private sealed class LooseCtorModel
+    {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="LooseCtorModel" /> class, logging the argument passed.
+        /// </summary>
+        /// <param name="count">The value read for <see cref="Count" />.</param>
+        public LooseCtorModel(object? count) => BindingLog.Add("ctor:" + count);
+
+        /// <summary>
+        /// Gets the count, which the constructor does not set.
+        /// </summary>
+        /// <value>Zero.</value>
+        [Converter(typeof(LooseConverter))]
+        public int Count { get; }
+    }
+
+    /// <summary>
+    /// A model whose member, read through a converter of objects, has no setter and is bound to no constructor
+    /// parameter.
+    /// </summary>
+    private sealed class LooseGetOnlyModel
+    {
+        /// <summary>
+        /// Gets the count.
+        /// </summary>
+        /// <value>Seven, which no value read replaces.</value>
+        [Converter(typeof(LooseConverter))]
+        public int Count { get; } = 7;
+    }
+
+    /// <summary>
+    /// A model whose integer member, read through a converter of objects, is populated rather than replaced.
+    /// </summary>
+    private sealed class LoosePopulatedModel
+    {
+        /// <summary>
+        /// Gets or sets the count.
+        /// </summary>
+        /// <value>The count.</value>
+        [ObjectCreationHandling(ObjectCreationHandling.Populate)]
+        [Converter(typeof(LooseConverter))]
+        public int Count { get; set; }
+    }
+
+    /// <summary>
+    /// A model whose list member, read through a converter that returns an array, is populated rather than replaced.
+    /// </summary>
+    private sealed class ArrayReturningModel
+    {
+        /// <summary>
+        /// Gets the items, seeded with a single element and populated with the read items.
+        /// </summary>
+        /// <value>The items.</value>
+        [ObjectCreationHandling(ObjectCreationHandling.Populate)]
+        [Converter(typeof(ArrayReturningConverter))]
+        public List<int> Items { get; } = [1];
+    }
+
+    /// <summary>
+    /// A model whose list member, read through a converter that returns an array, is populated rather than replaced,
+    /// and holds no list to add the array's elements to.
+    /// </summary>
+    private sealed class ArrayReplacingModel
+    {
+        /// <summary>
+        /// Gets or sets the items, which hold no list until one is assigned.
+        /// </summary>
+        /// <value>The items, or <see langword="null" />.</value>
+        [ObjectCreationHandling(ObjectCreationHandling.Populate)]
+        [Converter(typeof(ArrayReturningConverter))]
+        public List<int>? Items { get; set; }
+    }
+
+    /// <summary>
+    /// A model whose member, populated rather than replaced, holds an object whose list member is read through a
+    /// converter that returns an array.
+    /// </summary>
+    private sealed class ArrayReplacingHolder
+    {
+        /// <summary>
+        /// Gets the object, which is populated with the members read for it.
+        /// </summary>
+        /// <value>The object.</value>
+        [ObjectCreationHandling(ObjectCreationHandling.Populate)]
+        public ArrayReplacingModel Inner { get; } = new();
+    }
+
+    /// <summary>
+    /// Reads a list of integers as an object, returning the integers as an array.
+    /// </summary>
+    private sealed class ArrayReturningConverter : BencodeConverter<object>
+    {
+        /// <inheritdoc />
+        public override bool CanConvert(Type typeToConvert) =>
+            typeToConvert == typeof(List<int>);
+
+        /// <inheritdoc />
+        public override object Read(ref Utf8BencodeReader reader, Type typeToConvert, BencodeSerializerOptions options)
+        {
+            var items = new List<int>();
+            while (reader.Read() && reader.TokenType != BencodeTokenType.EndList)
+                items.Add((int)reader.GetInt64());
+
+            return items.ToArray();
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8BencodeWriter writer, object value, BencodeSerializerOptions options) =>
+            throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// A model of an integer list, an integer dictionary and a nullable integer, whose integers a test reads through a
+    /// converter of objects it registers.
+    /// </summary>
+    private sealed class LooseContainersModel
+    {
+        /// <summary>
+        /// Gets or sets the list.
+        /// </summary>
+        /// <value>The list.</value>
+        public List<int> Values { get; set; } = [];
+
+        /// <summary>
+        /// Gets or sets the dictionary.
+        /// </summary>
+        /// <value>The dictionary.</value>
+        public Dictionary<string, int> Map { get; set; } = [];
+
+        /// <summary>
+        /// Gets or sets the nullable integer.
+        /// </summary>
+        /// <value>The nullable integer.</value>
+        public int? Maybe { get; set; }
     }
 
     /// <summary>
