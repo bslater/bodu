@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using Bodu.Text.Yaml.Reader;
 using Bodu.Text.Yaml.Serialization.Converters;
 
@@ -222,9 +223,10 @@ public static partial class YamlSerializer
             if (!reader.Read())
                 return returnType.IsValueType ? Activator.CreateInstance(returnType) : null;
 
+            object? value;
             try
             {
-                return options.GetRootConverter(returnType).ReadAsObject(ref reader, returnType, options);
+                value = options.GetRootConverter(returnType).ReadAsObject(ref reader, returnType, options);
             }
             catch (YamlSerializationException ex)
             {
@@ -238,6 +240,11 @@ public static partial class YamlSerializer
                 // root, which no key names, so it carries no path.
                 throw ChildBinder.Wrap(ref reader, returnType, ex, segment: null);
             }
+
+            // A converter with no typed form returns an object that need not be of the return type: it is converted as
+            // the generic overloads' cast converts it, or reported as the root value's conversion failure, as a
+            // member's is.
+            return IsValueOfType(value, returnType) ? value : ConvertRootValue(ref reader, value, returnType);
         }
         finally
         {
@@ -245,4 +252,69 @@ public static partial class YamlSerializer
             YamlReaderStore.Return(store);
         }
     }
+
+    /// <summary>
+    /// Determines whether a value the root converter returned is a value of the return type as it stands.
+    /// </summary>
+    /// <param name="value">The value the root converter returned.</param>
+    /// <param name="returnType">The return type.</param>
+    /// <returns>
+    /// <see langword="true" /> when <paramref name="value" /> is an instance of <paramref name="returnType" />, or is
+    /// <see langword="null" /> and <paramref name="returnType" /> is a reference type or a nullable value type;
+    /// otherwise <see langword="false" />.
+    /// </returns>
+    private static bool IsValueOfType(object? value, Type returnType) =>
+        value is null
+            ? !returnType.IsValueType || Nullable.GetUnderlyingType(returnType) is not null
+            : returnType.IsInstanceOfType(value);
+
+    /// <summary>
+    /// Converts a value the root converter returned that is not a value of the return type as it stands, as a cast of
+    /// the boxed value converts it, or reports it as the root value's conversion failure.
+    /// </summary>
+    /// <param name="reader">The reader, on the last token of the root value.</param>
+    /// <param name="value">The value the root converter returned.</param>
+    /// <param name="returnType">The return type.</param>
+    /// <returns>The value the cast produces, boxed as <paramref name="returnType" />.</returns>
+    /// <exception cref="YamlSerializationException">
+    /// <paramref name="value" /> is <see langword="null" /> and <paramref name="returnType" /> is a value type that is
+    /// not nullable, the cast fails, or <paramref name="returnType" /> cannot be a type argument, such as a byref-like
+    /// or open generic type, and so has no value <paramref name="value" /> could be.
+    /// </exception>
+    /// <remarks>
+    /// The cast is <see cref="CastRootValue{T}(object)" /> constructed for the return type, so it takes exactly what
+    /// the generic overloads' cast takes, an enumeration's value of its underlying type among them, which a type test
+    /// refuses.
+    /// </remarks>
+    [RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
+    private static object ConvertRootValue(ref Utf8YamlReader reader, object? value, Type returnType)
+    {
+        if (value is null) throw ValueConversionFailure.Create(ref reader, returnType, innerException: null);
+
+        try
+        {
+            return typeof(YamlSerializer).GetMethod(nameof(CastRootValue), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(returnType)
+                .Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, [value], culture: null)!;
+        }
+        catch (Exception ex) when (ex is InvalidCastException or ArgumentException or InvalidOperationException)
+        {
+            // The cast fails, or the method cannot be constructed for the return type (an ArgumentException) or invoked
+            // once constructed (an InvalidOperationException, for an open generic type).
+            throw ValueConversionFailure.Create(ref reader, returnType, ex);
+        }
+    }
+
+    /// <summary>
+    /// Casts a value the root converter returned to the return type.
+    /// </summary>
+    /// <typeparam name="T">The return type.</typeparam>
+    /// <param name="value">The value to cast.</param>
+    /// <returns><paramref name="value" />, cast to <typeparamref name="T" />.</returns>
+    /// <exception cref="InvalidCastException">
+    /// <paramref name="value" /> cannot be cast to <typeparamref name="T" />.
+    /// </exception>
+    private static object? CastRootValue<T>(object value) =>
+        (T)value;
 }
