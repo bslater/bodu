@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+      <title>Release notes | BODU </title>
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="title" content="Release notes | BODU ">
+      
+      
+      <link rel="icon" href="../images/favicon.svg">
+      <link rel="stylesheet" href="../public/docfx.min.css">
+      <link rel="stylesheet" href="../public/main.css">
+      <meta name="docfx:navrel" content="../toc.html">
+      <meta name="docfx:tocrel" content="toc.html">
+      
+      <meta name="docfx:rel" content="../">
+      
+      
+      <meta name="docfx:docurl" content="https://github.com/bslater/bodu/blob/v1.4.0/docs/docs/release-notes.md/#L1">
+      <meta name="loc:inThisArticle" content="In this article">
+      <meta name="loc:searchResultsCount" content="{count} results for &quot;{query}&quot;">
+      <meta name="loc:searchNoResults" content="No results for &quot;{query}&quot;">
+      <meta name="loc:tocFilter" content="Filter by title">
+      <meta name="loc:nextArticle" content="Next">
+      <meta name="loc:prevArticle" content="Previous">
+      <meta name="loc:themeLight" content="Light">
+      <meta name="loc:themeDark" content="Dark">
+      <meta name="loc:themeAuto" content="Auto">
+      <meta name="loc:changeTheme" content="Change theme">
+      <meta name="loc:copy" content="Copy">
+      <meta name="loc:downloadPdf" content="Download PDF">
+
+      <script type="module" src="./../public/docfx.min.js"></script>
+
+      <script>
+        const theme = localStorage.getItem('theme') || 'auto'
+        document.documentElement.setAttribute('data-bs-theme', theme === 'auto' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme)
+      </script>
+
+  </head>
+
+  <body class="tex2jax_ignore" data-layout="" data-yaml-mime="">
+    <header class="bg-body border-bottom">
+      <nav id="autocollapse" class="navbar navbar-expand-md" role="navigation">
+        <div class="container-xxl flex-nowrap">
+          <a class="navbar-brand" href="../index.html">
+            <img id="logo" class="svg" src="../images/favicon.svg" alt="BODU">
+            BODU
+          </a>
+          <button class="btn btn-lg d-md-none border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navpanel" aria-controls="navpanel" aria-expanded="false" aria-label="Toggle navigation">
+            <i class="bi bi-three-dots"></i>
+          </button>
+          <div class="collapse navbar-collapse" id="navpanel">
+            <div id="navbar">
+              <form class="search" role="search" id="search">
+                <i class="bi bi-search"></i>
+                <input class="form-control" id="search-query" type="search" disabled placeholder="Search" autocomplete="off" aria-label="Search">
+              </form>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <main class="container-xxl">
+      <div class="toc-offcanvas">
+        <div class="offcanvas-md offcanvas-start" tabindex="-1" id="tocOffcanvas" aria-labelledby="tocOffcanvasLabel">
+          <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="tocOffcanvasLabel">Table of Contents</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#tocOffcanvas" aria-label="Close"></button>
+          </div>
+          <div class="offcanvas-body">
+            <nav class="toc" id="toc"></nav>
+          </div>
+        </div>
+      </div>
+
+      <div class="content">
+        <div class="actionbar">
+          <button class="btn btn-lg border-0 d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#tocOffcanvas" aria-controls="tocOffcanvas" aria-expanded="false" aria-label="Show table of contents">
+            <i class="bi bi-list"></i>
+          </button>
+
+          <nav id="breadcrumb"></nav>
+        </div>
+
+        <article data-uid="">
+<h1 id="release-notes">Release notes</h1>
+
+<p>Every Bodu release moves one or both of the two version streams, Stable and Preview, as <a href="versioning-and-support.html">versioning, stability, and support</a> explains. This page says what to change when you upgrade and lists every release. Each release's full notes, with every fix and the issue behind it, are on its <a href="https://github.com/bslater/bodu/releases">GitHub release</a>.</p>
+<h2 id="upgrading-to-140">Upgrading to 1.4.0</h2>
+<p>1.4.0 moves every Stable package to 1.4.0 with fixes and additions, and the preview stream stays at 0.7.2. No public member is removed or changed. The <a href="https://github.com/bslater/bodu/releases/tag/v1.4.0">1.4.0 release notes</a> list every fix and the issue behind it; this section covers what can need a change in your code. If you are moving from a release before 1.3.0, read the <a href="https://github.com/bslater/bodu/releases/tag/v1.3.0">1.3.0 release notes</a> as well: 1.3.0 replaced <code>WeekPattern</code> with <code>DayOfWeekSet</code> and promoted ten packages to Stable.</p>
+<h3 id="update-your-package-references">Update your package references</h3>
+<ul>
+<li><strong>Move every Stable Bodu package to 1.4.0 in the same change.</strong> No public member is removed or changed, so code that builds against 1.3.0 builds against 1.4.0.</li>
+<li><strong><code>Bodu.Financial.DependencyInjection</code> depends on <code>Microsoft.Extensions.Logging.Abstractions</code></strong>, which it uses to report a monetary-context reload it rejects.</li>
+<li><strong>On .NET 10, <code>Bodu.Financial.ExchangeRates.Caching.Sqlite</code> and <code>Bodu.Globalization.Calendar.Caching.Sqlite</code> depend on <code>Microsoft.Data.Sqlite</code> 10.0.15</strong>, where 1.3.0 depended on 10.0.12, whose connection pool could lease one connection to two concurrent operations and lose a cached write.</li>
+<li><strong>The IMF, Yahoo, and OFX providers stay at 0.7.2.</strong> They depend on the 1.3.0 Stable packages and run beside the 1.4.0 ones you reference.</li>
+</ul>
+<h3 id="breaking-changes">Breaking changes</h3>
+<p>None.</p>
+<h3 id="behavior-changes-to-check">Behavior changes to check</h3>
+<p>These changes need no code change to compile, but they can change what your code sees at run time.</p>
+<ul>
+<li><strong>Look-alike letters no longer pass for ASCII ones.</strong> Several readers of ASCII text changed the case of their input with .NET's invariant casing, which also maps U+017F LATIN SMALL LETTER LONG S (<code>ſ</code>) to <code>S</code> and U+212A KELVIN SIGN (<code>K</code>) to <code>k</code>. Text that holds either character now fails as any other character outside the format does:
+<ul>
+<li><code>Bodu.Text.Encoding</code>: Bech32 strings, in <code>Decode</code>, <code>TryDecode</code>, <code>IsValid</code>, <code>DecodeToBytes</code>, and <code>TryDecodeToBytes</code>, and the names <code>BinaryEncodings.Get</code> resolves.</li>
+<li><code>Bodu.IO.Hashing</code>: the symbols <code>Crockford32</code> reads.</li>
+<li><code>Bodu.Core</code>: the letter masks and format strings of <code>DayOfWeekSet</code> and <code>MonthSet</code>.</li>
+<li><code>Bodu.Globalization.Recurrence</code>: cron month and day names and <code>@</code> macros, the <code>BYDAY</code> and <code>WKST</code> weekdays of an RRULE, and the designators of an <code>AnchoredInterval</code> duration.</li>
+<li><code>Bodu.Financial.Serialization.Json</code>: currency codes read under <code>FinancialJsonPolicy.Lenient</code>.</li>
+<li>The five regional calendar data packs: the country codes that <code>LoadResource</code> and <code>CreateService</code> take.</li>
+</ul>
+</li>
+<li><strong>The YAML reader rejects a <code>%TAG</code> handle that holds a letter or digit outside ASCII</strong>, which YAML 1.2 does not allow in a named handle.</li>
+<li><strong>The YAML reader rejects a <code>\U</code> escape from <code>\U80000000</code> to <code>\UFFFFFFFF</code></strong> with the <code>YamlFormatException</code> that <code>\U7FFFFFFF</code> raises, since none of them names a Unicode character. It read such an escape as the character of its lowest byte, so <code>&quot;\UFFFFFF41&quot;</code> read as <code>A</code>.</li>
+<li><strong>The YAML reader rejects a plain value that ends in a colon.</strong> YAML 1.2 lets a colon continue a plain scalar only when a character that can continue the scalar follows it, so a colon at the end of a line is a value indicator, as one before a space is. The reader rejected <code>a: b: c</code> but read <code>a: b:</code> as the string <code>b:</code>, and took a continuation line that ended in a colon as part of the value it continued. Both now fail with the <code>YamlFormatException</code> that <code>a: b: c</code> raises, at the colon. A colon that ends a key, a quoted value, or a line of a block scalar is unaffected, and the serializer already quotes a string that ends in a colon, so what it writes reads back as before. To keep such a value, quote it: <code>a: &quot;b:&quot;</code>.</li>
+<li><strong><code>Base62.GetMaxDecodedLength</code> returns the character count</strong>, a bound the decoded length never exceeds, where it returned about three-quarters of it and was too small for text that leads with <code>0</code> digits.</li>
+<li><strong>The notable-date cache resolves and stores a territory under one normalized form.</strong> <code>CachingNotableDateService</code> trims the territory and upper-cases its ASCII letters, then resolves and caches that one form, so <code>&quot; SE&quot;</code> resolves Sweden's dates where it resolved none, and can no longer empty Sweden's cached year for every later caller. A territory that holds a character outside ASCII is resolved on every call and never cached. A custom <code>INotableDateCache</code> should normalize its keys the same way, as <a href="../guides/calendar/caching/custom-backend.html">writing a cache backend</a> describes.</li>
+<li><strong>The non-generic <code>TomlStringEnumConverter</code>, <code>BencodeStringEnumConverter</code>, and <code>YamlStringEnumConverter</code> carry <code>[RequiresUnreferencedCode]</code> and <code>[RequiresDynamicCode]</code></strong>, because each reads an enumeration's members and creates its converter at run time, and the generic forms annotate <code>TEnum</code> to keep the enumeration's public fields. A project that runs the trim or AOT analyzers now sees IL2026 and IL3050 where it creates a non-generic converter, and IL2091 where it closes a generic one over a type parameter without the same annotation. The generic converter, registered for each enumeration, needs neither attribute.</li>
+<li><strong>A <code>TomlReaderState</code> keeps the containers it was taken in.</strong> <code>Utf8TomlReader.CurrentState</code> returned a state that shared the reader's record of the open arrays and inline tables, which the reader kept writing to, so a state taken inside one changed as the reader read on, and a reader resumed from it could fail on valid TOML. A state now holds its own copy, so <code>Equals</code> compares the open containers by value.</li>
+<li><strong>A copy of a <code>Utf8BencodeReader</code> or <code>Utf8YamlReader</code> reads on its own.</strong> A copy, such as an assignment makes, shared the reader's record of the containers it was in, so reading the copy moved the reader it was copied from: a converter that looked ahead on a copy lost the entries the copy read, or saw a valid document rejected. A copy now goes on from the token it was taken at and leaves the original where it was, as a copy of <code>Utf8JsonReader</code> does.</li>
+<li><strong>The TOML and YAML writers finish a write through a destination that returns short spans.</strong> An <code>IBufferWriter&lt;byte&gt;</code> whose <code>GetSpan</code> returns fewer bytes than it was asked for, which the interface does not allow, now receives a TOML document, and each line of YAML, a span at a time, where 1.3.0 threw once a span was too short for what it wrote into it. A destination that returns an empty span gets the <code>ArgumentException</code> that <code>Span&lt;T&gt;.CopyTo</code> throws.</li>
+<li><strong><code>BigDecimal</code> limits its scale to 1,000,000 fractional digits.</strong> A negative scale was already limited to -1,000,000; a positive one was not, so text such as <code>1E-2147483647</code> parsed to a value whose <code>ToString</code> threw, and whose rounding and arithmetic computed a power of ten of that size, for hours. The constructor now throws <code>ArgumentOutOfRangeException</code> for a scale that is still above 1,000,000 once the unscaled value's trailing zeros are taken from it, <code>Parse</code> and <code>TryParse</code> treat text naming such a value as malformed, <code>Multiply</code> and <code>Pow</code> throw <code>OverflowException</code> for a result that would need a larger scale, and <code>Divide</code> throws <code>ArgumentOutOfRangeException</code> for a requested scale above it. <code>BigDecimalJsonConverter</code> reports a scale outside either bound as <code>JsonException</code>, where a scale below -1,000,000 escaped as the constructor's <code>ArgumentOutOfRangeException</code>. See <a href="../guides/numerics/bigdecimal.html">working with <code>BigDecimal</code></a>.</li>
+<li><strong>Calendar diagnostics from XML text carry a position.</strong> <code>NotableDateValidationDiagnostic.ToString()</code> appends <code>(line N, position M)</code> when a diagnostic has one, and two diagnostics that differ only in position no longer compare equal.</li>
+<li><strong>Exceptions change type, message, or parameter name.</strong>
+<ul>
+<li><code>NotableDatePluginLoader.LoadFrom</code> reports a plugin type that cannot be created, such as an open generic type, <code>void</code>, or a <code>ref struct</code>, as the <code>PluginActivationException</code> it documents, where an <code>ArgumentException</code> or a <code>NotSupportedException</code> escaped.</li>
+<li><code>Bech32.DecodeToBytes</code> reports a data part that does not convert to whole bytes with a message that says so, where it gave the data-alphabet message with its placeholder unfilled.</li>
+<li><code>YamlElement</code>'s indexer reports an index outside the sequence with an <code>ArgumentOutOfRangeException</code> whose <code>ParamName</code> is <code>index</code>, the indexer's parameter, where it gave <code>elementIndex</code>.</li>
+<li><code>Utf8YamlWriter.WritePropertyName</code> reports a key that holds an unpaired surrogate with an <code>ArgumentException</code> whose <code>ParamName</code> is <code>name</code>, as <code>Utf8TomlWriter.WritePropertyName</code> does, where it gave <code>value</code>. <code>YamlSerializer</code> and <code>YamlNode</code>, which write their keys through it, report such a key the same way.</li>
+<li><code>TomlSerializer</code>, <code>BencodeSerializer</code>, and <code>YamlSerializer</code> report a value that a converter returns as another type than the one it claims, such as a <code>TomlConverter&lt;object&gt;</code> whose <code>CanConvert</code> accepts <code>int</code>, as <code>TomlSerializationException</code>, <code>BencodeSerializationException</code>, or <code>YamlSerializationException</code>, whether the value is the root, a member, an element, an entry, or a constructor argument, and report <code>null</code> returned for a root value, element, or entry of a value type that is not nullable the same way. The message names the type the value cannot be converted to, the failed cast, if there is one, is the inner exception, and a failure below the root is reported in document order, with its position and, in TOML and YAML, its path. TOML and Bencode let an <code>InvalidCastException</code> or a <code>NullReferenceException</code> escape. YAML let them escape for a root value and for a <code>null</code> element or entry, and reported a member, element, or entry of another type as a failure of the root value, naming the root type, with no path; for a nullable member, whose failure it reported with its path, its message now names the underlying type rather than the nullable one. <code>null</code> for a member or constructor argument of a value type still gives the type's default value, as it did. <code>YamlSerializer.Deserialize(ReadOnlySpan&lt;byte&gt;, Type, YamlSerializerOptions?)</code> checks the root value as the generic overloads' cast does, where it returned it unchecked: it reports a value of another type, or <code>null</code> for a value type, and returns an enumeration's underlying value boxed as the enumeration. A failure binding the members of a member that <code>ObjectCreationHandling.Populate</code> reads into its existing value now starts its <code>Path</code> with that member's name.</li>
+</ul>
+</li>
+</ul>
+<h3 id="what-is-new">What is new</h3>
+<ul>
+<li><strong>Monetary contexts from configuration.</strong> <code>FinancialOptions</code> carries a default monetary context and named ones, bound from the <code>Financial</code> configuration section, with a <code>MonetaryRoundingMode</code> that covers the five <code>MidpointRounding</code> modes and stochastic rounding. The new <code>IMonetaryContextResolver</code> (<code>Default</code>, <code>Get</code>, <code>TryGet</code>) follows <code>IOptionsMonitor&lt;FinancialOptions&gt;</code>, so a configuration reload changes the contexts it returns without a restart, and a reload with invalid settings is logged and leaves the previous contexts serving. See <a href="../guides/financial/dependency-injection.html#configuring-monetary-contexts">configuring monetary contexts</a>.</li>
+<li><strong>UTF-8, buffer-writer, and GUID overloads for Base45 and Base62</strong>, the shapes the other five encodings of the <code>IBinaryEncoding</code> family already had: <code>DecodeFromUtf8</code>, <code>EncodeToUtf8</code>, <code>TryEncodeToUtf8</code>, <code>Encode</code> and <code>EncodeToUtf8</code> into an <code>IBufferWriter&lt;T&gt;</code>, and <code>Encode(Guid)</code>, <code>DecodeGuid</code>, and <code>TryDecodeGuid</code>. See <a href="../guides/text-encoding/base45.html#utf-8-buffer-writers-and-guids">Base45</a> and <a href="../guides/text-encoding/base62.html#utf-8-buffer-writers-and-guids">Base62</a>.</li>
+<li><strong>Delimited, DotEnv, and INI input read in blocks.</strong> <code>Utf8DelimitedReader</code>, <code>Utf8DotEnvReader</code>, and <code>Utf8IniReader</code> gain a constructor that takes an <code>isFinalBlock</code> flag and a <code>DelimitedReaderState</code>, <code>DotEnvReaderState</code>, or <code>IniReaderState</code>, with the <code>CurrentState</code> and <code>IsFinalBlock</code> properties, as <code>Utf8TomlReader</code> has, so input that arrives in pieces can be read token by token without being gathered whole first. A record, entry, or line that a block cuts short is left unread for the next block's reader, which resumes from <code>CurrentState</code>; a CRLF, a quoted field, or a character split between blocks reads as it does in one pass, and line numbers and error positions count from the start of the whole input. The existing constructors read their bytes as the whole input, as before. See <a href="../guides/formats/streaming.html">streams and token-level I/O</a>.</li>
+<li><strong>Calendar diagnostics point at their source.</strong> <code>NotableDateValidationDiagnostic</code> gains <code>LineNumber</code> and <code>LinePosition</code>, counted from one. A document loaded from XML text points each diagnostic at the element or attribute it concerns, a diagnostic about an import at the loaded document's <code>Import</code> or <code>Use</code> element, and a JSON-subset syntax error at the character the reader stopped at; documents made with the builder, and <code>.bcal</code> packs, carry no position. See <a href="../guides/calendar/validation-diagnostics.html">validation diagnostics</a>.</li>
+<li><strong>Faster TOML, YAML, Bencode, DotEnv, INI, and Delimited, and faster Numerics and Financial JSON converters.</strong> The serializers read an object's members into reused buffers and match each key on its UTF-8 bytes, and write straight to UTF-8 from state they keep between calls, so serializing an object allocates nothing in TOML, YAML, Bencode, DotEnv, and INI, and 256 bytes a call in Delimited. The document models and node trees hold their rows unboxed in reused buffers and decode strings and keys only when they are read, the readers scan plain text a vectorized run at a time, and YAML reads a document of block mappings and sequences in one pass, as its serializer writes them and as most configuration files are written: plain and one-line quoted scalars, comments, document markers, empty collections, and LF or CRLF line breaks. The <code>Bodu.Numerics.Serialization.Json</code> and <code>Bodu.Financial.Serialization.Json</code> converters match property names and parse their values on the token's UTF-8 in place, and write without intermediate strings. Every result, error, and byte of output is the same as before, except through a destination that returns shorter spans than it was asked for, as <a href="#behavior-changes-to-check">Behavior changes to check</a> describes. In our benchmarks on .NET 10, a 1 MB catalog serializes in 0.17 to 0.21 times as long as with 1.3.0 in TOML, YAML, and Bencode, deserializes in 0.13 to 0.53 times, and parses into a <code>TomlDocument</code>, <code>YamlDocument</code>, or <code>BencodeDocument</code> in 0.06 to 0.40 times, the TOML and YAML documents allocating 128 bytes or less where they allocated 16 MB and 29 MB; the Financial converters read their object forms in 0.24 to 0.85 times the time, the Numerics ones in 0.76 to 0.88 times. Set against <code>System.Text.Json</code>'s reflection-based serializer reading and writing the same data as JSON, Bencode takes 0.73 to 1.06 times its time, TOML 0.79 to 1.15 times, YAML 0.78 to 1.31 times, DotEnv and INI 0.94 to 1.07 times, and Delimited 0.61 to 1.02 times. The gains on .NET 8 are of the same order.</li>
+<li><strong><code>Bodu.IO.Compound</code>, <code>Bodu.Text.Encoding</code>, <code>Bodu.Text.Toml</code>, <code>Bodu.Text.Bencode</code>, and <code>Bodu.Text.Yaml</code> are declared AOT-compatible</strong>, so the trim and AOT analyzers check them on every build. The TOML, Bencode, and YAML readers, writers, and node and document models raise no warning, and the reflection-based serializers keep the attributes they already carried. See <a href="topics/trimming-and-native-aot.html">trimming and native AOT</a>.</li>
+</ul>
+<h2 id="release-history">Release history</h2>
+<table>
+<thead>
+<tr>
+<th>Release</th>
+<th>Published</th>
+<th>What it shipped</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.4.0</td>
+<td>This release</td>
+<td>Every Stable package at 1.4.0, with the fixes and additions above.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/bslater/bodu/releases/tag/v1.3.0">1.3.0</a></td>
+<td>2026-10-16</td>
+<td>Every Stable package at 1.3.0, ten packages promoted to Stable, and the Experimental providers at 0.7.2.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/bslater/bodu/releases/tag/Bodu.Globalization.Calendar-1.0.1"><code>Bodu.Globalization.Calendar</code> 1.0.1</a></td>
+<td>2026-10-01</td>
+<td>Out of band: working-day lookups no longer overflow the stack.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/bslater/bodu/releases/tag/Bodu.Core-1.0.1"><code>Bodu.Core</code> 1.0.1</a> and <a href="https://github.com/bslater/bodu/releases/tag/Bodu.Security.Cryptography-1.2.0"><code>Bodu.Security.Cryptography</code> 1.2.0</a></td>
+<td>2026-10-01</td>
+<td>Out of band: further cryptography speed-ups, with the <code>Bodu.Core</code> internals they call.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/bslater/bodu/releases/tag/Bodu.Security.Cryptography-1.1.0"><code>Bodu.Security.Cryptography</code> 1.1.0</a></td>
+<td>2026-09-29</td>
+<td>Out of band: Argon2 and cryptography speed-ups, and two conformance fixes after which data that AES-256-GCM-SIV sealed, and that AES-SIV sealed with an empty plaintext, in earlier releases does not decrypt. See <a href="../guides/cryptography/aead-modes.html">AEAD modes</a>.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/bslater/bodu/releases/tag/v1.0.0">1.0.0</a></td>
+<td>2026-09-24</td>
+<td>The Stable stream at 1.0.0 and the preview stream at 0.7.1; every library targets <code>net8.0</code> and <code>net10.0</code>; <code>ArrayExtensions.Reverse</code> is renamed <code>ToReversed</code>.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/bslater/bodu/releases/tag/v0.7.0">0.7.0</a></td>
+<td>2026-09-24</td>
+<td>14 packages: the exchange-rate infrastructure, its dependency injection, nine providers, and the three caching packages.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/bslater/bodu/releases/tag/v0.6.0">0.6.0</a></td>
+<td>2026-09-24</td>
+<td>17 packages: the financial core, the calendar engine with its data packs and companions, recurrence, and the configuration bridge.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/bslater/bodu/releases/tag/v0.5.0">0.5.0</a></td>
+<td>2026-09-23</td>
+<td>25 packages: the foundation libraries, the format and text libraries, and the <code>.pst</code> readers.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="where-to-go-next">Where to go next</h2>
+<ul>
+<li><strong><a href="versioning-and-support.html">Versioning, stability, and support</a></strong> - the two streams, the tiers, and which releases receive fixes.</li>
+<li><strong><a href="package-matrix.html">Package matrix</a></strong> - every package with its tier and version.</li>
+<li><strong><a href="getting-started.html">Getting started</a></strong> - install commands and a first sample from each library.</li>
+</ul>
+
+</article>
+
+
+        <div class="next-article d-print-none border-top" id="nextArticle"></div>
+
+      </div>
+
+      <div class="affix">
+        <nav id="affix"></nav>
+      </div>
+    </main>
+
+    <div class="container-xxl search-results" id="search-results"></div>
+
+    <footer class="border-top text-secondary">
+      <div class="container-xxl">
+        <div class="flex-fill">
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: v1.4.0 · Commit: 4fd91dc · Built: 2026-12-04 (UTC)</span>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

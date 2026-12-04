@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+      <title>DelimitedReaderState Struct
+ | BODU </title>
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="title" content="DelimitedReaderState Struct
+ | BODU ">
+      
+      <meta name="description" content="Carries the resumable state of a  between input blocks: an opaque snapshot that, together with the unconsumed bytes, lets a new reader continue exactly where the previous block&#39;s reader stopped.">
+      <link rel="icon" href="../images/favicon.svg">
+      <link rel="stylesheet" href="../public/docfx.min.css">
+      <link rel="stylesheet" href="../public/main.css">
+      <meta name="docfx:navrel" content="../toc.html">
+      <meta name="docfx:tocrel" content="toc.html">
+      
+      <meta name="docfx:rel" content="../">
+      
+      
+      
+      <meta name="loc:inThisArticle" content="In this article">
+      <meta name="loc:searchResultsCount" content="{count} results for &quot;{query}&quot;">
+      <meta name="loc:searchNoResults" content="No results for &quot;{query}&quot;">
+      <meta name="loc:tocFilter" content="Filter by title">
+      <meta name="loc:nextArticle" content="Next">
+      <meta name="loc:prevArticle" content="Previous">
+      <meta name="loc:themeLight" content="Light">
+      <meta name="loc:themeDark" content="Dark">
+      <meta name="loc:themeAuto" content="Auto">
+      <meta name="loc:changeTheme" content="Change theme">
+      <meta name="loc:copy" content="Copy">
+      <meta name="loc:downloadPdf" content="Download PDF">
+
+      <script type="module" src="./../public/docfx.min.js"></script>
+
+      <script>
+        const theme = localStorage.getItem('theme') || 'auto'
+        document.documentElement.setAttribute('data-bs-theme', theme === 'auto' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme)
+      </script>
+
+  </head>
+
+  <body class="tex2jax_ignore" data-layout="" data-yaml-mime="ManagedReference">
+    <header class="bg-body border-bottom">
+      <nav id="autocollapse" class="navbar navbar-expand-md" role="navigation">
+        <div class="container-xxl flex-nowrap">
+          <a class="navbar-brand" href="../index.html">
+            <img id="logo" class="svg" src="../images/favicon.svg" alt="BODU">
+            BODU
+          </a>
+          <button class="btn btn-lg d-md-none border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navpanel" aria-controls="navpanel" aria-expanded="false" aria-label="Toggle navigation">
+            <i class="bi bi-three-dots"></i>
+          </button>
+          <div class="collapse navbar-collapse" id="navpanel">
+            <div id="navbar">
+              <form class="search" role="search" id="search">
+                <i class="bi bi-search"></i>
+                <input class="form-control" id="search-query" type="search" disabled placeholder="Search" autocomplete="off" aria-label="Search">
+              </form>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <main class="container-xxl">
+      <div class="toc-offcanvas">
+        <div class="offcanvas-md offcanvas-start" tabindex="-1" id="tocOffcanvas" aria-labelledby="tocOffcanvasLabel">
+          <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="tocOffcanvasLabel">Table of Contents</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#tocOffcanvas" aria-label="Close"></button>
+          </div>
+          <div class="offcanvas-body">
+            <nav class="toc" id="toc"></nav>
+          </div>
+        </div>
+      </div>
+
+      <div class="content">
+        <div class="actionbar">
+          <button class="btn btn-lg border-0 d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#tocOffcanvas" aria-controls="tocOffcanvas" aria-expanded="false" aria-label="Show table of contents">
+            <i class="bi bi-list"></i>
+          </button>
+
+          <nav id="breadcrumb"></nav>
+        </div>
+
+        <article data-uid="Bodu.Text.Delimited.Reader.DelimitedReaderState">
+
+
+
+
+  <h1 id="Bodu_Text_Delimited_Reader_DelimitedReaderState" data-uid="Bodu.Text.Delimited.Reader.DelimitedReaderState" class="text-break" data-bodu-frameworks="net8.0 net10.0">
+DelimitedReaderState Struct
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Delimited/src/Text.Delimited.Reader/DelimitedReaderState.cs"><i class="bi bi-code-slash"></i></a>
+  </h1>
+<div id="bodu-framework-state" hidden data-bodu-framework-list="net10.0|.NET 10|net-10.0;net8.0|.NET 8|net-8.0"></div>
+
+  <h2 id="Bodu_Text_Delimited_Reader_DelimitedReaderState_definition" class="bodu-definition">Definition</h2>
+
+  <div class="facts text-secondary">
+    <dl><dt>Namespace</dt><dd><a class="xref" href="Bodu.html">Bodu</a>.<a class="xref" href="Bodu.Text.html">Text</a>.<a class="xref" href="Bodu.Text.Delimited.html">Delimited</a>.<a class="xref" href="Bodu.Text.Delimited.Reader.html">Reader</a></dd></dl>
+  <dl><dt>Assembly</dt><dd>Bodu.Text.Delimited.dll</dd></dl>
+  <dl class="bodu-package"><dt>Package</dt><dd><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.Delimited">Bodu.Text.Delimited</a> <span class="bodu-package-version">1.4.0</span>
+</dd></dl>
+  <dl class="bodu-source"><dt>Source</dt><dd><a href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Delimited/src/Text.Delimited.Reader/DelimitedReaderState.cs">DelimitedReaderState.cs</a></dd></dl>
+  </div>
+
+  <div class="markdown summary"><p>Carries the resumable state of a <a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html">Utf8DelimitedReader</a> between input blocks: an opaque snapshot that,
+together with the unconsumed bytes, lets a new reader continue exactly where the previous block's reader stopped.</p>
+</div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public struct DelimitedReaderState</code></pre>
+  </div>
+
+
+
+
+
+
+
+
+  <dl class="typelist inheritedMembers">
+    <dt>Inherited Members</dt>
+    <dd>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.valuetype.equals">ValueType.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.valuetype.gethashcode">ValueType.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.valuetype.tostring">ValueType.ToString()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    </dd>
+  </dl>
+
+  <dl class="typelist extensionMethods">
+    <dt>Extension Methods</dt>
+    <dd>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_AtLeast__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.AtLeast&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_AtMost__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.AtMost&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_Clamp__1___0_System_Nullable___0__System_Nullable___0__System_Collections_Generic_IComparer___0__">ComparableExtensions.Clamp&lt;T&gt;(T, T?, T?, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_IsBetween__1___0_System_Nullable___0__System_Nullable___0__System_Collections_Generic_IComparer___0__">ComparableExtensions.IsBetween&lt;T&gt;(T, T?, T?, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_IsEqualTo__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.IsEqualTo&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_IsGreaterThanOrEqual__1___0_System_Nullable___0__System_Collections_Generic_IComparer___0__">ComparableExtensions.IsGreaterThanOrEqual&lt;T&gt;(T, T?, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_IsGreaterThan__1___0_System_Nullable___0__System_Collections_Generic_IComparer___0__">ComparableExtensions.IsGreaterThan&lt;T&gt;(T, T?, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_IsLessThanOrEqual__1___0_System_Nullable___0__System_Collections_Generic_IComparer___0__">ComparableExtensions.IsLessThanOrEqual&lt;T&gt;(T, T?, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_IsLessThan__1___0_System_Nullable___0__System_Collections_Generic_IComparer___0__">ComparableExtensions.IsLessThan&lt;T&gt;(T, T?, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_IsOutside__1___0_System_Nullable___0__System_Nullable___0__System_Collections_Generic_IComparer___0__">ComparableExtensions.IsOutside&lt;T&gt;(T, T?, T?, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_Max__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.Max&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_Min__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.Min&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+    </dd>
+  </dl>
+
+  <div class="markdown conceptual"></div>
+
+
+
+  <h2 id="Bodu_Text_Delimited_Reader_DelimitedReaderState_remarks">Remarks</h2>
+  <div class="markdown level0 remarks"><p>
+The multi-block protocol is as follows: construct a reader over the available bytes with <code>isFinalBlock: false</code>;
+when <a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_Read">Read()</a> returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>, capture
+<a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_CurrentState">CurrentState</a>, carry the bytes from
+<a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_BytesConsumed">BytesConsumed</a> onward into the next buffer together with the newly arrived data,
+and construct the next reader from that buffer and this state. The reader reads a record whole before it reports the
+record's tokens, so a record never spans reader instances, and the buffer must eventually hold the largest single
+record.
+</p>
+<p>
+The state preserves the header names, the line counter and the offset of the resume point in the whole input, so
+that <a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_LineNumber">LineNumber</a> and the positions of a <a class="xref" href="Bodu.Text.Delimited.DelimitedFormatException.html">DelimitedFormatException</a>
+count from the start of the whole input across blocks; <a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_BytesConsumed">BytesConsumed</a> and
+<a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_ValueSpan">ValueSpan</a> stay relative to the current block. A state captured while the tokens
+of a record are still being reported also carries the fields left to report, with a copy of their source bytes for
+<a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_ValueSpan">ValueSpan</a>, so the next reader reports them before it reads on.
+</p>
+</div>
+
+
+  <h2 class="section" id="constructors">Constructors
+</h2>
+
+
+  <a id="Bodu_Text_Delimited_Reader_DelimitedReaderState__ctor_" data-uid="Bodu.Text.Delimited.Reader.DelimitedReaderState.#ctor*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Delimited_Reader_DelimitedReaderState__ctor_Bodu_Text_Delimited_Reader_DelimitedReaderOptions_" data-uid="Bodu.Text.Delimited.Reader.DelimitedReaderState.#ctor(Bodu.Text.Delimited.Reader.DelimitedReaderOptions)">
+  DelimitedReaderState(DelimitedReaderOptions)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Delimited/src/Text.Delimited.Reader/DelimitedReaderState.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Initializes a new instance of the <a class="xref" href="Bodu.Text.Delimited.Reader.DelimitedReaderState.html">DelimitedReaderState</a> struct describing the start of an input.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public DelimitedReaderState(DelimitedReaderOptions options = default)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>options</code> <a class="xref" href="Bodu.Text.Delimited.Reader.DelimitedReaderOptions.html">DelimitedReaderOptions</a></dt>
+    <dd><p>The reader options that the readers built from the state apply.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+  <h4 class="section" id="Bodu_Text_Delimited_Reader_DelimitedReaderState__ctor_Bodu_Text_Delimited_Reader_DelimitedReaderOptions__remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>A default-initialized <a class="xref" href="Bodu.Text.Delimited.Reader.DelimitedReaderState.html">DelimitedReaderState</a> equally describes the start of an input read with
+<a class="xref" href="Bodu.Text.Delimited.Reader.DelimitedReaderOptions.html#Bodu_Text_Delimited_Reader_DelimitedReaderOptions_Default">Default</a>. The options are validated when a reader is constructed from the
+state.</p>
+</div>
+
+
+
+  </section>
+
+
+  <h2 class="section" id="properties">Properties
+</h2>
+
+
+  <a id="Bodu_Text_Delimited_Reader_DelimitedReaderState_Options_" data-uid="Bodu.Text.Delimited.Reader.DelimitedReaderState.Options*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Delimited_Reader_DelimitedReaderState_Options" data-uid="Bodu.Text.Delimited.Reader.DelimitedReaderState.Options">
+  Options
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Delimited/src/Text.Delimited.Reader/DelimitedReaderState.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets the reader options the state carries.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public readonly DelimitedReaderOptions Options { get; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="Bodu.Text.Delimited.Reader.DelimitedReaderOptions.html">DelimitedReaderOptions</a></dt>
+    <dd><p>The options supplied when the state was created.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+  </section>
+
+
+  <h2 id="appliesto" class="bodu-applies-to-heading">Applies to</h2>
+  <table class="table bodu-applies-to" data-bodu-frameworks="net8.0 net10.0">
+    <thead>
+      <tr><th scope="col">Product</th><th scope="col">Versions</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>.NET</td><td>8, 10</td></tr>
+    </tbody>
+  </table>
+
+
+</article>
+
+
+
+      </div>
+
+      <div class="affix">
+        <nav id="affix"></nav>
+      </div>
+    </main>
+
+    <div class="container-xxl search-results" id="search-results"></div>
+
+    <footer class="border-top text-secondary">
+      <div class="container-xxl">
+        <div class="flex-fill">
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: v1.4.0 · Commit: 4fd91dc · Built: 2026-12-04 (UTC)</span>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>
