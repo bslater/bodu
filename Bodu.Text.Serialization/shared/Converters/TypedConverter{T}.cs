@@ -81,16 +81,28 @@ internal readonly struct TypedConverter<T>
     /// <param name="reader">The reader positioned on the value's first token.</param>
     /// <param name="options">The serializer options.</param>
     /// <returns>The value read.</returns>
+    /// <exception cref="FormatSerializationException">
+    /// The converter has no typed form, and the value it returns cannot be converted to <typeparamref name="T" />.
+    /// </exception>
     /// <remarks>
+    /// <para>
     /// The converter is passed <typeparamref name="T" /> as the type to convert, the instance <c>typeof</c> gives, read
     /// from the field that holds it rather than from the type's runtime handle, which code shared by the reference
     /// types would otherwise look up and convert on every read.
+    /// </para>
+    /// <para>
+    /// A converter with no typed form returns the value as an <see cref="object" />, which is cast to
+    /// <typeparamref name="T" />. A value the cast refuses, or <see langword="null" /> when <typeparamref name="T" />
+    /// is a value type that is not nullable, is reported as the format's serialization exception naming
+    /// <typeparamref name="T" />, positioned on the token the reader is on, so that the converter of the container the
+    /// value belongs to adds the value's path, as it does for a failure of the converter's own.
+    /// </para>
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal T Read(ref FormatReader reader, FormatOptions options) =>
         _typed is not null
             ? _typed.Read(ref reader, _type, options)
-            : (T)_converter.ReadAsObject(ref reader, _type, options)!;
+            : ReadUntyped(ref reader, options);
 
     /// <summary>
     /// Writes a value of <typeparamref name="T" /> to the writer.
@@ -105,5 +117,43 @@ internal readonly struct TypedConverter<T>
             _typed.WriteValue(writer, value, options);
         else
             _converter.WriteAsObject(writer, value, options);
+    }
+
+    /// <summary>
+    /// Reads a value of <typeparamref name="T" /> through a converter with no typed form, which returns it as an
+    /// <see cref="object" />.
+    /// </summary>
+    /// <param name="reader">The reader positioned on the value's first token.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <returns>The value read, cast to <typeparamref name="T" />.</returns>
+    /// <exception cref="FormatSerializationException">
+    /// The value cannot be cast to <typeparamref name="T" />, or is <see langword="null" /> and
+    /// <typeparamref name="T" /> is a value type that is not nullable.
+    /// </exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private T ReadUntyped(ref FormatReader reader, FormatOptions options)
+    {
+        object? value = _converter.ReadAsObject(ref reader, _type, options);
+        if (value is T typed)
+            return typed;
+
+        if (value is null)
+        {
+            // A reference type or a nullable value type takes null; any other value type has no value to give.
+            if (default(T) is null)
+                return default!;
+
+            throw ValueConversionFailure.Create(ref reader, _type, innerException: null);
+        }
+
+        try
+        {
+            // The cast also takes what the type test refuses, such as an enumeration's value of its underlying type.
+            return (T)value;
+        }
+        catch (InvalidCastException ex)
+        {
+            throw ValueConversionFailure.Create(ref reader, _type, ex);
+        }
     }
 }

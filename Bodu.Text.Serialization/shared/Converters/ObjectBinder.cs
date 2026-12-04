@@ -46,13 +46,34 @@ internal static class ObjectBinder
     /// <param name="metadata">The type metadata.</param>
     /// <param name="buffer">The buffer holding the read members.</param>
     /// <returns>The constructed instance, boxed when the type is a value type, before any member is assigned.</returns>
+    /// <exception cref="FormatSerializationException">
+    /// A member's read value cannot be converted to the type of the constructor parameter it is bound to.
+    /// </exception>
     /// <remarks>
+    /// <para>
     /// For a parameterized constructor the bound arguments are gathered from <paramref name="buffer" /> (falling back
     /// to each parameter's default), so an <see cref="IOnDeserializing" /> callback necessarily observes those
     /// arguments already applied; for a parameterless constructor the instance is created empty.
+    /// </para>
+    /// <para>
+    /// A parameter whose type differs from its member's is given the member's value converted from
+    /// <see cref="object" />, which fails for a value the parameter's type does not take. That failure is reported as
+    /// the format's serialization exception naming the parameter's type, with the member's wire name as its path,
+    /// except in Bencode, which reports no path, and the <see cref="InvalidCastException" /> as its inner exception. An
+    /// <see cref="InvalidCastException" /> the constructor itself throws passes through as it was thrown.
+    /// </para>
     /// </remarks>
-    internal static object Construct(TypeMetadata metadata, MemberBuffer buffer) =>
-        metadata.Construct(buffer);
+    internal static object Construct(TypeMetadata metadata, MemberBuffer buffer)
+    {
+        try
+        {
+            return metadata.Construct(buffer);
+        }
+        catch (InvalidCastException ex) when (metadata.TryFindUnconvertibleArgument(buffer, out PropertyMetadata? property, out Type? parameterType))
+        {
+            throw ValueConversionFailure.Create(property, parameterType, ex);
+        }
+    }
 
     /// <summary>
     /// Determines whether a member is read into an <see cref="ObjectPopulation" />, so that the members read for it are
@@ -156,36 +177,86 @@ internal static class ObjectBinder
     /// into.
     /// </param>
     /// <param name="instance">The instance to assign on, boxed when the type is a value type.</param>
+    /// <exception cref="FormatSerializationException">
+    /// The value cannot be merged into the value the member holds, and cannot be converted to the member's type.
+    /// </exception>
     /// <remarks>
+    /// <para>
     /// The members read into an <see cref="ObjectPopulation" /> are set on the object the member holds, or on a new
     /// instance when it holds none; any other value is merged into the collection or dictionary the member holds when
     /// that can grow, and set through the member's setter otherwise.
+    /// </para>
+    /// <para>
+    /// A value that a converter with no typed form returned as another type than the member's is set through the setter
+    /// only when it cannot be merged, which shows only now; when it cannot be converted to the member's type either,
+    /// the failure is reported as the format's serialization exception naming the member's type, with the member's wire
+    /// name as its path, except in Bencode, which reports no path, and the <see cref="InvalidCastException" /> as its
+    /// inner exception.
+    /// </para>
+    /// <para>
+    /// The members read into an <see cref="ObjectPopulation" /> are bound only now, after the member's own read, so the
+    /// member's wire name is added to the path of a failure binding them, as the read adds it to a failure reading
+    /// them. Bencode reports an offset rather than a path.
+    /// </para>
     /// </remarks>
     private static void AssignPopulated(PropertyMetadata property, object? value, object instance)
     {
         if (value is ObjectPopulation population)
         {
             object? existing = property.GetValue(instance);
-            if (existing is not null)
+#if BENCODE
+            value = BindPopulation(population, existing);
+#else
+            try
             {
-                population.Populate(existing);
-
-                // A value-type member returned a boxed copy, which now holds the read members and must be stored.
-                if (property.PropertyType.IsValueType)
-                    property.SetValue(instance, existing);
-
-                return;
+                value = BindPopulation(population, existing);
             }
+            catch (FormatSerializationException ex)
+            {
+                ex.Path = FormatSerializationException.CombinePath(property.WireName, ex.Path);
+                throw;
+            }
+#endif
 
-            value = population.Create();
+            // An object the member holds now holds the read members, but a new instance, or the boxed copy a
+            // value-type member returned, must be stored.
+            if (existing is not null && !property.PropertyType.IsValueType)
+                return;
         }
         else if (TryPopulate(property, instance, value))
         {
             return;
         }
 
-        if (property.CanSet)
+        if (!property.CanSet)
+            return;
+
+        try
+        {
             property.SetValue(instance, value);
+        }
+        catch (InvalidCastException ex) when (PropertyMetadata.FindConversionFailure(value, property.PropertyType) is not null)
+        {
+            throw ValueConversionFailure.Create(property, property.PropertyType, ex);
+        }
+    }
+
+    /// <summary>
+    /// Binds the members read into an <see cref="ObjectPopulation" /> to the object a populated member holds, or to a
+    /// new instance when it holds none.
+    /// </summary>
+    /// <param name="population">The members read for the member.</param>
+    /// <param name="existing">
+    /// The object the member holds, boxed when its type is a value type, or <see langword="null" />.
+    /// </param>
+    /// <returns>The object the members were bound to: <paramref name="existing" />, or the new instance.</returns>
+    private static object BindPopulation(ObjectPopulation population, object? existing)
+    {
+        if (existing is null)
+            return population.Create();
+
+        population.Populate(existing);
+        return existing;
     }
 
     /// <summary>

@@ -158,13 +158,26 @@ internal sealed partial class PropertyMetadata
 
         /// <inheritdoc />
         /// <remarks>
-        /// A converter with no typed form is read through <see cref="FormatConverter.ReadAsObject" /> and its result
-        /// held uncast, so that a result of another type fails only when it is assigned, as it always did.
+        /// A converter with no typed form is read through <see cref="FormatConverter.ReadAsObject" />, and its result
+        /// held uncast. A result that is not <see langword="null" /> and not a <typeparamref name="TValue" /> is
+        /// checked against the type it is passed to, as <see cref="PropertyMetadata.TryFindReadFailure" /> describes,
+        /// so that a value that type cannot take is reported now, where it was read, rather than once every member has
+        /// been read.
         /// </remarks>
-        internal override void Read(PropertyMetadata property, ref FormatReader reader, FormatOptions options, MemberBuffer buffer) =>
-            buffer.SetReference(
-                property.SlotIndex,
-                _converter.IsTyped ? _converter.Read(ref reader, options) : _converter.Converter.ReadAsObject(ref reader, typeof(TValue), options));
+        internal override void Read(PropertyMetadata property, ref FormatReader reader, FormatOptions options, MemberBuffer buffer)
+        {
+            if (_converter.IsTyped)
+            {
+                buffer.SetReference(property.SlotIndex, _converter.Read(ref reader, options));
+                return;
+            }
+
+            object? value = _converter.Converter.ReadAsObject(ref reader, typeof(TValue), options);
+            if (value is not null and not TValue)
+                CheckValue(property, ref reader, options, value);
+
+            buffer.SetReference(property.SlotIndex, value);
+        }
 
         /// <inheritdoc />
         internal override void Assign(PropertyMetadata property, object target, MemberBuffer buffer) =>
@@ -177,5 +190,39 @@ internal sealed partial class PropertyMetadata
         /// <inheritdoc />
         internal override void SetValue(object target, object? value) =>
             _setter!(target, value is null ? default! : (TValue)value);
+
+        /// <summary>
+        /// Checks a value of another type than <typeparamref name="TValue" />, which a converter with no typed form
+        /// returned for the member, against the type it is passed to, and reports a value that type cannot take.
+        /// </summary>
+        /// <param name="property">The member.</param>
+        /// <param name="reader">The reader, on the last token of the value.</param>
+        /// <param name="options">The serializer options.</param>
+        /// <param name="value">The value read, which is not a <typeparamref name="TValue" />.</param>
+        /// <exception cref="FormatSerializationException">
+        /// The value cannot be converted to the type it is passed to.
+        /// </exception>
+        /// <remarks>
+        /// The value is first cast as <see cref="SetValue" /> casts it, which takes some values the type test refuses,
+        /// such as an enumeration's value of its underlying type, so a value that casts is accepted without a further
+        /// check; one bound to a constructor parameter of another type is then checked when the object is constructed.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void CheckValue(PropertyMetadata property, ref FormatReader reader, FormatOptions options, object value)
+        {
+            InvalidCastException castFailure;
+            try
+            {
+                _ = (TValue)value;
+                return;
+            }
+            catch (InvalidCastException ex)
+            {
+                castFailure = ex;
+            }
+
+            if (property.TryFindReadFailure(value, castFailure, options, out Type? type, out InvalidCastException? failure))
+                throw ValueConversionFailure.Create(ref reader, type, failure);
+        }
     }
 }

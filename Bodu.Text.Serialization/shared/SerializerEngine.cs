@@ -110,7 +110,10 @@ internal static class SerializerEngine
             throw new FormatSerializationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_UnexpectedEndOfInput, typeof(T)));
 
         // A converter of the declared type itself reads the value typed, so a value type is not boxed; any other reads it
-        // as an object, as every converter once did.
-        return new TypedConverter<T>(converter).Read(ref reader, options);
+        // as an object, as every converter once did, and the root value it returns is cast as it always was.
+        var typed = new TypedConverter<T>(converter);
+        return typed.IsTyped
+            ? typed.Read(ref reader, options)
+            : (T)converter.ReadAsObject(ref reader, typeof(T), options)!;
     }
 }

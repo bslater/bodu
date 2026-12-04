@@ -102,6 +102,7 @@ internal sealed partial class TypeMetadata
         for (int i = 0; i < properties.Length; i++)
         {
             properties[i].SlotIndex = i;
+            properties[i].Owner = this;
             _successors[i] = i;
 
             // A member whose wire name another member's shadows under a case-insensitive lookup is never the one the
@@ -254,6 +255,65 @@ internal sealed partial class TypeMetadata
     /// <returns>The new instance.</returns>
     internal object Construct(MemberBuffer buffer) =>
         _factory is not null ? _factory(buffer) : Activator.CreateInstance(Type)!;
+
+    /// <summary>
+    /// Gets the type of a parameter of the constructor used during deserialization.
+    /// </summary>
+    /// <param name="index">The position of the parameter.</param>
+    /// <returns>The parameter's type.</returns>
+    /// <remarks>
+    /// The caller has checked <see cref="UsesParameterizedConstructor" />, and takes <paramref name="index" /> from a
+    /// member bound to the parameter.
+    /// </remarks>
+    internal Type GetConstructorParameterType(int index) =>
+        _constructor!.GetParameters()[index].ParameterType;
+
+    /// <summary>
+    /// Attempts to find the member whose read value the construction plan failed to convert to the type of the
+    /// constructor parameter it is bound to.
+    /// </summary>
+    /// <param name="buffer">The buffer holding the read members.</param>
+    /// <param name="property">When this method returns <see langword="true" />, the member.</param>
+    /// <param name="parameterType">When this method returns <see langword="true" />, the type of its parameter.</param>
+    /// <returns>
+    /// <see langword="true" /> when the first argument that does not convert is a member's read value; otherwise
+    /// <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// The arguments are checked in parameter order, the order in which the plan converts them, each as
+    /// <see cref="PropertyMetadata.ConvertFromObject" /> converts it, so the member found is the one whose conversion
+    /// failed. A parameter's own default that does not convert is not a value read, and ends the search. This is called
+    /// only once the plan has failed, so its reflection does not cost a construction that succeeds.
+    /// </remarks>
+    internal bool TryFindUnconvertibleArgument(
+        MemberBuffer buffer,
+        [NotNullWhen(true)] out PropertyMetadata? property,
+        [NotNullWhen(true)] out Type? parameterType)
+    {
+        if (UsesParameterizedConstructor)
+        {
+            ParameterInfo[] parameters = _constructor!.GetParameters();
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                PropertyMetadata? bound = _constructorParameters[i];
+                bool read = bound is not null && buffer.IsPresent(bound.SlotIndex);
+                object? argument = read ? bound!.GetBufferedValue(buffer) : _constructorDefaults[i];
+                if (PropertyMetadata.FindConversionFailure(argument, parameters[i].ParameterType) is null)
+                    continue;
+
+                if (!read)
+                    break;
+
+                property = bound!;
+                parameterType = parameters[i].ParameterType;
+                return true;
+            }
+        }
+
+        property = null;
+        parameterType = null;
+        return false;
+    }
 
     /// <summary>
     /// Determines whether the type declares a public parameterless constructor.

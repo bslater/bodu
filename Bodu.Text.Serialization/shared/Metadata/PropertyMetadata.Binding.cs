@@ -4,9 +4,12 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Bodu.Text.Serialization;
 #if BENCODE
 using Bodu.Text.Bencode.Serialization.Converters;
 #elif TOML
@@ -31,6 +34,10 @@ internal sealed partial class PropertyMetadata
     /// <summary>The method that creates the binder of a member of a given type, closed over the member's type by <see cref="CreateBinder" />.</summary>
     private static readonly MethodInfo s_createTypedBinder =
         typeof(PropertyMetadata).GetMethod(nameof(CreateTypedBinder), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    /// <summary>The method that finds the failure of casting a value to a given type, closed over the type by <see cref="FindConversionFailure" />.</summary>
+    private static readonly MethodInfo s_findCastFailure =
+        typeof(PropertyMetadata).GetMethod(nameof(FindCastFailure), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     /// <summary>The method of <see cref="MemberBuffer" /> that gets a value held as its bytes, which a construction plan closes over a parameter's type.</summary>
     private static readonly MethodInfo s_getRaw =
@@ -89,16 +96,113 @@ internal sealed partial class PropertyMetadata
             : Expression.Convert(value, type);
 
     /// <summary>
+    /// Finds the failure of converting a value typed as <see cref="object" /> to a type as
+    /// <see cref="ConvertFromObject" /> converts it, without converting it.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <param name="type">The type to convert to.</param>
+    /// <returns>
+    /// The <see cref="InvalidCastException" /> the conversion throws, or <see langword="null" /> when the value
+    /// converts.
+    /// </returns>
+    /// <remarks>
+    /// A <see langword="null" /> value always converts, to the type's default when the type is a value type. Any other
+    /// value converts when it is an instance of the type; otherwise the cast is tried, through a method closed over the
+    /// type, since it also takes a value the type test refuses, such as an enumeration's value of its underlying type.
+    /// The method is reached only once a value has failed to convert to another type, so its reflection does not cost a
+    /// value that converts as it is read.
+    /// </remarks>
+    internal static InvalidCastException? FindConversionFailure(object? value, Type type) =>
+        value is null || type.IsInstanceOfType(value)
+            ? null
+            : (InvalidCastException?)s_findCastFailure.MakeGenericMethod(type).Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, [value], culture: null);
+
+    /// <summary>
+    /// Finds the failure of passing on a value of another type than the member's, which the member's converter, having
+    /// no typed form, returned, and which cannot be cast to the member's type.
+    /// </summary>
+    /// <param name="value">The value read, which is not <see langword="null" />.</param>
+    /// <param name="castFailure">The failure of casting the value to the member's type.</param>
+    /// <param name="options">
+    /// The serializer options, whose object-creation handling applies when neither the member nor its type sets one.
+    /// </param>
+    /// <param name="type">
+    /// When this method returns <see langword="true" />, the type the value cannot be converted to; otherwise
+    /// <see langword="null" />.
+    /// </param>
+    /// <param name="failure">
+    /// When this method returns <see langword="true" />, the failure of the conversion; otherwise
+    /// <see langword="null" />.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when the value cannot be converted to the type it is passed to; otherwise
+    /// <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The value goes where the type's <see cref="TypeMetadata.AssignmentPlan" /> sends it. A member bound to a
+    /// parameter of its type's parameterized constructor passes it to that parameter, whose type may take what the
+    /// member's type does not. Any other member passes it to its setter, unless its effective object-creation handling
+    /// is <see cref="ObjectCreationHandling.Populate" /> and the value is a collection other than a
+    /// <see cref="string" />, whose elements may be added to the collection the member holds, which only the assignment
+    /// shows; that value is checked when it is assigned. A member that cannot be set ignores the value, unless it is
+    /// populated with it.
+    /// </para>
+    /// <para>
+    /// This is called only once the cast to the member's type has failed, so its reflection does not cost a value that
+    /// converts.
+    /// </para>
+    /// </remarks>
+    internal bool TryFindReadFailure(
+        object value,
+        InvalidCastException castFailure,
+        FormatOptions options,
+        [NotNullWhen(true)] out Type? type,
+        [NotNullWhen(true)] out InvalidCastException? failure)
+    {
+        TypeMetadata owner = Owner!;
+        if (owner.UsesParameterizedConstructor && ConstructorParameterIndex >= 0)
+        {
+            Type parameterType = owner.GetConstructorParameterType(ConstructorParameterIndex);
+            if (FindConversionFailure(value, parameterType) is { } parameterFailure)
+            {
+                type = parameterType;
+                failure = parameterFailure;
+                return true;
+            }
+        }
+        else if (CanSet
+            && !((CreationHandling ?? owner.CreationHandling ?? options.PreferredObjectCreationHandling) == ObjectCreationHandling.Populate
+                && value is IEnumerable and not string))
+        {
+            type = PropertyType;
+            failure = castFailure;
+            return true;
+        }
+
+        type = null;
+        failure = null;
+        return false;
+    }
+
+    /// <summary>
     /// Reads the member's value at the reader's position into a member buffer, as the member's own type, without
     /// recording that the member was read.
     /// </summary>
     /// <param name="reader">The reader, positioned on the value's first token.</param>
     /// <param name="options">The serializer options.</param>
     /// <param name="buffer">The buffer that holds the members of the object being read.</param>
+    /// <exception cref="FormatSerializationException">
+    /// The member's converter has no typed form, and returns a value that cannot be converted to the type it is passed
+    /// to.
+    /// </exception>
     /// <remarks>
     /// A converter that derives from the format's generic converter base of the member's type is read through its typed
-    /// <c>Read</c>; any other converter through <see cref="FormatConverter.ReadAsObject" />, whose result is held as it
-    /// is returned, to be cast only when it is assigned, as it always was. Only the converter can throw.
+    /// <c>Read</c>, and only the converter can throw. Any other converter is read through
+    /// <see cref="FormatConverter.ReadAsObject" />, whose result is held as it is returned, to be cast when it is
+    /// assigned; a result of another type than the member's is checked first, as <see cref="TryFindReadFailure" />
+    /// describes, so that one that cannot be passed on is reported here, positioned where it was read, and in document
+    /// order with the failures of the other members.
     /// </remarks>
     internal void ReadValue(ref FormatReader reader, FormatOptions options, MemberBuffer buffer) =>
         _binder.Read(this, ref reader, options, buffer);
@@ -207,6 +311,27 @@ internal sealed partial class PropertyMetadata
         return converter.IsTyped && !RuntimeHelpers.IsReferenceOrContainsReferences<TValue>() && property.Converter is not IPopulatingConverter
             ? new RawBinder<TValue>(converter, setter)
             : new ReferenceBinder<TValue>(converter, setter);
+    }
+
+    /// <summary>
+    /// Finds the failure of casting a value to <typeparamref name="T" />.
+    /// </summary>
+    /// <typeparam name="T">The type to cast to.</typeparam>
+    /// <param name="value">The value, which is not <see langword="null" />.</param>
+    /// <returns>
+    /// The <see cref="InvalidCastException" /> the cast throws, or <see langword="null" /> when the value casts.
+    /// </returns>
+    private static InvalidCastException? FindCastFailure<T>(object value)
+    {
+        try
+        {
+            _ = (T)value;
+            return null;
+        }
+        catch (InvalidCastException ex)
+        {
+            return ex;
+        }
     }
 
     /// <summary>

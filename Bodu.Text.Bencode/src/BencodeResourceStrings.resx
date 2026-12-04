@@ -50,6 +50,7 @@
   <data name="Op_Invalid_EnumValueNotWritable" xml:space="preserve"><value>The value {0} is neither a member nor a combination of flags of enumeration '{1}', and cannot be written because integer values are not allowed.</value></data>
   <data name="Op_Invalid_IntegerOverflow" xml:space="preserve"><value>The value {0} is outside the representable range of type '{1}'.</value></data>
   <data name="Op_Invalid_IntegerOutsideSignedSurface" xml:space="preserve"><value>The value {0} is outside the signed 64-bit range in which a member of type '{1}' is read.</value></data>
+  <data name="Op_Invalid_ValueConversion" xml:space="preserve"><value>The value cannot be converted to the requested type '{0}'.</value></data>
   <data name="Op_Invalid_ConverterCannotConvert" xml:space="preserve"><value>The converter '{0}' cannot convert type '{1}'.</value></data>
   <data name="Op_Invalid_OptionsReadOnly" xml:space="preserve"><value>Serializer options cannot be modified after they have been used to serialize or deserialize a value.</value></data>
   <data name="Op_Invalid_WriterMaxDepthExceeded" xml:space="preserve"><value>The maximum write depth of {0} has been exceeded.</value></data>

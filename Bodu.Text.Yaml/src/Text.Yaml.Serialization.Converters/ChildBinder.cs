@@ -65,15 +65,13 @@ internal static class ChildBinder
     /// <returns>The bound value.</returns>
     /// <exception cref="YamlSerializationException">The child cannot be bound to the target type.</exception>
     /// <remarks>
-    /// A converter with no typed form is read through
-    /// <see cref="Read(ref Utf8YamlReader, YamlConverter, Type, YamlSerializerOptions, string)" />, and its result cast
-    /// to <typeparamref name="T" /> outside the binding failure handling, as the container converters always cast it.
+    /// A converter with no typed form returns the value as an <see cref="object" />, which is cast to
+    /// <typeparamref name="T" /> inside the binding failure handling, so a value of another type, or
+    /// <see langword="null" /> where a value type that is not nullable is expected, is reported with the child's path
+    /// segment and position, naming <typeparamref name="T" />.
     /// </remarks>
     internal static T Read<T>(ref Utf8YamlReader reader, in TypedConverter<T> converter, YamlSerializerOptions options, string segment)
     {
-        if (!converter.IsTyped)
-            return (T)Read(ref reader, converter.Converter, typeof(T), options, segment)!;
-
         try
         {
             return converter.Read(ref reader, options);
@@ -102,15 +100,13 @@ internal static class ChildBinder
     /// <returns>The bound value.</returns>
     /// <exception cref="YamlSerializationException">The child cannot be bound to the target type.</exception>
     /// <remarks>
-    /// A converter with no typed form is read through
-    /// <see cref="Read(ref Utf8YamlReader, YamlConverter, Type, YamlSerializerOptions, int)" />, and its result cast to
-    /// <typeparamref name="T" /> outside the binding failure handling, as the container converters always cast it.
+    /// A converter with no typed form returns the value as an <see cref="object" />, which is cast to
+    /// <typeparamref name="T" /> inside the binding failure handling, so a value of another type, or
+    /// <see langword="null" /> where a value type that is not nullable is expected, is reported with the element's path
+    /// segment and position, naming <typeparamref name="T" />.
     /// </remarks>
     internal static T Read<T>(ref Utf8YamlReader reader, in TypedConverter<T> converter, YamlSerializerOptions options, int index)
     {
-        if (!converter.IsTyped)
-            return (T)Read(ref reader, converter.Converter, typeof(T), options, index)!;
-
         try
         {
             return converter.Read(ref reader, options);
@@ -148,7 +144,9 @@ internal static class ChildBinder
     /// <para>
     /// The value is read through the member's converter typed as the member's type when the converter has that form, so
     /// a value-type value is held without boxing; only the converter can throw, so the failures handled are the
-    /// converter's, exactly as when the value is read as an object.
+    /// converter's, exactly as when the value is read as an object. A converter with no typed form can also return a
+    /// value the member cannot take, which is reported as a <see cref="YamlSerializationException" /> positioned where
+    /// the value was read, and is given the member's segment as any other failure is.
     /// </para>
     /// <para>
     /// A key's bytes stay valid until the deserialization ends, since the document is parsed before it is read, so a

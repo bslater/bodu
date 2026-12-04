@@ -134,6 +134,21 @@ internal sealed partial class PropertyMetadata
     internal int SlotIndex { get; set; } = -1;
 
     /// <summary>
+    /// Gets or sets the metadata of the type the member belongs to, assigned by <see cref="TypeMetadata" /> together
+    /// with <see cref="SlotIndex" />.
+    /// </summary>
+    /// <value>
+    /// The metadata of the member's type, or <see langword="null" /> for an extension-data member, which is not among
+    /// the members the type's metadata lists.
+    /// </value>
+    /// <remarks>
+    /// A converter with no typed form can return a value of another type than the member's, and where that value is
+    /// passed, to a constructor parameter, the setter, or a populated value, depends on the type's metadata, so it is
+    /// consulted then, and only then.
+    /// </remarks>
+    internal TypeMetadata? Owner { get; set; }
+
+    /// <summary>
     /// Gets the converter that handles the member value.
     /// </summary>
     /// <value>The member converter.</value>

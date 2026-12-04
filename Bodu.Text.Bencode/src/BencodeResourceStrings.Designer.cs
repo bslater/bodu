@@ -373,6 +373,15 @@ namespace Bodu {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The value cannot be converted to the requested type '{0}'..
+        /// </summary>
+        internal static string Op_Invalid_ValueConversion {
+            get {
+                return ResourceManager.GetString("Op_Invalid_ValueConversion", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to The converter '{0}' cannot convert type '{1}'..
         /// </summary>
         internal static string Op_Invalid_ConverterCannotConvert {
