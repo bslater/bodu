@@ -176,6 +176,61 @@ public sealed partial class SqliteRateCacheTests
     }
 
     /// <summary>
+    /// Verifies that concurrent stores of different pairs persist every pair across thousands of fresh caches written
+    /// eight at a time, each store opening a pooled connection while its cache's pool is still growing. During that
+    /// growth the Microsoft.Data.Sqlite pool can hand one native connection to two stores and lose the second store's
+    /// write (#1413); the single-cache test above meets that race about once in several hundred runs, so this one gives
+    /// it tens of thousands of chances and stops at the first lost write.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Stress")]
+    public void Store_WhenConcurrentWritesGrowManyFreshConnectionPools_ShouldPersistEveryPair()
+    {
+        // Eight lanes each write to a new cache over a new database, round after round, so eight pools grow at once. The
+        // writers spend most of a round in SQLite's busy back-off, which leaves the processors free for the other lanes.
+        const int Lanes = 8;
+        const int RoundsPerLane = 2500;
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var logger = new CapturingLogger();
+        ConcurrentQueue<string> lostWrites = new();
+        ConcurrentQueue<Exception> errors = new();
+        Directory.CreateDirectory(PoolGrowthDirectory);
+
+        var lanes = new Thread[Lanes];
+        for (int index = 0; index < Lanes; index++)
+        {
+            int lane = index;
+            lanes[index] = new Thread(() =>
+            {
+                for (int round = 0; round < RoundsPerLane && lostWrites.IsEmpty && errors.IsEmpty; round++)
+                {
+                    try
+                    {
+                        StoreEveryPairInFreshCache($"lane {lane}, round {round}", now, logger, lostWrites, errors);
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Enqueue(ex);
+                    }
+                }
+            });
+        }
+
+        foreach (Thread thread in lanes)
+            thread.Start();
+
+        foreach (Thread thread in lanes)
+            thread.Join();
+
+        Assert.IsEmpty(errors, $"no store or read throws: {string.Join("; ", errors.Take(3))}");
+        Assert.IsEmpty(
+            lostWrites,
+            $"every pair persists its write; lost: {string.Join(", ", lostWrites.Take(5))}; swallowed: "
+            + string.Join("; ", logger.Entries.Take(3).Select(entry => entry.Exception?.Message ?? entry.Message)));
+    }
+
+    /// <summary>
     /// Verifies that many concurrent same-pair range writes against a single shared cache instance leave the pair's
     /// state internally consistent: the per-pair lock serializes them so exactly one merged row survives with its
     /// coverage window, never a torn or duplicated set.
@@ -258,6 +313,131 @@ public sealed partial class SqliteRateCacheTests
         Assert.IsEmpty(errors, "neither concurrent reads nor writes surface an exception");
         foreach (decimal rate in observed)
             Assert.Contains(rate, rates, "a concurrent read only ever observes a written rate, never a torn value");
+    }
+
+    /// <summary>
+    /// The currency pairs the pool-growth stress test writes concurrently to each fresh cache.
+    /// </summary>
+    private static readonly CurrencyPair[] PoolGrowthPairs =
+    {
+        new(CurrencyCode.AUD, CurrencyCode.USD),
+        new(CurrencyCode.GBP, CurrencyCode.USD),
+        new(CurrencyCode.EUR, CurrencyCode.USD),
+        new(CurrencyCode.JPY, CurrencyCode.USD),
+        new(CurrencyCode.CAD, CurrencyCode.USD),
+        new(CurrencyCode.CHF, CurrencyCode.USD),
+        new(CurrencyCode.NZD, CurrencyCode.USD),
+        new(CurrencyCode.SGD, CurrencyCode.USD),
+    };
+
+    /// <summary>
+    /// The observation date of every rate the pool-growth stress test writes.
+    /// </summary>
+    private static readonly DateOnly PoolGrowthDate = new(2023, 1, 3);
+
+    /// <summary>
+    /// The directory the pool-growth stress test creates its databases in.
+    /// </summary>
+    private static readonly string PoolGrowthDirectory = Path.Combine(Path.GetTempPath(), "bodu-exchange-rates-sqlite-tests");
+
+    /// <summary>
+    /// Returns the rate the pool-growth stress test writes for the pair at an index, distinct for every pair.
+    /// </summary>
+    /// <param name="index">The index of the pair in <see cref="PoolGrowthPairs" />.</param>
+    /// <returns>The rate written for the pair.</returns>
+    private static decimal PoolGrowthRate(int index) =>
+        0.5000m + (0.0100m * index);
+
+    /// <summary>
+    /// Writes every pool-growth pair to a new cache over a new database file, each pair from its own thread at once,
+    /// then records each pair whose rate did not persist and deletes the database.
+    /// </summary>
+    /// <param name="round">The lane and round the writes belong to, named in a failure message.</param>
+    /// <param name="now">The instant the rates are stored and read at.</param>
+    /// <param name="logger">The logger each cache reports a swallowed storage failure to.</param>
+    /// <param name="lostWrites">Receives a description of each pair whose rate did not persist.</param>
+    /// <param name="errors">Receives each exception a store throws.</param>
+    private static void StoreEveryPairInFreshCache(
+        string round,
+        DateTimeOffset now,
+        CapturingLogger logger,
+        ConcurrentQueue<string> lostWrites,
+        ConcurrentQueue<Exception> errors)
+    {
+        string path = Path.Combine(PoolGrowthDirectory, $"{Guid.NewGuid():N}.db");
+        try
+        {
+            // A generous busy timeout keeps a writer waiting on the database lock from failing, so that only the
+            // pool can lose a write.
+            using var cache = new SqliteRateCache(
+                new SqliteRateCacheOptions { Provider = Provider, DatabaseFilePath = path, BusyTimeout = TimeSpan.FromSeconds(30) },
+                logger: logger);
+
+            var writers = new Thread[PoolGrowthPairs.Length];
+            for (int i = 0; i < PoolGrowthPairs.Length; i++)
+            {
+                CurrencyPair pair = PoolGrowthPairs[i];
+                CachedRate[] rates = { new(PoolGrowthDate, PoolGrowthRate(i), now) };
+                writers[i] = new Thread(() =>
+                {
+                    try
+                    {
+                        cache.Store(pair, rates, Duration, now);
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Enqueue(ex);
+                    }
+                });
+            }
+
+            foreach (Thread writer in writers)
+                writer.Start();
+
+            foreach (Thread writer in writers)
+                writer.Join();
+
+            for (int i = 0; i < PoolGrowthPairs.Length; i++)
+            {
+                IReadOnlyList<CachedRate> rows = cache.GetRates(PoolGrowthPairs[i], Duration, now);
+                if (rows.Count != 1 || rows[0].Rate != PoolGrowthRate(i))
+                    lostWrites.Enqueue($"{PoolGrowthPairs[i].From}{PoolGrowthPairs[i].To} in {round}");
+            }
+        }
+        finally
+        {
+            DeleteDatabase(path);
+        }
+    }
+
+    /// <summary>
+    /// Closes the idle pooled connections to a database file, then deletes it and its write-ahead logging files.
+    /// </summary>
+    /// <param name="path">The database file to delete.</param>
+    /// <remarks>
+    /// The pool keeps a disposed cache's connections open, and Windows does not delete an open file, so the pool is
+    /// cleared first.
+    /// </remarks>
+    private static void DeleteDatabase(string path)
+    {
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString()))
+            SqliteConnection.ClearPool(connection);
+
+        foreach (string file in new[] { path, path + "-wal", path + "-shm" })
+        {
+            try
+            {
+                File.Delete(file);
+            }
+            catch (IOException)
+            {
+                // Best-effort cleanup.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Best-effort cleanup.
+            }
+        }
     }
 
     /// <summary>

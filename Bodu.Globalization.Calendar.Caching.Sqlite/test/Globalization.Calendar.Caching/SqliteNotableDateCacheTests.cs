@@ -12,7 +12,7 @@ namespace Bodu.Globalization.Calendar.Caching;
 /// Verifies the SQLite-specific persistence and option behavior of <see cref="SqliteNotableDateCache" />.
 /// </summary>
 [TestClass]
-public sealed class SqliteNotableDateCacheTests
+public sealed partial class SqliteNotableDateCacheTests
 {
     /// <summary>The fixed evaluation instant.</summary>
     private static readonly DateTimeOffset Now = new(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
