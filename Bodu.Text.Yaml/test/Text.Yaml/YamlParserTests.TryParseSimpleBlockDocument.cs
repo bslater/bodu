@@ -43,7 +43,7 @@ public partial class YamlParserTests
     [DataRow("  a: 1\n  b: 2\n")]
     [DataRow("a: http://x.y/z\n")]
     [DataRow("- 2025-04-01T09:30:15Z\n")]
-    [DataRow("a: value:\n")]
+    [DataRow("a: value:x\n")]
     [DataRow("key with spaces: v\n")]
     [DataRow("a  : v\n")]
     [DataRow("a:  v\n")]
@@ -201,8 +201,8 @@ public partial class YamlParserTests
     /// Verifies that a document whose lines end in a carriage return and line feed, every line or some, is read in one
     /// pass, under every option set, into the rows the general parse produces for it: entries and items with values,
     /// with values on the lines after them and with null values, mappings that begin on a dash's line, blank and
-    /// comment lines, spaces and comments before the line break, a colon before the line break, quoted scalars, empty
-    /// flow collections and document markers.
+    /// comment lines, spaces and comments before the line break, a key's colon before the line break, colons in plain
+    /// values, quoted scalars, empty flow collections and document markers.
     /// </summary>
     /// <param name="document">The document, with <c>\r\n</c> for each carriage return and line feed.</param>
     [TestMethod]
@@ -216,7 +216,7 @@ public partial class YamlParserTests
     [DataRow("a:\r\n- 1\r\n- 2\r\nb: 3\r\n")]
     [DataRow("\r\na: 1\r\n\r\n  \r\nb: 2\r\n\r\n")]
     [DataRow("# c\r\na: 1 # d\r\nb: # e\r\n  c: 2\r\n  # f\r\n")]
-    [DataRow("a: b:\r\nc: d:e\r\n")]
+    [DataRow("a: b:c\r\nc: d:e\r\n")]
     [DataRow("- b:\r\n- c:\r\n  d: e\r\n")]
     [DataRow("\"k\": \"v\"\r\n'l': 'w' \r\n\"m\":\r\n  - \"x\\ty\"\r\n")]
     [DataRow("a: []\r\nb: {} \r\nc:\r\n- []\r\n")]
@@ -279,7 +279,7 @@ public partial class YamlParserTests
         string[] shapes =
         [
             "k: {0}", "k:{1}", "- {0}", "-{1}", "- k: {0}", "- k:{1}", "k: {0} # c", "k: \"{0}\"", "k: '{0}'", "k: []{1}",
-            "{1}# {0}", "{1}", "k: {0}:",
+            "{1}# {0}", "{1}", "k: {0}:v",
         ];
 
         int read = 0;
@@ -299,6 +299,76 @@ public partial class YamlParserTests
         }
 
         Assert.AreEqual(shapes.Length * 72, read, "Some lines were declined.");
+    }
+
+    /// <summary>
+    /// Verifies that a document holding a plain value that ends in a colon, before a line break or at the end of the
+    /// input, which is a value indicator the general parse rejects, is declined, with nothing left in the store, so that
+    /// the general parse reports it: as a mapping value at the root, nested or on a dash's line, after other entries, a
+    /// comment or a space, and after another colon.
+    /// </summary>
+    /// <param name="document">The document, with <c>\r</c> for each carriage return and <c>\n</c> for each line feed.</param>
+    [TestMethod]
+    [DataRow("a: value:\n")]
+    [DataRow("a: b:")]
+    [DataRow("a: b:\r\n")]
+    [DataRow("a: b:\r\nc: d:e\r\n")]
+    [DataRow("a: 1\nb: x:\nc: 2\n")]
+    [DataRow("a: b::\n")]
+    [DataRow("a: b :\n")]
+    [DataRow("a: b#:\n")]
+    [DataRow("a:\n  b: c:\n")]
+    [DataRow("- k: v:\n")]
+    [DataRow("- a: b\n  c: d:\n")]
+    [DataRow("a: b # c:\nd: e:\n")]
+    public void TryParseSimpleBlockDocument_WhenAPlainValueEndsInAColon_ShouldDeclineAndLeaveNoRows(string document)
+    {
+        byte[] source = Encoding.UTF8.GetBytes(document);
+        foreach (YamlReaderOptions options in CrossCheckOptions)
+        {
+            YamlReaderStore store = CreateStore(source);
+            bool read = YamlParser.TryParseSimpleBlockDocument(
+                store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
+
+            Assert.IsFalse(read, $"The document was read under options with maximum depth {options.EffectiveMaxDepth}.");
+            Assert.AreEqual(0, store.RowCount);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a line whose plain value ends in a colon, before a line feed or a carriage return and line feed, is
+    /// declined, with nothing left in the store, at every length around the width the reading examines at once, so that
+    /// the colon falls before, across and after the window's end and the line is examined from its masks and byte by
+    /// byte alike.
+    /// </summary>
+    [TestMethod]
+    public void TryParseSimpleBlockDocument_WhenAPlainValueEndsInAColonAnywhereAroundTheWindow_ShouldDeclineAndLeaveNoRows()
+    {
+        string[] shapes = ["k: {0}:", "- k: {0}:", "k: {0}::", "k: {0} :", "k: v {0}:"];
+        foreach (string lineEnd in new[] { "\n", "\r\n" })
+        {
+            foreach (string shape in shapes)
+            {
+                for (int width = 0; width < 72; width++)
+                {
+                    string text = shape.Replace("{0}", new string('v', Math.Max(1, width)), StringComparison.Ordinal);
+                    bool item = shape.StartsWith('-');
+                    string first = (item ? "- s" : "s: t") + lineEnd;
+                    string fillers = string.Concat(Enumerable.Range(0, 20).Select(i => (item ? "- f" : "f") + i.ToString(CultureInfo.InvariantCulture) + (item ? string.Empty : ": g") + lineEnd));
+                    byte[] source = Encoding.UTF8.GetBytes(first + text + lineEnd + fillers);
+                    string label = string.Create(CultureInfo.InvariantCulture, $"{shape} at width {width}, {lineEnd.Length} byte line ends");
+                    foreach (YamlReaderOptions options in CrossCheckOptions)
+                    {
+                        YamlReaderStore store = CreateStore(source);
+                        bool read = YamlParser.TryParseSimpleBlockDocument(
+                            store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
+
+                        Assert.IsFalse(read, $"{label}: read under options with maximum depth {options.EffectiveMaxDepth}.");
+                        Assert.AreEqual(0, store.RowCount, label);
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -458,7 +528,8 @@ public partial class YamlParserTests
     /// <summary>
     /// Verifies that a document in the simple block form but for one byte of any value after the last value, at its
     /// end, is declined before any row is written when the prescan rejects the byte, or the byte opens a pair it cannot
-    /// close, and is read into the rows of the general parse otherwise.
+    /// close, is declined at the end of its line, with nothing left in the store, when the byte is a colon, which ends
+    /// the value in a value indicator, and is read into the rows of the general parse otherwise.
     /// </summary>
     [TestMethod]
     public void TryParseSimpleBlockDocument_WhenTheLastValueEndsInAnyByte_ShouldDeclineEarlyExactlyTheRejectedBytes()
@@ -478,6 +549,10 @@ public partial class YamlParserTests
                 bool read = YamlParser.TryParseSimpleBlockDocument(store, YamlSpecVersion.V1_2, 64, YamlDuplicateKeyBehavior.Throw, YamlMergeKeyBehavior.Expand);
                 Assert.IsFalse(read, $"{label}: read");
                 Assert.IsEmpty(store.Rows, $"{label}: a row was written before the document was declined.");
+            }
+            else if (value == ':')
+            {
+                Assert.IsFalse(AssertReadsAsGeneralParse(source, default, label), $"{label}: read");
             }
             else
             {

@@ -149,4 +149,26 @@ public partial class YamlSerializerTests
         Assert.AreEqual(1, restored.Count, yaml);
         Assert.AreEqual(value, restored[value], yaml);
     }
+
+    /// <summary>
+    /// Verifies that a string that ends in a colon, which written plain would end in a value indicator, is written
+    /// double-quoted as a dictionary key and as a value, and round-trips through serialize and deserialize.
+    /// </summary>
+    /// <param name="value">The string to round-trip, as the key and the value of a dictionary.</param>
+    /// <param name="expected">The document the dictionary is expected to be written as.</param>
+    [TestMethod]
+    [DataRow("b:", "\"b:\": \"b:\"\n", DisplayName = "a colon after a letter")]
+    [DataRow("c::", "\"c::\": \"c::\"\n", DisplayName = "two colons")]
+    [DataRow("a b:", "\"a b:\": \"a b:\"\n", DisplayName = "a colon after words")]
+    public void SerializeDeserialize_WhenStringEndsInAColon_ShouldQuoteItAndRoundTrip(string value, string expected)
+    {
+        var original = new Dictionary<string, string> { [value] = value };
+
+        string yaml = YamlSerializer.Serialize(original);
+        Dictionary<string, string> restored = YamlSerializer.Deserialize<Dictionary<string, string>>(yaml)!;
+
+        Assert.AreEqual(expected, yaml);
+        Assert.AreEqual(1, restored.Count, yaml);
+        Assert.AreEqual(value, restored[value], yaml);
+    }
 }

@@ -244,6 +244,7 @@ public partial class YamlDocumentTests
     [DataRow("- b\n c\n", """["b c"]""", DisplayName = "a sequence entry")]
     [DataRow("a: b\n\n c\n", """{"a":"b\nc"}""", DisplayName = "after a blank line")]
     [DataRow("b\nc\n", "\"b c\"", DisplayName = "a top-level scalar")]
+    [DataRow("a: b\n  c:d\n  e::f\n", """{"a":"b c:d e::f"}""", DisplayName = "lines holding colons before text")]
     public void Parse_WhenALineReachesTheContinuationIndentation_ShouldContinueTheScalar(string yaml, string expected)
     {
         using var document = YamlDocument.Parse(yaml);
@@ -273,8 +274,11 @@ public partial class YamlDocumentTests
     [DataRow("a: b #c\n", """{"a":"b"}""", DisplayName = "a comment after the value")]
     [DataRow("a: b\t#c\n", """{"a":"b"}""", DisplayName = "a comment after a tab")]
     [DataRow("a: b:c\n", """{"a":"b:c"}""", DisplayName = "a colon in the value")]
-    [DataRow("a: b:\nc: d:", """{"a":"b:","c":"d:"}""", DisplayName = "a colon that ends the line and the input")]
+    [DataRow("a: b::c\nd: e:f:g\n", """{"a":"b::c","d":"e:f:g"}""", DisplayName = "colons before text")]
+    [DataRow("a: b:#c\n", """{"a":"b:#c"}""", DisplayName = "a colon before a number sign")]
+    [DataRow("a: b # c:\n", """{"a":"b"}""", DisplayName = "a comment that ends in a colon")]
     [DataRow("a: http://x.org/p?q#f\n", """{"a":"http://x.org/p?q#f"}""", DisplayName = "a URL")]
+    [DataRow("a: http://x:80/\n", """{"a":"http://x:80/"}""", DisplayName = "a URL with a port")]
     [DataRow("a:b: c\na#b: d\na b: e\n", """{"a:b":"c","a#b":"d","a b":"e"}""", DisplayName = "a colon, a number sign and a space in the key")]
     [DataRow("a: b", """{"a":"b"}""", DisplayName = "the end of the input")]
     [DataRow("a: b\r\nc: d\r\n", """{"a":"b","c":"d"}""", DisplayName = "CRLF")]
@@ -321,10 +325,13 @@ public partial class YamlDocumentTests
     }
 
     /// <summary>
-    /// Verifies that a value indicator inside a plain value on one line is rejected where it stands, with its line,
-    /// column and offset, after other entries too.
+    /// Verifies that a value indicator inside a plain value, a colon followed by white space, a line break or the end of
+    /// the input, is rejected where it stands, with its line, column and offset, on the value's first line or on a
+    /// continuation line, after other entries, node properties, comments and a document marker too.
     /// </summary>
-    /// <param name="yaml">A document whose plain value holds a colon followed by white space.</param>
+    /// <param name="yaml">
+    /// A document whose plain value holds a colon followed by white space, a line break or the end of the input.
+    /// </param>
     /// <param name="line">The line of the colon.</param>
     /// <param name="column">The column of the colon.</param>
     /// <param name="offset">The byte offset of the colon.</param>
@@ -333,6 +340,32 @@ public partial class YamlDocumentTests
     [DataRow("x: 1\na: b: c\n", 2, 5, 9, DisplayName = "a later mapping value")]
     [DataRow("a: b:\tc\n", 1, 5, 4, DisplayName = "a colon before a tab")]
     [DataRow("- a: b: c\n", 1, 7, 6, DisplayName = "a compact mapping value")]
+    [DataRow("a: b: \n", 1, 5, 4, DisplayName = "a colon before a space that ends the line")]
+    [DataRow("a: b:\n", 1, 5, 4, DisplayName = "a colon before a line feed")]
+    [DataRow("a: b:", 1, 5, 4, DisplayName = "a colon at the end of the input")]
+    [DataRow("a: b:\r\n", 1, 5, 4, DisplayName = "a colon before a carriage return and line feed")]
+    [DataRow("a: b:\r", 1, 5, 4, DisplayName = "a colon before a carriage return")]
+    [DataRow("a: b:\nc: d:", 1, 5, 4, DisplayName = "colons that end a line and the input")]
+    [DataRow("x: 1\na: b:\n", 2, 5, 9, DisplayName = "a later mapping value that ends in a colon")]
+    [DataRow("- a: b:\n", 1, 7, 6, DisplayName = "a compact mapping value that ends in a colon")]
+    [DataRow("a: b::\n", 1, 6, 5, DisplayName = "a colon after a colon")]
+    [DataRow("a: b:c:\n", 1, 7, 6, DisplayName = "a colon after a colon in the value")]
+    [DataRow("a: b :\n", 1, 6, 5, DisplayName = "a colon after a space")]
+    [DataRow("a: b#:\n", 1, 6, 5, DisplayName = "a colon after a number sign")]
+    [DataRow("a: !!str b:\n", 1, 11, 10, DisplayName = "a tagged value")]
+    [DataRow("a: &x b:\n", 1, 8, 7, DisplayName = "an anchored value")]
+    [DataRow("a: b # c:\nd: e:\n", 2, 5, 14, DisplayName = "a value after a comment that ends in a colon")]
+    [DataRow("a: b:\n  c: d\n", 1, 5, 4, DisplayName = "a colon before a more indented entry")]
+    [DataRow("a: b:\nc0: 0\nc1: 1\nc2: 2\nc3: 3\nc4: 4\nc5: 5\nc6: 6\nc7: 7\nc8: 8\nc9: 9\n", 1, 5, 4, DisplayName = "a colon before a line feed, ten entries before the end")]
+    [DataRow("a: b:\r\nc0: 0\r\nc1: 1\r\nc2: 2\r\nc3: 3\r\nc4: 4\r\nc5: 5\r\nc6: 6\r\nc7: 7\r\nc8: 8\r\nc9: 9\r\n", 1, 5, 4, DisplayName = "a colon before a carriage return and line feed, ten entries before the end")]
+    [DataRow("a: b\n  c:\n", 2, 4, 8, DisplayName = "a continuation line")]
+    [DataRow("a: b\n  c:", 2, 4, 8, DisplayName = "a continuation line that ends the input")]
+    [DataRow("a: b\n  c:\r\n", 2, 4, 8, DisplayName = "a continuation line, CRLF")]
+    [DataRow("a: b\n\n  c:\n", 3, 4, 9, DisplayName = "a continuation line after a blank line")]
+    [DataRow("a:\n  b\n  c:\n", 3, 4, 10, DisplayName = "the second line of a value that begins after its key's line")]
+    [DataRow("- a\n  b:\n", 2, 4, 7, DisplayName = "a sequence entry's continuation line")]
+    [DataRow("foo\nbar:\n", 2, 4, 7, DisplayName = "a top-level scalar's continuation line")]
+    [DataRow("--- foo\nbar:\n", 2, 4, 11, DisplayName = "a continuation line after a document start marker")]
     public void Parse_WhenAPlainValueHoldsAValueIndicator_ShouldReportTheIndicator(string yaml, int line, int column, int offset)
     {
         var ex = Assert.ThrowsExactly<YamlFormatException>(() =>
@@ -343,5 +376,30 @@ public partial class YamlDocumentTests
         Assert.AreEqual(line, ex.LineNumber, "LineNumber");
         Assert.AreEqual(column, ex.ColumnNumber, "ColumnNumber");
         Assert.AreEqual(offset, ex.Offset, "Offset");
+    }
+
+    /// <summary>
+    /// Verifies that a colon that ends a key, with or without a value, in a block or flow collection, or that ends the
+    /// text of a quoted scalar or a line of a block scalar, where a plain value could not end in one, is read as
+    /// written.
+    /// </summary>
+    /// <param name="yaml">A document with a colon that ends a key or a quoted or block scalar.</param>
+    /// <param name="expected">The document expected, as JSON.</param>
+    [TestMethod]
+    [DataRow("b:", """{"b":null}""", DisplayName = "a key at the end of the input")]
+    [DataRow("b:\n  c: d", """{"b":{"c":"d"}}""", DisplayName = "a key before a nested mapping")]
+    [DataRow("- b:\n- c:\n  d: e\n", """[{"b":null},{"c":null,"d":"e"}]""", DisplayName = "keys on a dash's line")]
+    [DataRow("- b:c:\n", """[{"b:c":null}]""", DisplayName = "a key that holds a colon on a dash's line")]
+    [DataRow("a: [b:\n]\n", """{"a":[{"b":null}]}""", DisplayName = "a key in a flow sequence")]
+    [DataRow("{a: b,\n c:\n}\n", """{"a":"b","c":null}""", DisplayName = "a key in a flow mapping")]
+    [DataRow("a: 'b:'\n", """{"a":"b:"}""", DisplayName = "a single-quoted value")]
+    [DataRow("a: \"b:\"\n", """{"a":"b:"}""", DisplayName = "a double-quoted value")]
+    [DataRow("a: |\n  b:\n  c:\n", """{"a":"b:\nc:\n"}""", DisplayName = "a literal block scalar")]
+    [DataRow("a: >\n  b:\n  c:\n", """{"a":"b: c:\n"}""", DisplayName = "a folded block scalar")]
+    public void Parse_WhenAColonEndsAKeyOrAQuotedOrBlockScalar_ShouldReadTheDocument(string yaml, string expected)
+    {
+        using var document = YamlDocument.Parse(yaml);
+
+        Assert.AreEqual(expected, ToJson(document.RootElement));
     }
 }

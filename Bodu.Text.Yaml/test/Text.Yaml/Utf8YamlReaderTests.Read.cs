@@ -298,4 +298,38 @@ public partial class Utf8YamlReaderTests
             new[] { "StartMapping", "key:a", "int:2", "EndMapping" },
             tokens);
     }
+
+    /// <summary>
+    /// Verifies that a colon followed by a line break, the end of the input or a space in a plain value, a value
+    /// indicator that cannot continue the value, is rejected with <see cref="YamlFormatException" /> at the colon, on
+    /// the value's first line and on a continuation line alike.
+    /// </summary>
+    /// <param name="yaml">A document whose plain value holds a value indicator.</param>
+    /// <param name="line">The line of the colon.</param>
+    /// <param name="column">The column of the colon.</param>
+    /// <param name="offset">The byte offset of the colon.</param>
+    [TestMethod]
+    [DataRow("a: b:\n", 1, 5, 4, DisplayName = "a colon before a line feed")]
+    [DataRow("a: b:", 1, 5, 4, DisplayName = "a colon at the end of the input")]
+    [DataRow("a: b:\r\n", 1, 5, 4, DisplayName = "a colon before a carriage return and line feed")]
+    [DataRow("a: b: \n", 1, 5, 4, DisplayName = "a colon before a space")]
+    [DataRow("a: b: c\n", 1, 5, 4, DisplayName = "a colon before a space and more text")]
+    [DataRow("a: b\n  c:\n", 2, 4, 8, DisplayName = "a colon that ends a continuation line")]
+    public void Read_WhenAPlainValueHoldsAValueIndicator_ShouldThrowYamlFormatExceptionAtTheIndicator(string yaml, int line, int column, int offset)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(yaml);
+
+        var ex = Assert.ThrowsExactly<YamlFormatException>(() =>
+        {
+            var reader = new Utf8YamlReader(bytes);
+            while (reader.Read())
+            {
+                // Drain the document; construction or any Read may surface the rejection.
+            }
+        });
+
+        Assert.AreEqual(line, ex.LineNumber, "LineNumber");
+        Assert.AreEqual(column, ex.ColumnNumber, "ColumnNumber");
+        Assert.AreEqual(offset, ex.Offset, "Offset");
+    }
 }
