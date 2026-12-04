@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Collections.Concurrent;
+using Bodu.Caching;
 using Bodu.Test;
 using Bodu.Test.Logging;
 using Microsoft.Data.Sqlite;
@@ -23,9 +24,9 @@ public sealed partial class SqliteNotableDateCacheTests
     private static readonly string[] PoolGrowthTerritories = { "US", "GB", "DE", "FR", "JP", "AU", "CA", "NZ" };
 
     /// <summary>
-    /// The directory the pool-growth stress test creates its databases in.
+    /// The directory the concurrency tests create their databases in.
     /// </summary>
-    private static readonly string PoolGrowthDirectory = Path.Combine(Path.GetTempPath(), "bodu-notable-dates-sqlite-tests");
+    private static readonly string DatabaseDirectory = Path.Combine(Path.GetTempPath(), "bodu-notable-dates-sqlite-tests");
 
     /// <summary>
     /// The freshness window the pool-growth stress test stores and reads its years with.
@@ -50,7 +51,7 @@ public sealed partial class SqliteNotableDateCacheTests
         var logger = new CapturingLogger();
         ConcurrentQueue<string> failedWrites = new();
         ConcurrentQueue<Exception> errors = new();
-        Directory.CreateDirectory(PoolGrowthDirectory);
+        Directory.CreateDirectory(DatabaseDirectory);
 
         var lanes = new Thread[Lanes];
         for (int index = 0; index < Lanes; index++)
@@ -86,6 +87,81 @@ public sealed partial class SqliteNotableDateCacheTests
     }
 
     /// <summary>
+    /// Verifies that constructing a cache opens its keep-alive connection under the lock of its connection string, so
+    /// that the construction waits while another thread holds that lock and then completes.
+    /// </summary>
+    [TestMethod]
+    public void Constructor_WhenConnectionStringLockIsHeld_ShouldWaitToOpenTheKeepAliveConnection()
+    {
+        string path = NewDatabasePath();
+        var options = new SqliteNotableDateCacheOptions { DatabaseFilePath = path };
+        SqliteNotableDateCache? cache = null;
+        try
+        {
+            AssertWaitsForLock(options.ResolveConnectionString(), () =>
+            {
+                cache = new SqliteNotableDateCache(options);
+            });
+
+            Assert.IsNotNull(cache);
+            Assert.IsNull(cache.GetYear("US", 2026, "v1", PoolGrowthTtl, Now));
+        }
+        finally
+        {
+            cache?.Dispose();
+            DeleteDatabase(path);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that storing a year opens its connections under the lock of the cache's connection string, so that the
+    /// store waits while another thread holds that lock and then stores the year.
+    /// </summary>
+    [TestMethod]
+    public void StoreYear_WhenConnectionStringLockIsHeld_ShouldWaitToOpenItsConnection()
+    {
+        string path = NewDatabasePath();
+        try
+        {
+            using var cache = new SqliteNotableDateCache(path);
+            var entry = new NotableDateCacheEntry("US", 2026, "v1", new[] { NotableDateCacheTestFactory.ObservedHoliday(2026) }, Now);
+            NotableDateCacheWriteStatus status = NotableDateCacheWriteStatus.Failed;
+
+            AssertWaitsForLock(ConnectionStringOf(path), () =>
+            {
+                status = cache.StoreYear(entry, PoolGrowthTtl, Now);
+            });
+
+            Assert.AreEqual(NotableDateCacheWriteStatus.Stored, status);
+            Assert.IsNotNull(cache.GetYear("US", 2026, "v1", PoolGrowthTtl, Now));
+        }
+        finally
+        {
+            DeleteDatabase(path);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that disposing a cache closes its keep-alive connection and clears the pool under the lock of its
+    /// connection string, so that the disposal waits while another thread holds that lock.
+    /// </summary>
+    [TestMethod]
+    public void Dispose_WhenConnectionStringLockIsHeld_ShouldWaitToReleaseItsConnections()
+    {
+        string path = NewDatabasePath();
+        try
+        {
+            var cache = new SqliteNotableDateCache(path);
+
+            AssertWaitsForLock(ConnectionStringOf(path), cache.Dispose);
+        }
+        finally
+        {
+            DeleteDatabase(path);
+        }
+    }
+
+    /// <summary>
     /// Stores a year for every pool-growth territory in a new cache over a new database file, each territory from its
     /// own thread at once, then records each territory whose year was not stored and deletes the database.
     /// </summary>
@@ -99,7 +175,7 @@ public sealed partial class SqliteNotableDateCacheTests
         ConcurrentQueue<string> failedWrites,
         ConcurrentQueue<Exception> errors)
     {
-        string path = Path.Combine(PoolGrowthDirectory, $"{Guid.NewGuid():N}.db");
+        string path = Path.Combine(DatabaseDirectory, $"{Guid.NewGuid():N}.db");
         try
         {
             // A generous busy timeout keeps a writer waiting on the database lock from failing, so that only the
@@ -174,5 +250,64 @@ public sealed partial class SqliteNotableDateCacheTests
                 // Best-effort cleanup.
             }
         }
+    }
+
+    /// <summary>
+    /// Builds a unique database file path in the directory the concurrency tests create their databases in.
+    /// </summary>
+    /// <returns>A database file path that no other test uses.</returns>
+    private static string NewDatabasePath()
+    {
+        Directory.CreateDirectory(DatabaseDirectory);
+        return Path.Combine(DatabaseDirectory, $"{Guid.NewGuid():N}.db");
+    }
+
+    /// <summary>
+    /// Returns the connection string that a cache over a database file opens its connections with.
+    /// </summary>
+    /// <param name="path">The database file path.</param>
+    /// <returns>The connection string the cache resolves for <paramref name="path" />.</returns>
+    private static string ConnectionStringOf(string path) =>
+        new SqliteNotableDateCacheOptions { DatabaseFilePath = path }.ResolveConnectionString();
+
+    /// <summary>
+    /// Runs an action on another thread while holding the lock for a connection string, and asserts that the action
+    /// waits until the lock is released and then completes without throwing.
+    /// </summary>
+    /// <param name="connectionString">The connection string whose lock is held.</param>
+    /// <param name="action">The action expected to take the lock.</param>
+    /// <remarks>
+    /// The action runs on a dedicated thread rather than a task, because a task that waits could run inline on the
+    /// holding thread, whose lock is reentrant.
+    /// </remarks>
+    private static void AssertWaitsForLock(string connectionString, Action action)
+    {
+        using var started = new ManualResetEventSlim();
+        Exception? failure = null;
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                started.Set();
+                action();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        })
+        {
+            IsBackground = true,
+        };
+
+        lock (SqliteConnectionGate.LockFor(connectionString))
+        {
+            worker.Start();
+            Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(30)), "the worker thread starts");
+            Assert.IsFalse(worker.Join(TimeSpan.FromMilliseconds(250)), "the action waits while the connection string's lock is held");
+        }
+
+        Assert.IsTrue(worker.Join(TimeSpan.FromSeconds(30)), "the action completes once the lock is released");
+        Assert.IsNull(failure, $"the action does not throw: {failure}");
     }
 }

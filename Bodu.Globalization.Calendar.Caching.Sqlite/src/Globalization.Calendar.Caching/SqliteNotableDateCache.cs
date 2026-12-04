@@ -32,6 +32,13 @@ namespace Bodu.Globalization.Calendar.Caching;
 /// <see cref="LogLevel.Warning" /> rate-limited to at most one warning per minute. A single keep-alive connection is
 /// held open for the instance lifetime so a shared in-memory database survives between operations.
 /// </para>
+/// <para>
+/// The connections of every instance over one connection string are opened and closed one at a time, the keep-alive
+/// connection's open and close and the pool clear on <see cref="Dispose" /> included, while the statements run on those
+/// connections still execute concurrently. Without that, the connection pool of Microsoft.Data.Sqlite 8.0, the version
+/// the package uses on .NET 8, could lease one native connection to two concurrent operations and fail the second one's
+/// write. Code outside the cache that opens connections with the same connection string is not serialized with them.
+/// </para>
 /// </remarks>
 public sealed class SqliteNotableDateCache
     : NotableDateCacheBase<SqliteNotableDateCacheOptions>, IDisposable
@@ -76,7 +83,7 @@ public sealed class SqliteNotableDateCache
         _warnGate = new RateLimitedWarningGate(timeProvider, RateLimitedWarningGate.DefaultCooldown);
         _logger = logger ?? NullLogger.Instance;
 
-        _keepAlive = new SqliteConnection(_connectionString);
+        _keepAlive = SqliteConnectionGate.CreateConnection(_connectionString);
 
         try
         {
@@ -161,7 +168,9 @@ public sealed class SqliteNotableDateCache
     /// keep-alive connection. Clearing the pool is required because <c>Microsoft.Data.Sqlite</c> pools closed
     /// connections by default: without it, the pooled handles from per-operation connections (and the returned
     /// keep-alive) keep the database file open past disposal, which blocks deletion on Windows and leaves the
-    /// write-ahead-log sidecar unpurged everywhere.
+    /// write-ahead-log sidecar unpurged everywhere. The clear holds the connection string's lock, as every open and
+    /// close of the cache's connections does, so it cannot reclaim a connection that another cache over the same
+    /// connection string is opening or returning.
     /// </remarks>
     public void Dispose()
     {
@@ -169,8 +178,7 @@ public sealed class SqliteNotableDateCache
             return;
 
         _keepAlive.Dispose();
-        using var poolKey = new SqliteConnection(_connectionString);
-        SqliteConnection.ClearPool(poolKey);
+        SqliteConnectionGate.ClearPool(_connectionString);
     }
 
     /// <inheritdoc />
@@ -351,9 +359,13 @@ public sealed class SqliteNotableDateCache
     /// Opens a connection to the cache database with the resolved connection string.
     /// </summary>
     /// <returns>An open connection the caller owns and disposes.</returns>
+    /// <remarks>
+    /// The connection comes from <see cref="SqliteConnectionGate" />, so its open and its close hold the lock of its
+    /// connection string, which keeps the connection pool from leasing one native connection to two operations.
+    /// </remarks>
     private SqliteConnection OpenConnection()
     {
-        SqliteConnection connection = new(_connectionString);
+        SqliteConnection connection = SqliteConnectionGate.CreateConnection(_connectionString);
         connection.Open();
         ConfigureConnection(connection);
         return connection;

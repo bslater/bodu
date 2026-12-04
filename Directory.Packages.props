@@ -32,8 +32,8 @@
       Data access. Held at the 8.0.x line for the net8.0 leg, but at 8.0.31 rather than the 8.0.11
       this was pinned at: every 8.0.x below 8.0.12 resolves SQLitePCLRaw.lib.e_sqlite3 2.1.6
       transitively, which carries GHSA-2m69-gcr7-jv3q (high severity, NU1903). 8.0.31 depends on
-      SQLitePCLRaw.bundle_e_sqlite3 2.1.12, the same patched version the net10.0 override already
-      resolves, so both legs land on a fixed native library.
+      SQLitePCLRaw.bundle_e_sqlite3 2.1.12, a patched version (the net10.0 override resolves 2.1.13),
+      so both legs land on a fixed native library.
     -->
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="8.0.31" />
     <!-- Roslyn (consumed as a runtime dependency by the caching test-support surface). -->
@@ -87,7 +87,13 @@
     ============================================================================================
   -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <PackageVersion Update="Microsoft.Data.Sqlite" Version="10.0.12" />
+    <!--
+      Microsoft.Data.Sqlite runs ahead of the family's 10.0.12: up to 10.0.12 its pool marks a leased
+      connection active before attaching it, and a concurrent open can reclaim it in between and lease
+      the native connection twice. 10.0.13 attaches it first. No 8.0.x release has the fix, so the
+      SQLite caches also serialize their opens and closes (shared/Caching/SqliteConnectionGate.cs).
+    -->
+    <PackageVersion Update="Microsoft.Data.Sqlite" Version="10.0.15" />
     <PackageVersion Update="Microsoft.Extensions.Caching.Abstractions" Version="10.0.12" />
     <PackageVersion Update="Microsoft.Extensions.Caching.Memory" Version="10.0.12" />
     <PackageVersion Update="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.12" />

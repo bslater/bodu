@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Collections.Concurrent;
+using Bodu.Caching;
 using Bodu.Financial.Currencies;
 using Microsoft.Data.Sqlite;
 
@@ -316,6 +317,60 @@ public sealed partial class SqliteRateCacheTests
     }
 
     /// <summary>
+    /// Verifies that constructing a cache opens its keep-alive connection under the lock of its connection string, so
+    /// that the construction waits while another thread holds that lock and then completes.
+    /// </summary>
+    [TestMethod]
+    public void Constructor_WhenConnectionStringLockIsHeld_ShouldWaitToOpenTheKeepAliveConnection()
+    {
+        var options = new SqliteRateCacheOptions { Provider = Provider, DatabaseFilePath = NewDatabasePath() };
+        SqliteRateCache? cache = null;
+
+        SqliteConnectionGateTests.AssertWaitsForLock(options.ResolveConnectionString(), () =>
+        {
+            cache = new SqliteRateCache(options);
+        });
+
+        Assert.IsNotNull(cache);
+        _caches.Add(cache);
+        Assert.IsEmpty(cache.GetRates(Pair, Duration, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>
+    /// Verifies that a store opens its connection under the lock of the cache's connection string, so that the store
+    /// waits while another thread holds that lock and then persists its rate.
+    /// </summary>
+    [TestMethod]
+    public void Store_WhenConnectionStringLockIsHeld_ShouldWaitToOpenItsConnection()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        string path = NewDatabasePath();
+        SqliteRateCache cache = CreateFileCache(path);
+
+        SqliteConnectionGateTests.AssertWaitsForLock(ConnectionStringOf(path), () =>
+        {
+            cache.Store(Pair, new[] { new CachedRate(PoolGrowthDate, 0.5000m, now) }, Duration, now);
+        });
+
+        IReadOnlyList<CachedRate> rows = cache.GetRates(Pair, Duration, now);
+        Assert.HasCount(1, rows);
+        Assert.AreEqual(0.5000m, rows[0].Rate);
+    }
+
+    /// <summary>
+    /// Verifies that disposing a cache closes its keep-alive connection and clears the pool under the lock of its
+    /// connection string, so that the disposal waits while another thread holds that lock.
+    /// </summary>
+    [TestMethod]
+    public void Dispose_WhenConnectionStringLockIsHeld_ShouldWaitToReleaseItsConnections()
+    {
+        string path = NewDatabasePath();
+        SqliteRateCache cache = CreateFileCache(path);
+
+        SqliteConnectionGateTests.AssertWaitsForLock(ConnectionStringOf(path), cache.Dispose);
+    }
+
+    /// <summary>
     /// The currency pairs the pool-growth stress test writes concurrently to each fresh cache.
     /// </summary>
     private static readonly CurrencyPair[] PoolGrowthPairs =
@@ -347,6 +402,14 @@ public sealed partial class SqliteRateCacheTests
     /// <returns>The rate written for the pair.</returns>
     private static decimal PoolGrowthRate(int index) =>
         0.5000m + (0.0100m * index);
+
+    /// <summary>
+    /// Returns the connection string that a cache over a database file opens its connections with.
+    /// </summary>
+    /// <param name="path">The database file path.</param>
+    /// <returns>The connection string the cache resolves for <paramref name="path" />.</returns>
+    private static string ConnectionStringOf(string path) =>
+        new SqliteRateCacheOptions { Provider = Provider, DatabaseFilePath = path }.ResolveConnectionString();
 
     /// <summary>
     /// Writes every pool-growth pair to a new cache over a new database file, each pair from its own thread at once,

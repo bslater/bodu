@@ -27,6 +27,11 @@
         <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
     </ItemGroup>
 
+    <!-- Shared caching infrastructure, linked as source (internal, namespace Bodu.Caching). -->
+    <ItemGroup>
+        <Compile Include="..\..\shared\Caching\SqliteConnectionGate.cs" Link="Caching\SqliteConnectionGate.cs" />
+    </ItemGroup>
+
     <!-- Bodu project dependencies. -->
     <ItemGroup>
         <ProjectReference Include="..\..\Bodu.Core\src\Bodu.Core.csproj" />

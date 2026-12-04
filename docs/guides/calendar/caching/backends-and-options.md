@@ -178,6 +178,8 @@ CREATE TABLE IF NOT EXISTS notable_dates (
 
 `computed_at` is the invariant round-trip text of the UTC instant and `occurrences` is the JSON array of occurrence rows for that year (the same row shape as the file schema; the redundant `year` and `version` fields are written as `0` and an empty string, since the table's own columns carry them). A store deletes the territory's rows and re-inserts the merged set inside one transaction; a single-year read (`GetYear`) is answered from one keyed row without loading the territory. `Clear()` runs `DELETE FROM notable_dates`.
 
+On .NET 8, the `Microsoft.Data.Sqlite` connection pool can lease one connection to two operations that open or return connections with one connection string at the same moment; the version the package uses on .NET 10 does not. So the caches in a process that share a connection string, as caches given the same `DatabaseFilePath` do, open and close their connections one at a time, while the statements on those connections still run concurrently. Other code in the process that opens connections with that connection string is not serialized with them, so on .NET 8 give the caches a database file that no other code in the process opens.
+
 ## The distributed key format
 
 `DistributedNotableDateCache` stores **one blob per territory** under the key `{KeyPrefix}notable-dates:{TERRITORY}` - with no prefix, `notable-dates:US`; with `KeyPrefix = "app1:"`, `app1:notable-dates:US`. The blob is the JSON form of the file schema above, written with an absolute expiration of `Ttl + EntryExpirationMargin` when the margin is non-`null`. `Clear()` removes the keys *this instance* has written; it cannot enumerate an `IDistributedCache`, so keys written by other processes are left to expire.

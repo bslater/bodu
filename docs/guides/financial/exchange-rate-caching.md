@@ -578,6 +578,14 @@ using var ofx = new SqliteRateCache("OFX", "/var/cache/fx.db");
   reliable.
 - Each instance holds its own keep-alive connection and per-pair in-process locks;
   SQLite's own file locking serialises writes across processes.
+- On .NET 8, the `Microsoft.Data.Sqlite` connection pool can lease one connection to two
+  operations that open or return connections with one connection string at the same
+  moment; the version the package uses on .NET 10 does not. So the caches in a process
+  that share a connection string, as caches given the same `DatabaseFilePath` do, open
+  and close their connections one at a time, while the statements on those connections
+  still run concurrently. Other code in the process that opens connections with that
+  connection string is not serialized with them, so on .NET 8 give the caches a database
+  file that no other code in the process opens.
 
 **When to tune or disable.** Raise `BusyTimeout` under heavy multi-process write
 contention; lower it (or `TimeSpan.Zero`) where a fast failure beats waiting. Disable
