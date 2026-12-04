@@ -277,7 +277,21 @@ changes no public API. Its fixes:
 - **Messages and exception types.** `Bech32.DecodeToBytes` names a data
   part that does not convert to whole bytes (#1385), and the calendar
   plugin loader reports every type it cannot create as
-  `PluginActivationException` (#1369).
+  `PluginActivationException` (#1369). `YamlElement`'s indexer and
+  `Utf8YamlWriter.WritePropertyName` name the parameter they reject
+  (#1397, #1410). The TOML, Bencode and YAML serializers report a value
+  that a converter returns as another type than the one it reads, or as
+  null for a value type at the root or in a collection, as their
+  serialization exception, positioned and, in TOML and YAML, with its
+  path, where TOML and Bencode let an `InvalidCastException` or a
+  `NullReferenceException` escape, and YAML let them escape at the root
+  and for a null element or entry and reported a member's failure as
+  the root value's (#1401, #1412).
+- **Documentation that disagreed with the code.** The TOML serializer
+  and node writers, and YAML's node writers, document the
+  `ArgumentException` they throw for a string or key that holds an
+  unpaired surrogate (#1396), and `TomlObject.Keys` is documented as the
+  live view it is, where it was called a snapshot (#1403).
 - **A captured TOML reader state.** `Utf8TomlReader.CurrentState` handed
   the state the reader's own container stack, which the reader kept
   writing to, so a state captured inside a nested container changed as
