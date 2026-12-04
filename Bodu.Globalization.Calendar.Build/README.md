@@ -25,7 +25,9 @@ Each item compiles to `<Filename>.bcal` under the intermediate output path and i
 application output, ready for `NotableDateResourceLoader.LoadBinary`. Compilation is incremental -
 an unchanged document is never recompiled, and the format's byte-stable output keeps downstream
 up-to-date checks sound. An invalid document fails the build with the tool's stable `BODU-CAL-*`
-diagnostic lines in the log.
+diagnostic lines in the log. A design-time build, which Visual Studio runs for every project it
+loads, compiles nothing: it lists each pack for copying to the output directory, and the next build
+compiles it.
 
 | Override | Purpose |
 |---|---|

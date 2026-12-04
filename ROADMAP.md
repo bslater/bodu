@@ -1263,8 +1263,10 @@ diagnostics), turning XML / JSON documents into the sealed `.bcal`
 packs that `NotableDateResourceLoader.LoadBinary` loads without parsing
 or validation. `Build` wires `NotableDatePack` items to incremental
 build-time compilation through the `CompileNotableDatePack` task over
-the same tool. Both, with the `RulePackToolchain` sample that runs
-them, build only in the Release solution configuration.
+the same tool; a design-time build skips the compilation and only
+lists the packs for copying (#1414). Both, with the `RulePackToolchain`
+sample that runs them, build only in the Release solution
+configuration.
 
 Forward-looking:
 

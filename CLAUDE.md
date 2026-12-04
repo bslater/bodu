@@ -240,7 +240,9 @@ task assembly under `Bodu.Globalization.Calendar.Build/src/bin/Debug` never exis
 project fails with `MSB4062`, in Visual Studio and in `dotnet build bodu.slnx` alike. That is why the
 `RulePackToolchain` sample is one of the two samples excluded. The same holds in reverse: a test project
 that references a sample must not reference an excluded one, which is why the calendar `Caching` sample
-is no longer excluded now that `Bodu.Globalization.Calendar.Samples.Caching.Test` tests it.
+is no longer excluded now that `Bodu.Globalization.Calendar.Samples.Caching.Test` tests it. Visual Studio
+still runs design-time builds of an excluded project, but those skip the pack compiler (#1414), so the
+exclusion leaves no `MSB4062` in the Error List.
 
 The generated solution views (see **Solution views** above) carry none of these exclusions, so every
 project in a view builds, and restores, in Debug as in Release: `bodu.tooling.slnx` builds the toolchain
