@@ -92,7 +92,7 @@
 <h2 id="install">Install</h2>
 <pre><code class="lang-bash">dotnet add package Bodu.Financial.DependencyInjection
 </code></pre>
-<p>The package references <code>Bodu.Financial</code> and <code>Bodu.Core</code>, plus <code>Microsoft.Extensions.DependencyInjection.Abstractions</code>, <code>Microsoft.Extensions.Options</code>, <code>Microsoft.Extensions.Options.ConfigurationExtensions</code>, <code>Microsoft.Extensions.Configuration.Abstractions</code>, and <code>Microsoft.Extensions.Configuration.Binder</code> (for the <code>IConfiguration</code> binding overload).</p>
+<p>The package references <code>Bodu.Financial</code> and <code>Bodu.Core</code>, plus <code>Microsoft.Extensions.DependencyInjection.Abstractions</code>, <code>Microsoft.Extensions.Logging.Abstractions</code> (for the log of a failed options reload), <code>Microsoft.Extensions.Options</code>, <code>Microsoft.Extensions.Options.ConfigurationExtensions</code>, <code>Microsoft.Extensions.Configuration.Abstractions</code>, and <code>Microsoft.Extensions.Configuration.Binder</code> (for the <code>IConfiguration</code> binding overload).</p>
 <h2 id="the-registration-surface">The registration surface</h2>
 <p>The entry point is the <code>AddFinancialService</code> <code>IServiceCollection</code> extension (in the <code>Bodu.Financial</code> namespace), with two overloads. Both register the default <a class="xref" href="../../api/Bodu.Financial.Currencies.ICurrencyLookup.html">ICurrencyLookup</a> and return an <a class="xref" href="../../api/Bodu.Financial.IFinancialServiceBuilder.html">IFinancialServiceBuilder</a>.</p>
 <table>
@@ -105,7 +105,7 @@
 <tbody>
 <tr>
 <td><code>AddFinancialService(IServiceCollection, IConfiguration?, string sectionName = &quot;Financial&quot;)</code></td>
-<td>The currency lookup, and binds <a class="xref" href="../../api/Bodu.Financial.FinancialOptions.html">FinancialOptions</a> (currently an empty options class - see <a href="#binding-options-from-configuration">Binding options from configuration</a>) from the named configuration section. The <code>sectionName</code> constant is <code>ServiceCollectionExtensions.DefaultConfigurationSection</code>.</td>
+<td>The currency lookup and the <a class="xref" href="../../api/Bodu.Financial.IMonetaryContextResolver.html">IMonetaryContextResolver</a>, and binds <a class="xref" href="../../api/Bodu.Financial.FinancialOptions.html">FinancialOptions</a> (the default and named monetary contexts - see <a href="#configuring-monetary-contexts">Configuring monetary contexts</a>) from the named configuration section. The <code>sectionName</code> constant is <code>ServiceCollectionExtensions.DefaultConfigurationSection</code>.</td>
 </tr>
 <tr>
 <td><code>AddFinancialService(IServiceCollection, Action&lt;IFinancialServiceBuilder&gt; configure)</code></td>
@@ -180,7 +180,39 @@ builder.Services.AddFinancialService(configure: financial =&gt;
 // …or imperatively from a built provider:
 MonetaryContext cashDesk = provider.GetRequiredKeyedService&lt;MonetaryContext&gt;(&quot;CashDesk&quot;);
 </code></pre>
-<p>The name must be non-empty; <code>AddMonetaryContext</code> throws <code>ArgumentException</code> for a blank name and <code>ArgumentNullException</code> for a null context.</p>
+<p>The name must be non-empty; <code>AddMonetaryContext</code> throws <code>ArgumentException</code> for a blank name and <code>ArgumentNullException</code> for a null context. A registered context is fixed when the container is built; to change contexts without a restart, configure them instead, as the next section shows.</p>
+<h2 id="configuring-monetary-contexts">Configuring monetary contexts</h2>
+<p><a class="xref" href="../../api/Bodu.Financial.FinancialOptions.html">FinancialOptions</a> carries a default context and named contexts as <a class="xref" href="../../api/Bodu.Financial.MonetaryContextOptions.html">MonetaryContextOptions</a>, the settings of a <a class="xref" href="../../api/Bodu.Financial.MonetaryContext.html">MonetaryContext</a> in a form configuration binds. <code>AddFinancialService(configuration)</code> binds them from the <code>&quot;Financial&quot;</code> section:</p>
+<pre><code class="lang-json">{
+  &quot;Financial&quot;: {
+    &quot;DefaultMonetaryContext&quot;: { &quot;Rounding&quot;: &quot;AwayFromZero&quot; },
+    &quot;MonetaryContexts&quot;: {
+      &quot;Invoicing&quot;: { &quot;ScalePolicy&quot;: &quot;Custom&quot;, &quot;CustomScale&quot;: 4 },
+      &quot;CashDesk&quot;: { &quot;CashRounding&quot;: &quot;CurrencyCashIncrement&quot; }
+    }
+  }
+}
+</code></pre>
+<p>Each setting defaults to its <code>MonetaryContext.Default</code> value, so a context names only what it changes. <code>Rounding</code> takes a <a class="xref" href="../../api/Bodu.Financial.MonetaryRoundingMode.html">MonetaryRoundingMode</a>: <code>ToEven</code> (the default), <code>AwayFromZero</code>, <code>ToZero</code>, <code>ToNegativeInfinity</code>, and <code>ToPositiveInfinity</code> select a <a class="xref" href="../../api/Bodu.Financial.MidpointRoundingStrategy.html">MidpointRoundingStrategy</a>, and <code>Stochastic</code> the shared <a class="xref" href="../../api/Bodu.Financial.StochasticRoundingStrategy.html">StochasticRoundingStrategy</a>. <code>MonetaryContextOptions.ToMonetaryContext()</code> builds and validates the context the settings describe, if you bind them yourself.</p>
+<p>Resolve the contexts through <a class="xref" href="../../api/Bodu.Financial.IMonetaryContextResolver.html">IMonetaryContextResolver</a>, which <code>AddFinancialService</code> registers as a singleton:</p>
+<pre><code class="lang-csharp">public sealed class InvoiceService
+{
+    private readonly IMonetaryContextResolver _contexts;
+
+    public InvoiceService(IMonetaryContextResolver contexts) =&gt;
+        _contexts = contexts;
+
+    public Money Settle(CalculatedMoney amount) =&gt;
+        amount.RoundToMoney(_contexts.Get(&quot;Invoicing&quot;));
+}
+</code></pre>
+<p>Hold the resolver rather than a context it returned: the resolver follows <code>FinancialOptions</code> through <code>IOptionsMonitor&lt;FinancialOptions&gt;</code>, so when the configuration reloads (an <code>appsettings.json</code> edit with <code>reloadOnChange</code>, for example) the next call returns a context rebuilt from the new settings, without a restart. Settings that fail validation are treated differently at startup and on a reload:</p>
+<ul>
+<li><strong>At startup</strong>, the first resolution of the resolver throws <code>OptionsValidationException</code>, whose <code>Failures</code> name each invalid context.</li>
+<li><strong>On a reload</strong>, the failure is logged as an error (event 1001) through the container's <code>ILoggerFactory</code>, and the contexts built before stay in effect until a valid edit arrives.</li>
+</ul>
+<p>A value the configuration binder cannot convert at all, such as an unknown rounding name, fails inside the options system before the resolver sees it, and the resolver keeps the contexts it built before in that case too.</p>
+<p>A name resolves to the configured context first, compared case-insensitively as configuration keys are, and then to a context registered with <code>AddMonetaryContext</code>, compared ordinally as keyed services are. A configured context therefore takes precedence over a registered one of the same name in the resolver, while <code>GetRequiredKeyedService&lt;MonetaryContext&gt;(name)</code> keeps returning the registered one. <code>Get</code> throws <code>KeyNotFoundException</code> for a name neither configures nor registers, and <code>TryGet</code> returns <code>false</code>.</p>
 <h2 id="registering-exchange-rate-providers">Registering exchange-rate providers</h2>
 <p>The generic overloads register an implementation <em>type</em>; the instance overloads accept a pre-built provider. Both use <code>TryAdd</code> semantics, so the first registration for each contract wins:</p>
 <pre><code class="lang-csharp">using Bodu.Financial;
@@ -206,9 +238,10 @@ JsonSerializerOptions financialJson =
 string payload = JsonSerializer.Serialize(new Money&lt;USD&gt;(19.99m), financialJson);
 </code></pre>
 <h2 id="binding-options-from-configuration">Binding options from configuration</h2>
-<p>Passing an <code>IConfiguration</code> binds <a class="xref" href="../../api/Bodu.Financial.FinancialOptions.html">FinancialOptions</a> from the named section (default <code>&quot;Financial&quot;</code>). The type currently declares no settings of its own - it is the binding seam for future options:</p>
+<p>Passing an <code>IConfiguration</code> binds <a class="xref" href="../../api/Bodu.Financial.FinancialOptions.html">FinancialOptions</a> from the named section (default <code>&quot;Financial&quot;</code>), the default and named monetary contexts that <a href="#configuring-monetary-contexts">Configuring monetary contexts</a> describes:</p>
 <pre><code class="lang-csharp">builder.Services.AddFinancialService(builder.Configuration);
 </code></pre>
+<p>Without a configuration the options keep their defaults, and code can still set them through <code>services.Configure&lt;FinancialOptions&gt;(...)</code>.</p>
 <h2 id="activating-static-currency-resolution">Activating static currency resolution</h2>
 <p><code>Bodu.Financial</code> exposes a static currency-resolution surface used by parsing and formatting. After the container is built, call <code>UseCurrencyResolution</code> (an <code>IServiceProvider</code> extension in the <code>Bodu.Financial</code> namespace) once so the resolved <code>ICurrencyLookup</code> backs that static surface:</p>
 <pre><code class="lang-csharp">var app = builder.Build();
@@ -313,7 +346,7 @@ SettlementService sut = provider.GetRequiredService&lt;SettlementService&gt;();
     <footer class="border-top text-secondary">
       <div class="container-xxl">
         <div class="flex-fill">
-          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.3.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 76abdd2 · Built: 2026-11-22 (UTC)</span>
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 712880a · Built: 2026-12-04 (UTC)</span>
         </div>
       </div>
     </footer>

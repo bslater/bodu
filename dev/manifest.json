@@ -7093,7 +7093,7 @@
       "Uid": null,
       "IsMRef": true,
       "Title": "Bodu.Financial.FinancialOptions",
-      "Summary": "<p sourcefile=\"api/Bodu.Financial.FinancialOptions.yml\" sourcestartlinenumber=\"1\">Configuration-bindable options for the Bodu.Financial dependency-injection surface.</p>\n"
+      "Summary": "<p sourcefile=\"api/Bodu.Financial.FinancialOptions.yml\" sourcestartlinenumber=\"1\">Configuration-bindable options for the Bodu.Financial dependency-injection surface: the default and named monetary\ncontexts that <xref href=\"Bodu.Financial.IMonetaryContextResolver\" data-throw-if-not-resolved=\"false\"></xref> serves.</p>\n"
     },
     {
       "type": "ManagedReference",
@@ -7122,6 +7122,20 @@
       "IsMRef": true,
       "Title": "Bodu.Financial.IFinancialServiceBuilder",
       "Summary": "<p sourcefile=\"api/Bodu.Financial.IFinancialServiceBuilder.yml\" sourcestartlinenumber=\"1\">Defines the fluent registration surface returned by\n<xref href=\"Bodu.Financial.ServiceCollectionExtensions.AddFinancialService(Microsoft.Extensions.DependencyInjection.IServiceCollection%2cMicrosoft.Extensions.Configuration.IConfiguration%2cSystem.String)\" data-throw-if-not-resolved=\"false\"></xref>\n, mirroring the <code>IHttpClientBuilder</code> / <code>IMvcBuilder</code> pattern.</p>\n"
+    },
+    {
+      "type": "ManagedReference",
+      "source_relative_path": "api/Bodu.Financial.IMonetaryContextResolver.yml",
+      "output": {
+        ".html": {
+          "relative_path": "api/Bodu.Financial.IMonetaryContextResolver.html"
+        }
+      },
+      "version": "",
+      "Uid": null,
+      "IsMRef": true,
+      "Title": "Bodu.Financial.IMonetaryContextResolver",
+      "Summary": "<p sourcefile=\"api/Bodu.Financial.IMonetaryContextResolver.yml\" sourcestartlinenumber=\"1\">Resolves the monetary contexts that <xref href=\"Bodu.Financial.FinancialOptions\" data-throw-if-not-resolved=\"false\"></xref> configures and <code>AddMonetaryContext</code>\nregisters, following configuration changes without a restart.</p>\n"
     },
     {
       "type": "ManagedReference",
@@ -7164,6 +7178,34 @@
       "IsMRef": true,
       "Title": "Bodu.Financial.MonetaryContext",
       "Summary": "<p sourcefile=\"api/Bodu.Financial.MonetaryContext.yml\" sourcestartlinenumber=\"1\">Carries the rounding and scaling policy applied at the monetary operations that accept one - typed multiplication,\nruntime conversion through an <xref href=\"Bodu.Financial.ExchangeRates.ExchangeRate\" data-throw-if-not-resolved=\"false\"></xref>, and the conversion of a high-precision\ncalculation back to a settlement value.</p>\n"
+    },
+    {
+      "type": "ManagedReference",
+      "source_relative_path": "api/Bodu.Financial.MonetaryContextOptions.yml",
+      "output": {
+        ".html": {
+          "relative_path": "api/Bodu.Financial.MonetaryContextOptions.html"
+        }
+      },
+      "version": "",
+      "Uid": null,
+      "IsMRef": true,
+      "Title": "Bodu.Financial.MonetaryContextOptions",
+      "Summary": "<p sourcefile=\"api/Bodu.Financial.MonetaryContextOptions.yml\" sourcestartlinenumber=\"1\">Holds the configuration-bindable settings of a <xref href=\"Bodu.Financial.MonetaryContext\" data-throw-if-not-resolved=\"false\"></xref>, the form in which\n<xref href=\"Bodu.Financial.FinancialOptions\" data-throw-if-not-resolved=\"false\"></xref> carries its default and named monetary contexts.</p>\n"
+    },
+    {
+      "type": "ManagedReference",
+      "source_relative_path": "api/Bodu.Financial.MonetaryRoundingMode.yml",
+      "output": {
+        ".html": {
+          "relative_path": "api/Bodu.Financial.MonetaryRoundingMode.html"
+        }
+      },
+      "version": "",
+      "Uid": null,
+      "IsMRef": true,
+      "Title": "Bodu.Financial.MonetaryRoundingMode",
+      "Summary": "<p sourcefile=\"api/Bodu.Financial.MonetaryRoundingMode.yml\" sourcestartlinenumber=\"1\">Specifies the rounding strategy that a configured <xref href=\"Bodu.Financial.MonetaryContextOptions\" data-throw-if-not-resolved=\"false\"></xref> gives the\n<xref href=\"Bodu.Financial.MonetaryContext\" data-throw-if-not-resolved=\"false\"></xref> it builds.</p>\n"
     },
     {
       "type": "ManagedReference",
@@ -15843,7 +15885,7 @@
       "Uid": null,
       "IsMRef": true,
       "Title": "Bodu.Text.Bencode.BencodeSerializerDefaults",
-      "Summary": "<p sourcefile=\"api/Bodu.Text.Bencode.BencodeSerializerDefaults.yml\" sourcestartlinenumber=\"1\">Specifies a base set of defaults applied when a <xref href=\"Bodu.Text.Bencode.BencodeSerializerOptions\" data-throw-if-not-resolved=\"false\"></xref> instance is created for a\nparticular usage scenario.</p>\n"
+      "Summary": "<p sourcefile=\"api/Bodu.Text.Bencode.BencodeSerializerDefaults.yml\" sourcestartlinenumber=\"1\">Specifies a base set of defaults applied when a <xref href=\"Bodu.Text.Bencode.BencodeSerializerOptions\" data-throw-if-not-resolved=\"false\"></xref> instance is created for a particular\nusage scenario.</p>\n"
     },
     {
       "type": "ManagedReference",
@@ -17037,6 +17079,20 @@
     },
     {
       "type": "ManagedReference",
+      "source_relative_path": "api/Bodu.Text.Delimited.Reader.DelimitedReaderState.yml",
+      "output": {
+        ".html": {
+          "relative_path": "api/Bodu.Text.Delimited.Reader.DelimitedReaderState.html"
+        }
+      },
+      "version": "",
+      "Uid": null,
+      "IsMRef": true,
+      "Title": "Bodu.Text.Delimited.Reader.DelimitedReaderState",
+      "Summary": "<p sourcefile=\"api/Bodu.Text.Delimited.Reader.DelimitedReaderState.yml\" sourcestartlinenumber=\"1\">Carries the resumable state of a <xref href=\"Bodu.Text.Delimited.Reader.Utf8DelimitedReader\" data-throw-if-not-resolved=\"false\"></xref> between input blocks: an opaque snapshot that,\ntogether with the unconsumed bytes, lets a new reader continue exactly where the previous block's reader stopped.</p>\n"
+    },
+    {
+      "type": "ManagedReference",
       "source_relative_path": "api/Bodu.Text.Delimited.Reader.Utf8DelimitedReader.yml",
       "output": {
         ".html": {
@@ -17356,6 +17412,20 @@
       "IsMRef": true,
       "Title": "Bodu.Text.DotEnv.Reader.DotEnvReaderOptions",
       "Summary": "<p sourcefile=\"api/Bodu.Text.DotEnv.Reader.DotEnvReaderOptions.yml\" sourcestartlinenumber=\"1\">Provides configuration for a <xref href=\"Bodu.Text.DotEnv.Reader.Utf8DotEnvReader\" data-throw-if-not-resolved=\"false\"></xref>, controlling how the reader interprets optional DotEnv\nsyntax conventions.</p>\n"
+    },
+    {
+      "type": "ManagedReference",
+      "source_relative_path": "api/Bodu.Text.DotEnv.Reader.DotEnvReaderState.yml",
+      "output": {
+        ".html": {
+          "relative_path": "api/Bodu.Text.DotEnv.Reader.DotEnvReaderState.html"
+        }
+      },
+      "version": "",
+      "Uid": null,
+      "IsMRef": true,
+      "Title": "Bodu.Text.DotEnv.Reader.DotEnvReaderState",
+      "Summary": "<p sourcefile=\"api/Bodu.Text.DotEnv.Reader.DotEnvReaderState.yml\" sourcestartlinenumber=\"1\">Carries the resumable state of a <xref href=\"Bodu.Text.DotEnv.Reader.Utf8DotEnvReader\" data-throw-if-not-resolved=\"false\"></xref> between input blocks: an opaque snapshot that,\ntogether with the unconsumed bytes, lets a new reader continue exactly where the previous block's reader stopped.</p>\n"
     },
     {
       "type": "ManagedReference",
@@ -18381,6 +18451,20 @@
     },
     {
       "type": "ManagedReference",
+      "source_relative_path": "api/Bodu.Text.Ini.Reader.IniReaderState.yml",
+      "output": {
+        ".html": {
+          "relative_path": "api/Bodu.Text.Ini.Reader.IniReaderState.html"
+        }
+      },
+      "version": "",
+      "Uid": null,
+      "IsMRef": true,
+      "Title": "Bodu.Text.Ini.Reader.IniReaderState",
+      "Summary": "<p sourcefile=\"api/Bodu.Text.Ini.Reader.IniReaderState.yml\" sourcestartlinenumber=\"1\">Carries the resumable state of a <xref href=\"Bodu.Text.Ini.Reader.Utf8IniReader\" data-throw-if-not-resolved=\"false\"></xref> between input blocks: an opaque snapshot that,\ntogether with the unconsumed bytes, lets a new reader continue exactly where the previous block's reader stopped.</p>\n"
+    },
+    {
+      "type": "ManagedReference",
       "source_relative_path": "api/Bodu.Text.Ini.Reader.Utf8IniReader.yml",
       "output": {
         ".html": {
@@ -19231,7 +19315,7 @@
       "Uid": null,
       "IsMRef": true,
       "Title": "Bodu.Text.Toml.TomlSerializerDefaults",
-      "Summary": "<p sourcefile=\"api/Bodu.Text.Toml.TomlSerializerDefaults.yml\" sourcestartlinenumber=\"1\">Specifies a base set of defaults applied when a <xref href=\"Bodu.Text.Toml.TomlSerializerOptions\" data-throw-if-not-resolved=\"false\"></xref> instance is created for a\nparticular usage scenario.</p>\n"
+      "Summary": "<p sourcefile=\"api/Bodu.Text.Toml.TomlSerializerDefaults.yml\" sourcestartlinenumber=\"1\">Specifies a base set of defaults applied when a <xref href=\"Bodu.Text.Toml.TomlSerializerOptions\" data-throw-if-not-resolved=\"false\"></xref> instance is created for a particular\nusage scenario.</p>\n"
     },
     {
       "type": "ManagedReference",
@@ -19819,7 +19903,7 @@
       "Uid": null,
       "IsMRef": true,
       "Title": "Bodu.Text.Yaml.YamlSerializerDefaults",
-      "Summary": "<p sourcefile=\"api/Bodu.Text.Yaml.YamlSerializerDefaults.yml\" sourcestartlinenumber=\"1\">Specifies a base set of defaults applied when a <xref href=\"Bodu.Text.Yaml.YamlSerializerOptions\" data-throw-if-not-resolved=\"false\"></xref> instance is created for a\nparticular usage scenario.</p>\n"
+      "Summary": "<p sourcefile=\"api/Bodu.Text.Yaml.YamlSerializerDefaults.yml\" sourcestartlinenumber=\"1\">Specifies a base set of defaults applied when a <xref href=\"Bodu.Text.Yaml.YamlSerializerOptions\" data-throw-if-not-resolved=\"false\"></xref> instance is created for a particular\nusage scenario.</p>\n"
     },
     {
       "type": "ManagedReference",

@@ -93,7 +93,7 @@
 
   <h1 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader" class="text-break" data-bodu-frameworks="net8.0 net10.0">
 Utf8DotEnvReader Struct
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h1>
 <div id="bodu-framework-state" hidden data-bodu-framework-list="net10.0|.NET 10|net-10.0;net8.0|.NET 8|net-8.0"></div>
 
@@ -102,9 +102,9 @@ Utf8DotEnvReader Struct
   <div class="facts text-secondary">
     <dl><dt>Namespace</dt><dd><a class="xref" href="Bodu.html">Bodu</a>.<a class="xref" href="Bodu.Text.html">Text</a>.<a class="xref" href="Bodu.Text.DotEnv.html">DotEnv</a>.<a class="xref" href="Bodu.Text.DotEnv.Reader.html">Reader</a></dd></dl>
   <dl><dt>Assembly</dt><dd>Bodu.Text.DotEnv.dll</dd></dl>
-  <dl class="bodu-package"><dt>Package</dt><dd><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.DotEnv">Bodu.Text.DotEnv</a> <span class="bodu-package-version">1.3.0</span>
+  <dl class="bodu-package"><dt>Package</dt><dd><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.DotEnv">Bodu.Text.DotEnv</a> <span class="bodu-package-version">1.4.0</span>
 </dd></dl>
-  <dl class="bodu-source"><dt>Source</dt><dd><a href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs">Utf8DotEnvReader.cs</a></dd></dl>
+  <dl class="bodu-source"><dt>Source</dt><dd><a href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs">Utf8DotEnvReader.cs</a></dd></dl>
   </div>
 
   <div class="markdown summary"><p>Provides a high-performance, forward-only, allocation-light reader for DotEnv bytes. The reader is a
@@ -164,6 +164,13 @@ closing <a class="xref" href="Bodu.Text.DotEnv.DotEnvTokenType.html#Bodu_Text_Do
 Key and comment text is exposed verbatim; a string value's quotes are stripped and its escape sequences resolved, so
 <a class="xref" href="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_GetString">GetString()</a> returns the logical value while <a class="xref" href="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_ValueSpan">ValueSpan</a> exposes the raw source bytes.
 </p>
+<p>
+An input that arrives in blocks is read with the
+<a class="xref" href="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader__ctor_System_ReadOnlySpan_System_Byte__System_Boolean_Bodu_Text_DotEnv_Reader_DotEnvReaderState_">Utf8DotEnvReader(ReadOnlySpan&lt;byte&gt;, bool, DotEnvReaderState)</a> constructor: over a block that is not
+the last, <a class="xref" href="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_Read">Read()</a> returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> rather than read an entry or a comment line that the
+block cuts short, and the next block's reader resumes from <a class="xref" href="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_CurrentState">CurrentState</a>, as
+<a class="xref" href="Bodu.Text.DotEnv.Reader.DotEnvReaderState.html">DotEnvReaderState</a> describes.
+</p>
 <example>
 <pre><code class="lang-csharp">ReadOnlySpan&lt;byte&gt; bytes = "export HOST=localhost\nPORT=5432\n"u8;
 var reader = new Utf8DotEnvReader(bytes);
@@ -188,7 +195,7 @@ while (reader.Read())
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader__ctor_System_ReadOnlySpan_System_Byte__" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.#ctor(System.ReadOnlySpan{System.Byte})">
   Utf8DotEnvReader(ReadOnlySpan&lt;byte&gt;)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -225,7 +232,7 @@ while (reader.Read())
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader__ctor_System_ReadOnlySpan_System_Byte__Bodu_Text_DotEnv_Reader_DotEnvReaderOptions_" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.#ctor(System.ReadOnlySpan{System.Byte},Bodu.Text.DotEnv.Reader.DotEnvReaderOptions)">
   Utf8DotEnvReader(ReadOnlySpan&lt;byte&gt;, DotEnvReaderOptions)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -261,6 +268,65 @@ supplied options.</p>
   </section>
 
 
+  <a id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader__ctor_" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.#ctor*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader__ctor_System_ReadOnlySpan_System_Byte__System_Boolean_Bodu_Text_DotEnv_Reader_DotEnvReaderState_" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.#ctor(System.ReadOnlySpan{System.Byte},System.Boolean,Bodu.Text.DotEnv.Reader.DotEnvReaderState)">
+  Utf8DotEnvReader(ReadOnlySpan&lt;byte&gt;, bool, DotEnvReaderState)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Initializes a new instance of the <a class="xref" href="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html">Utf8DotEnvReader</a> struct over one block of an input, resuming
+from the state captured at the end of the previous block.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Utf8DotEnvReader(ReadOnlySpan&lt;byte&gt; data, bool isFinalBlock, DotEnvReaderState state)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>data</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.readonlyspan-1">ReadOnlySpan</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.byte">byte</a>&gt;</dt>
+    <dd><p>The unconsumed bytes carried over from the previous block plus the newly arrived data.</p>
+</dd>
+    <dt><code>isFinalBlock</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when no further data follows this block; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> to make
+<a class="xref" href="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_Read">Read()</a> return <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> rather than read an entry or a comment line that the block
+cuts short.</p>
+</dd>
+    <dt><code>state</code> <a class="xref" href="Bodu.Text.DotEnv.Reader.DotEnvReaderState.html">DotEnvReaderState</a></dt>
+    <dd><p>The continuation state: a new <a class="xref" href="Bodu.Text.DotEnv.Reader.DotEnvReaderState.html">DotEnvReaderState</a> for the first block, or the previous reader's
+<a class="xref" href="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_CurrentState">CurrentState</a> thereafter.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+  <h4 class="section" id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader__ctor_System_ReadOnlySpan_System_Byte__System_Boolean_Bodu_Text_DotEnv_Reader_DotEnvReaderState__remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>
+An entry or a comment line is read only once the block holds the whole of it: over a block that is not the last,
+it counts as read once its line ending has arrived, after the closing quote of a double-quoted value that runs
+across lines, and a carriage return that ends the block waits for the byte after it, which may be the line feed
+of a CRLF. A multi-byte character that the block cuts short is read once it is whole.
+</p>
+<p>
+A UTF-8 byte-order mark is skipped only at the start of the whole input; a first block that holds no more than
+the start of one is read once more data arrives.
+</p>
+</div>
+
+
+
+  </section>
+
+
   <h2 class="section" id="properties">Properties
 </h2>
 
@@ -270,7 +336,7 @@ supplied options.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_BytesConsumed" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.BytesConsumed">
   BytesConsumed
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -307,7 +373,7 @@ supplied options.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_CurrentDepth" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.CurrentDepth">
   CurrentDepth
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -344,7 +410,7 @@ supplied options.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_CurrentIsExport" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.CurrentIsExport">
   CurrentIsExport
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -377,12 +443,89 @@ supplied options.</p>
   </section>
 
 
+  <a id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_CurrentState_" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.CurrentState*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_CurrentState" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.CurrentState">
+  CurrentState
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets the resumable state to construct the next block's reader from.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public readonly DotEnvReaderState CurrentState { get; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="Bodu.Text.DotEnv.Reader.DotEnvReaderState.html">DotEnvReaderState</a></dt>
+    <dd><p>The continuation state, capturing the options, the line counter, the byte position within the current line, the
+offset of <a class="xref" href="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_BytesConsumed">BytesConsumed</a> in the whole input and, after a property name, the value still to report.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+  </section>
+
+
+  <a id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_IsFinalBlock_" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.IsFinalBlock*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_IsFinalBlock" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.IsFinalBlock">
+  IsFinalBlock
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets a value indicating whether the supplied bytes hold the final block of the input.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public readonly bool IsFinalBlock { get; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when the end of the bytes is the end of the input; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> when
+<a class="xref" href="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_Read">Read()</a> instead returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> at an entry or a comment line the block cuts short,
+and the caller supplies more data.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+  </section>
+
+
   <a id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_LineNumber_" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.LineNumber*"></a>
 
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_LineNumber" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.LineNumber">
   LineNumber
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -424,7 +567,7 @@ the line at the end of the input. A line ends at a LF, a CR LF pair or a lone CR
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_TokenType" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.TokenType">
   TokenType
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -461,7 +604,7 @@ the line at the end of the input. A line ends at a LF, a CR LF pair or a lone CR
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_ValueSpan" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.ValueSpan">
   ValueSpan
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -503,7 +646,7 @@ value with escape sequences the span is the unprocessed source between the value
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_GetString" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.GetString">
   GetString()
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -547,7 +690,7 @@ sequences for a string value.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_Read" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.Read">
   Read()
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -563,7 +706,8 @@ sequences for a string value.</p>
   <h4 class="section">Returns</h4>
   <dl class="parameters">
     <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
-    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when a token was read; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> at the end of the document.</p>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when a token was read; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> at the end of the document, or, over a
+block that is not the last, when the block ends before the next entry or comment line does.</p>
 </dd>
   </dl>
 
@@ -573,6 +717,10 @@ sequences for a string value.</p>
 
 
 
+  <h4 class="section" id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_Read_remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>When the block ends before the next entry or comment line does, the reader is left as it was: the current token
+is still the previous one, and <a class="xref" href="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_BytesConsumed">BytesConsumed</a> counts only the entries and lines read.</p>
+</div>
 
   <h4 class="section">Exceptions</h4>
   <dl class="parameters">
@@ -590,7 +738,7 @@ sequences for a string value.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_Skip" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.Skip">
   Skip()
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -629,7 +777,7 @@ it to move past a comment or a structural token must call <a class="xref" href="
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_TrySkip" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.TrySkip">
   TrySkip()
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -645,7 +793,8 @@ it to move past a comment or a structural token must call <a class="xref" href="
   <h4 class="section">Returns</h4>
   <dl class="parameters">
     <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
-    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> always, because the reader operates over a complete buffer.</p>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> always, because the reader reads an entry whole, so the value of a property name is at
+hand once the name is.</p>
 </dd>
   </dl>
 
@@ -672,7 +821,7 @@ it to move past a comment or a structural token must call <a class="xref" href="
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_ValueTextEquals_System_ReadOnlySpan_System_Byte__" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.ValueTextEquals(System.ReadOnlySpan{System.Byte})">
   ValueTextEquals(ReadOnlySpan&lt;byte&gt;)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -726,7 +875,7 @@ otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_ValueTextEquals_System_ReadOnlySpan_System_Char__" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.ValueTextEquals(System.ReadOnlySpan{System.Char})">
   ValueTextEquals(ReadOnlySpan&lt;char&gt;)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -776,7 +925,7 @@ otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_ValueTextEquals_System_String_" data-uid="Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.ValueTextEquals(System.String)">
   ValueTextEquals(string?)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.DotEnv/src/Text.DotEnv.Reader/Utf8DotEnvReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -848,7 +997,7 @@ otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/
     <footer class="border-top text-secondary">
       <div class="container-xxl">
         <div class="flex-fill">
-          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.3.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 76abdd2 · Built: 2026-11-22 (UTC)</span>
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 712880a · Built: 2026-12-04 (UTC)</span>
         </div>
       </div>
     </footer>

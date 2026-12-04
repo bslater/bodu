@@ -93,7 +93,7 @@
 
   <h1 id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader" class="text-break" data-bodu-frameworks="net8.0 net10.0">
 Utf8DelimitedReader Struct
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.ReadStatus.cs"><i class="bi bi-code-slash"></i></a>
   </h1>
 <div id="bodu-framework-state" hidden data-bodu-framework-list="net10.0|.NET 10|net-10.0;net8.0|.NET 8|net-8.0"></div>
 
@@ -102,9 +102,9 @@ Utf8DelimitedReader Struct
   <div class="facts text-secondary">
     <dl><dt>Namespace</dt><dd><a class="xref" href="Bodu.html">Bodu</a>.<a class="xref" href="Bodu.Text.html">Text</a>.<a class="xref" href="Bodu.Text.Delimited.html">Delimited</a>.<a class="xref" href="Bodu.Text.Delimited.Reader.html">Reader</a></dd></dl>
   <dl><dt>Assembly</dt><dd>Bodu.Text.Delimited.dll</dd></dl>
-  <dl class="bodu-package"><dt>Package</dt><dd><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.Delimited">Bodu.Text.Delimited</a> <span class="bodu-package-version">1.3.0</span>
+  <dl class="bodu-package"><dt>Package</dt><dd><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.Delimited">Bodu.Text.Delimited</a> <span class="bodu-package-version">1.4.0</span>
 </dd></dl>
-  <dl class="bodu-source"><dt>Source</dt><dd><a href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs">Utf8DelimitedReader.cs</a></dd></dl>
+  <dl class="bodu-source"><dt>Source</dt><dd><a href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.ReadStatus.cs">Utf8DelimitedReader.ReadStatus.cs</a></dd></dl>
   </div>
 
   <div class="markdown summary"><p>Provides a high-performance, forward-only reader for delimited (RFC 4180 CSV/TSV) bytes. The reader is a
@@ -169,6 +169,13 @@ A line ends at a line feed, a carriage return and line feed, or a lone carriage 
 rather than read as a record of one empty field. Under <a class="xref" href="Bodu.Text.Delimited.DelimitedFieldCountBehavior.html#Bodu_Text_Delimited_DelimitedFieldCountBehavior_Ragged">Ragged</a>, each field
 beyond the header's is named by its zero-based column index.
 </p>
+<p>
+An input that arrives in blocks is read with the
+<a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader__ctor_System_ReadOnlySpan_System_Byte__System_Boolean_Bodu_Text_Delimited_Reader_DelimitedReaderState_">Utf8DelimitedReader(ReadOnlySpan&lt;byte&gt;, bool, DelimitedReaderState)</a> constructor: over a block that is
+not the last, <a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_Read">Read()</a> returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> rather than read a record that the block cuts
+short, and the next block's reader resumes from <a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_CurrentState">CurrentState</a>, as <a class="xref" href="Bodu.Text.Delimited.Reader.DelimitedReaderState.html">DelimitedReaderState</a>
+describes.
+</p>
 </div>
 
 
@@ -181,7 +188,7 @@ beyond the header's is named by its zero-based column index.
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader__ctor_System_ReadOnlySpan_System_Byte__" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.#ctor(System.ReadOnlySpan{System.Byte})">
   Utf8DelimitedReader(ReadOnlySpan&lt;byte&gt;)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -218,7 +225,7 @@ beyond the header's is named by its zero-based column index.
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader__ctor_System_ReadOnlySpan_System_Byte__Bodu_Text_Delimited_Reader_DelimitedReaderOptions_" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.#ctor(System.ReadOnlySpan{System.Byte},Bodu.Text.Delimited.Reader.DelimitedReaderOptions)">
   Utf8DelimitedReader(ReadOnlySpan&lt;byte&gt;, DelimitedReaderOptions)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -266,6 +273,71 @@ equals the delimiter or the quote. The comment character is checked even when co
   </section>
 
 
+  <a id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader__ctor_" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.#ctor*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader__ctor_System_ReadOnlySpan_System_Byte__System_Boolean_Bodu_Text_Delimited_Reader_DelimitedReaderState_" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.#ctor(System.ReadOnlySpan{System.Byte},System.Boolean,Bodu.Text.Delimited.Reader.DelimitedReaderState)">
+  Utf8DelimitedReader(ReadOnlySpan&lt;byte&gt;, bool, DelimitedReaderState)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Initializes a new instance of the <a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html">Utf8DelimitedReader</a> struct over one block of an input, resuming
+from the state captured at the end of the previous block.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Utf8DelimitedReader(ReadOnlySpan&lt;byte&gt; data, bool isFinalBlock, DelimitedReaderState state)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>data</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.readonlyspan-1">ReadOnlySpan</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.byte">byte</a>&gt;</dt>
+    <dd><p>The unconsumed bytes carried over from the previous block plus the newly arrived data.</p>
+</dd>
+    <dt><code>isFinalBlock</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when no further data follows this block; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> to make
+<a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_Read">Read()</a> return <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> rather than read a record that the block cuts short.</p>
+</dd>
+    <dt><code>state</code> <a class="xref" href="Bodu.Text.Delimited.Reader.DelimitedReaderState.html">DelimitedReaderState</a></dt>
+    <dd><p>The continuation state: a new <a class="xref" href="Bodu.Text.Delimited.Reader.DelimitedReaderState.html">DelimitedReaderState</a> for the first block, or the previous reader's
+<a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_CurrentState">CurrentState</a> thereafter.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+  <h4 class="section" id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader__ctor_System_ReadOnlySpan_System_Byte__System_Boolean_Bodu_Text_Delimited_Reader_DelimitedReaderState__remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>
+A record is read only once the block holds the whole of it: over a block that is not the last, a record counts
+as read once its line ending has arrived, and a carriage return that ends the block waits for the byte after it,
+which may be the line feed of a CRLF. Blank and comment lines are passed over as they arrive.
+</p>
+<p>
+A UTF-8 byte-order mark is skipped only at the start of the whole input; a first block that holds no more than
+the start of one is read once more data arrives.
+</p>
+</div>
+
+  <h4 class="section">Exceptions</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></dt>
+    <dd><p>Thrown when the delimiter, quote or comment character of the state's options is not an ASCII character or is a
+carriage return or a line feed, when the delimiter equals the quote, or when the comment character equals the
+delimiter or the quote. The comment character is checked even when comments are not allowed.</p>
+</dd>
+  </dl>
+
+
+  </section>
+
+
   <h2 class="section" id="properties">Properties
 </h2>
 
@@ -275,7 +347,7 @@ equals the delimiter or the quote. The comment character is checked even when co
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader_BytesConsumed" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.BytesConsumed">
   BytesConsumed
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -307,12 +379,51 @@ equals the delimiter or the quote. The comment character is checked even when co
   </section>
 
 
+  <a id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader_CurrentState_" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.CurrentState*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader_CurrentState" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.CurrentState">
+  CurrentState
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets the resumable state to construct the next block's reader from.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public readonly DelimitedReaderState CurrentState { get; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="Bodu.Text.Delimited.Reader.DelimitedReaderState.html">DelimitedReaderState</a></dt>
+    <dd><p>The continuation state, capturing the options, the header names, the line counter, the offset of
+<a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_BytesConsumed">BytesConsumed</a> in the whole input and, between the tokens of a record, the record's fields left to
+report.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+  </section>
+
+
   <a id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader_Headers_" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.Headers*"></a>
 
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader_Headers" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.Headers">
   Headers
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -344,12 +455,51 @@ equals the delimiter or the quote. The comment character is checked even when co
   </section>
 
 
+  <a id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader_IsFinalBlock_" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.IsFinalBlock*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader_IsFinalBlock" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.IsFinalBlock">
+  IsFinalBlock
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets a value indicating whether the supplied bytes hold the final block of the input.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public readonly bool IsFinalBlock { get; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when the end of the bytes is the end of the input; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> when
+<a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_Read">Read()</a> instead returns <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> at a record the block cuts short, and the caller
+supplies more data.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+  </section>
+
+
   <a id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader_LineNumber_" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.LineNumber*"></a>
 
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader_LineNumber" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.LineNumber">
   LineNumber
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -386,7 +536,7 @@ equals the delimiter or the quote. The comment character is checked even when co
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader_TokenType" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.TokenType">
   TokenType
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -423,7 +573,7 @@ equals the delimiter or the quote. The comment character is checked even when co
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader_ValueSpan" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.ValueSpan">
   ValueSpan
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -464,7 +614,7 @@ equals the delimiter or the quote. The comment character is checked even when co
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader_GetString" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.GetString">
   GetString()
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -507,7 +657,7 @@ equals the delimiter or the quote. The comment character is checked even when co
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader_Read" data-uid="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.Read">
   Read()
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Delimited/src/Text.Delimited.Reader/Utf8DelimitedReader.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -523,7 +673,8 @@ equals the delimiter or the quote. The comment character is checked even when co
   <h4 class="section">Returns</h4>
   <dl class="parameters">
     <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
-    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when a token was read; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> at the end of the document.</p>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when a token was read; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> at the end of the document, or, over a
+block that is not the last, when the block ends before the next record does.</p>
 </dd>
   </dl>
 
@@ -533,6 +684,11 @@ equals the delimiter or the quote. The comment character is checked even when co
 
 
 
+  <h4 class="section" id="Bodu_Text_Delimited_Reader_Utf8DelimitedReader_Read_remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>When the block ends before the next record does, the reader is left as it was: the current token is still the
+previous one, and <a class="xref" href="Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_BytesConsumed">BytesConsumed</a> counts only the records read and the blank and comment lines
+passed over.</p>
+</div>
 
   <h4 class="section">Exceptions</h4>
   <dl class="parameters">
@@ -572,7 +728,7 @@ equals the delimiter or the quote. The comment character is checked even when co
     <footer class="border-top text-secondary">
       <div class="container-xxl">
         <div class="flex-fill">
-          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.3.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 76abdd2 · Built: 2026-11-22 (UTC)</span>
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 712880a · Built: 2026-12-04 (UTC)</span>
         </div>
       </div>
     </footer>

@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+      <title>MonetaryContextOptions Class
+ | BODU </title>
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="title" content="MonetaryContextOptions Class
+ | BODU ">
+      
+      <meta name="description" content="Holds the configuration-bindable settings of a , the form in which  carries its default and named monetary contexts.">
+      <link rel="icon" href="../images/favicon.svg">
+      <link rel="stylesheet" href="../public/docfx.min.css">
+      <link rel="stylesheet" href="../public/main.css">
+      <meta name="docfx:navrel" content="../toc.html">
+      <meta name="docfx:tocrel" content="toc.html">
+      
+      <meta name="docfx:rel" content="../">
+      
+      
+      
+      <meta name="loc:inThisArticle" content="In this article">
+      <meta name="loc:searchResultsCount" content="{count} results for &quot;{query}&quot;">
+      <meta name="loc:searchNoResults" content="No results for &quot;{query}&quot;">
+      <meta name="loc:tocFilter" content="Filter by title">
+      <meta name="loc:nextArticle" content="Next">
+      <meta name="loc:prevArticle" content="Previous">
+      <meta name="loc:themeLight" content="Light">
+      <meta name="loc:themeDark" content="Dark">
+      <meta name="loc:themeAuto" content="Auto">
+      <meta name="loc:changeTheme" content="Change theme">
+      <meta name="loc:copy" content="Copy">
+      <meta name="loc:downloadPdf" content="Download PDF">
+
+      <script type="module" src="./../public/docfx.min.js"></script>
+
+      <script>
+        const theme = localStorage.getItem('theme') || 'auto'
+        document.documentElement.setAttribute('data-bs-theme', theme === 'auto' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme)
+      </script>
+
+  </head>
+
+  <body class="tex2jax_ignore" data-layout="" data-yaml-mime="ManagedReference">
+    <header class="bg-body border-bottom">
+      <nav id="autocollapse" class="navbar navbar-expand-md" role="navigation">
+        <div class="container-xxl flex-nowrap">
+          <a class="navbar-brand" href="../index.html">
+            <img id="logo" class="svg" src="../images/favicon.svg" alt="BODU">
+            BODU
+          </a>
+          <button class="btn btn-lg d-md-none border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navpanel" aria-controls="navpanel" aria-expanded="false" aria-label="Toggle navigation">
+            <i class="bi bi-three-dots"></i>
+          </button>
+          <div class="collapse navbar-collapse" id="navpanel">
+            <div id="navbar">
+              <form class="search" role="search" id="search">
+                <i class="bi bi-search"></i>
+                <input class="form-control" id="search-query" type="search" disabled placeholder="Search" autocomplete="off" aria-label="Search">
+              </form>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <main class="container-xxl">
+      <div class="toc-offcanvas">
+        <div class="offcanvas-md offcanvas-start" tabindex="-1" id="tocOffcanvas" aria-labelledby="tocOffcanvasLabel">
+          <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="tocOffcanvasLabel">Table of Contents</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#tocOffcanvas" aria-label="Close"></button>
+          </div>
+          <div class="offcanvas-body">
+            <nav class="toc" id="toc"></nav>
+          </div>
+        </div>
+      </div>
+
+      <div class="content">
+        <div class="actionbar">
+          <button class="btn btn-lg border-0 d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#tocOffcanvas" aria-controls="tocOffcanvas" aria-expanded="false" aria-label="Show table of contents">
+            <i class="bi bi-list"></i>
+          </button>
+
+          <nav id="breadcrumb"></nav>
+        </div>
+
+        <article data-uid="Bodu.Financial.MonetaryContextOptions">
+
+
+
+
+  <h1 id="Bodu_Financial_MonetaryContextOptions" data-uid="Bodu.Financial.MonetaryContextOptions" class="text-break" data-bodu-frameworks="net8.0 net10.0">
+MonetaryContextOptions Class
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Financial.DependencyInjection/src/Financial/MonetaryContextOptions.cs"><i class="bi bi-code-slash"></i></a>
+  </h1>
+<div id="bodu-framework-state" hidden data-bodu-framework-list="net10.0|.NET 10|net-10.0;net8.0|.NET 8|net-8.0"></div>
+
+  <h2 id="Bodu_Financial_MonetaryContextOptions_definition" class="bodu-definition">Definition</h2>
+
+  <div class="facts text-secondary">
+    <dl><dt>Namespace</dt><dd><a class="xref" href="Bodu.html">Bodu</a>.<a class="xref" href="Bodu.Financial.html">Financial</a></dd></dl>
+  <dl><dt>Assembly</dt><dd>Bodu.Financial.DependencyInjection.dll</dd></dl>
+  <dl class="bodu-package"><dt>Package</dt><dd><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Financial.DependencyInjection">Bodu.Financial.DependencyInjection</a> <span class="bodu-package-version">1.4.0</span>
+</dd></dl>
+  <dl class="bodu-source"><dt>Source</dt><dd><a href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Financial.DependencyInjection/src/Financial/MonetaryContextOptions.cs">MonetaryContextOptions.cs</a></dd></dl>
+  </div>
+
+  <div class="markdown summary"><p>Holds the configuration-bindable settings of a <a class="xref" href="Bodu.Financial.MonetaryContext.html">MonetaryContext</a>, the form in which
+<a class="xref" href="Bodu.Financial.FinancialOptions.html">FinancialOptions</a> carries its default and named monetary contexts.</p>
+</div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed class MonetaryContextOptions</code></pre>
+  </div>
+
+
+
+
+  <dl class="typelist inheritance">
+    <dt>Inheritance</dt>
+    <dd>
+      <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+      <div><span class="xref">MonetaryContextOptions</span></div>
+    </dd>
+  </dl>
+
+
+
+
+  <dl class="typelist inheritedMembers">
+    <dt>Inherited Members</dt>
+    <dd>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+    </dd>
+  </dl>
+
+  <dl class="typelist extensionMethods">
+    <dt>Extension Methods</dt>
+    <dd>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_AtLeast__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.AtLeast&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_AtMost__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.AtMost&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_IsEqualTo__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.IsEqualTo&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_Max__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.Max&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_Min__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.Min&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+    </dd>
+  </dl>
+
+  <div class="markdown conceptual"></div>
+
+
+
+  <h2 id="Bodu_Financial_MonetaryContextOptions_remarks">Remarks</h2>
+  <div class="markdown level0 remarks"><p>Each property has the default of the <a class="xref" href="Bodu.Financial.MonetaryContext.html">MonetaryContext</a> member it configures, so an options instance
+with no setting changed builds a context equal to <a class="xref" href="Bodu.Financial.MonetaryContext.html#Bodu_Financial_MonetaryContext_Default">Default</a>. The settings bind from a
+configuration section by name, the enumerations by member name; <a class="xref" href="Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_ToMonetaryContext">ToMonetaryContext()</a> validates them.</p>
+</div>
+
+
+  <h2 class="section" id="constructors">Constructors
+</h2>
+
+
+  <a id="Bodu_Financial_MonetaryContextOptions__ctor_" data-uid="Bodu.Financial.MonetaryContextOptions.#ctor*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Financial_MonetaryContextOptions__ctor" data-uid="Bodu.Financial.MonetaryContextOptions.#ctor">
+  MonetaryContextOptions()
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Financial.DependencyInjection/src/Financial/MonetaryContextOptions.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"></div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public MonetaryContextOptions()</code></pre>
+  </div>
+
+
+
+
+
+
+
+
+
+
+
+
+  </section>
+
+
+  <h2 class="section" id="properties">Properties
+</h2>
+
+
+  <a id="Bodu_Financial_MonetaryContextOptions_Allocation_" data-uid="Bodu.Financial.MonetaryContextOptions.Allocation*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Financial_MonetaryContextOptions_Allocation" data-uid="Bodu.Financial.MonetaryContextOptions.Allocation">
+  Allocation
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Financial.DependencyInjection/src/Financial/MonetaryContextOptions.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets or sets the allocation policy for distributing an amount across shares.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public AllocationPolicy Allocation { get; set; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="Bodu.Financial.AllocationPolicy.html">AllocationPolicy</a></dt>
+    <dd><p>The allocation policy. The default is <a class="xref" href="Bodu.Financial.AllocationPolicy.html#Bodu_Financial_AllocationPolicy_LargestRemainder">LargestRemainder</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+  </section>
+
+
+  <a id="Bodu_Financial_MonetaryContextOptions_CashRounding_" data-uid="Bodu.Financial.MonetaryContextOptions.CashRounding*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Financial_MonetaryContextOptions_CashRounding" data-uid="Bodu.Financial.MonetaryContextOptions.CashRounding">
+  CashRounding
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Financial.DependencyInjection/src/Financial/MonetaryContextOptions.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets or sets the cash-rounding policy applied to results.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public CashRoundingPolicy CashRounding { get; set; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="Bodu.Financial.CashRoundingPolicy.html">CashRoundingPolicy</a></dt>
+    <dd><p>The cash-rounding policy. The default is <a class="xref" href="Bodu.Financial.CashRoundingPolicy.html#Bodu_Financial_CashRoundingPolicy_None">None</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+  </section>
+
+
+  <a id="Bodu_Financial_MonetaryContextOptions_ConversionRounding_" data-uid="Bodu.Financial.MonetaryContextOptions.ConversionRounding*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Financial_MonetaryContextOptions_ConversionRounding" data-uid="Bodu.Financial.MonetaryContextOptions.ConversionRounding">
+  ConversionRounding
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Financial.DependencyInjection/src/Financial/MonetaryContextOptions.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets or sets the policy for when a currency conversion is rounded.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public ConversionRoundingPolicy ConversionRounding { get; set; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="Bodu.Financial.ConversionRoundingPolicy.html">ConversionRoundingPolicy</a></dt>
+    <dd><p>The conversion-rounding policy. The default is <a class="xref" href="Bodu.Financial.ConversionRoundingPolicy.html#Bodu_Financial_ConversionRoundingPolicy_RoundAtTarget">RoundAtTarget</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+  </section>
+
+
+  <a id="Bodu_Financial_MonetaryContextOptions_CustomScale_" data-uid="Bodu.Financial.MonetaryContextOptions.CustomScale*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Financial_MonetaryContextOptions_CustomScale" data-uid="Bodu.Financial.MonetaryContextOptions.CustomScale">
+  CustomScale
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Financial.DependencyInjection/src/Financial/MonetaryContextOptions.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets or sets the explicit scale used when <a class="xref" href="Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_ScalePolicy">ScalePolicy</a> is <a class="xref" href="Bodu.Financial.ScalePolicy.html#Bodu_Financial_ScalePolicy_Custom">Custom</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int? CustomScale { get; set; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a>?</dt>
+    <dd><p>The custom scale, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when not applicable. The default is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+  </section>
+
+
+  <a id="Bodu_Financial_MonetaryContextOptions_Rounding_" data-uid="Bodu.Financial.MonetaryContextOptions.Rounding*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Financial_MonetaryContextOptions_Rounding" data-uid="Bodu.Financial.MonetaryContextOptions.Rounding">
+  Rounding
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Financial.DependencyInjection/src/Financial/MonetaryContextOptions.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets or sets the rounding strategy of the context.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public MonetaryRoundingMode Rounding { get; set; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="Bodu.Financial.MonetaryRoundingMode.html">MonetaryRoundingMode</a></dt>
+    <dd><p>The rounding mode. The default is <a class="xref" href="Bodu.Financial.MonetaryRoundingMode.html#Bodu_Financial_MonetaryRoundingMode_ToEven">ToEven</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+  </section>
+
+
+  <a id="Bodu_Financial_MonetaryContextOptions_ScalePolicy_" data-uid="Bodu.Financial.MonetaryContextOptions.ScalePolicy*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Financial_MonetaryContextOptions_ScalePolicy" data-uid="Bodu.Financial.MonetaryContextOptions.ScalePolicy">
+  ScalePolicy
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Financial.DependencyInjection/src/Financial/MonetaryContextOptions.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets or sets the policy that determines the fractional-digit scale results are rounded to.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public ScalePolicy ScalePolicy { get; set; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="Bodu.Financial.ScalePolicy.html">ScalePolicy</a></dt>
+    <dd><p>The scale policy. The default is <a class="xref" href="Bodu.Financial.ScalePolicy.html#Bodu_Financial_ScalePolicy_CurrencyMinorUnits">CurrencyMinorUnits</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+  </section>
+
+
+  <h2 class="section" id="methods">Methods
+</h2>
+
+
+  <a id="Bodu_Financial_MonetaryContextOptions_ToMonetaryContext_" data-uid="Bodu.Financial.MonetaryContextOptions.ToMonetaryContext*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Financial_MonetaryContextOptions_ToMonetaryContext" data-uid="Bodu.Financial.MonetaryContextOptions.ToMonetaryContext">
+  ToMonetaryContext()
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Financial.DependencyInjection/src/Financial/MonetaryContextOptions.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Builds the <a class="xref" href="Bodu.Financial.MonetaryContext.html">MonetaryContext</a> these settings describe, after validating them.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public MonetaryContext ToMonetaryContext()</code></pre>
+  </div>
+
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="Bodu.Financial.MonetaryContext.html">MonetaryContext</a></dt>
+    <dd><p>The monetary context.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+  <h4 class="section" id="Bodu_Financial_MonetaryContextOptions_ToMonetaryContext_remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>The rounding strategy instances are shared, so two options instances with the same settings build equal
+contexts.</p>
+</div>
+
+  <h4 class="section">Exceptions</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></dt>
+    <dd><p><a class="xref" href="Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_Rounding">Rounding</a>, <a class="xref" href="Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_ScalePolicy">ScalePolicy</a>, <a class="xref" href="Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_CashRounding">CashRounding</a>, <a class="xref" href="Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_Allocation">Allocation</a> or
+<a class="xref" href="Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_ConversionRounding">ConversionRounding</a> is not a defined value, or <a class="xref" href="Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_ScalePolicy">ScalePolicy</a> is
+<a class="xref" href="Bodu.Financial.ScalePolicy.html#Bodu_Financial_ScalePolicy_Custom">Custom</a> and <a class="xref" href="Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_CustomScale">CustomScale</a> is outside the range 0 to 28.</p>
+</dd>
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></dt>
+    <dd><p><a class="xref" href="Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_ScalePolicy">ScalePolicy</a> is <a class="xref" href="Bodu.Financial.ScalePolicy.html#Bodu_Financial_ScalePolicy_Custom">Custom</a> but <a class="xref" href="Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_CustomScale">CustomScale</a> is
+<a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</dd>
+  </dl>
+
+
+  </section>
+
+
+  <h2 id="appliesto" class="bodu-applies-to-heading">Applies to</h2>
+  <table class="table bodu-applies-to" data-bodu-frameworks="net8.0 net10.0">
+    <thead>
+      <tr><th scope="col">Product</th><th scope="col">Versions</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>.NET</td><td>8, 10</td></tr>
+    </tbody>
+  </table>
+
+
+</article>
+
+
+
+      </div>
+
+      <div class="affix">
+        <nav id="affix"></nav>
+      </div>
+    </main>
+
+    <div class="container-xxl search-results" id="search-results"></div>
+
+    <footer class="border-top text-secondary">
+      <div class="container-xxl">
+        <div class="flex-fill">
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 712880a · Built: 2026-12-04 (UTC)</span>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

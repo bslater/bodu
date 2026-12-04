@@ -87,7 +87,7 @@
         <article data-uid="">
 <h1 id="calendar-validation-diagnostics">Calendar validation diagnostics</h1>
 
-<p>Every notable-date document - hand-authored XML/JSON, a bundled catalogue, or a document produced by the <a class="xref" href="../../api/Bodu.Globalization.Calendar.Builder.NotableDateDocumentBuilder.html">NotableDateDocumentBuilder</a> - passes through one validation pipeline in <a class="xref" href="../../api/Bodu.Globalization.Calendar.NotableDateResourceLoader.html">NotableDateResourceLoader</a>. Each problem the pipeline finds is a <a class="xref" href="../../api/Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.html">NotableDateValidationDiagnostic</a> carrying a severity, a stable <code>BODU-CAL-*</code> code, and a message naming the offending concept, rule, or policy. This page is the code reference and shows the two ways to consume diagnostics: throwing loads and collect-mode linting.</p>
+<p>Every notable-date document - hand-authored XML/JSON, a bundled catalogue, or a document produced by the <a class="xref" href="../../api/Bodu.Globalization.Calendar.Builder.NotableDateDocumentBuilder.html">NotableDateDocumentBuilder</a> - passes through one validation pipeline in <a class="xref" href="../../api/Bodu.Globalization.Calendar.NotableDateResourceLoader.html">NotableDateResourceLoader</a>. Each problem the pipeline finds is a <a class="xref" href="../../api/Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.html">NotableDateValidationDiagnostic</a> carrying a severity, a stable <code>BODU-CAL-*</code> code, a message naming the offending concept, rule, or policy, and, for a document loaded from XML text, the line and position it concerns. This page is the code reference and shows the two ways to consume diagnostics: throwing loads and collect-mode linting.</p>
 <h2 id="throw-or-collect">Throw or collect</h2>
 <p><strong>Throwing (the default).</strong> <code>NotableDateResourceLoader.Load(...)</code> / <code>LoadJson(...)</code> and <code>NotableDateDocumentBuilder.Build()</code> validate the whole document, then throw a single <a class="xref" href="../../api/Bodu.Globalization.Calendar.NotableDateValidationException.html">NotableDateValidationException</a> when any error-severity diagnostic was produced. The exception's <code>Diagnostics</code> property carries the complete list - errors, warnings, and informational messages - not just the first failure.</p>
 <p><strong>Collecting (the lint surface).</strong> The <code>Try</code> overloads return the same complete diagnostic list without throwing, so build tooling and editors can lint arbitrary input:</p>
@@ -133,6 +133,81 @@ if (builder.TryBuild(out NotableDateResource? resource, out var diagnostics))
 </tr>
 </tbody>
 </table>
+<h2 id="where-a-diagnostic-points">Where a diagnostic points</h2>
+<p>A diagnostic about a document loaded from XML text carries the place in that text it concerns, in <code>LineNumber</code> and <code>LinePosition</code>. Both count from 1, as the XML reader does, so an element is placed at the first character of its name, just after the <code>&lt;</code>; both are <code>null</code> on a diagnostic that carries no position. <code>NotableDateResourceLoader.Load(...)</code> and <code>TryLoad(...)</code> set them, from a string or a stream alike, and <code>ToString()</code> appends them to the line it renders:</p>
+<pre><code class="lang-text">[Error] BODU-CAL-ALGORITHM: Notable date 'founders-day', rule 'default': algorithm key 'no-such-algorithm' is not recognized. (line 5, position 15)
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Diagnostic</th>
+<th>Points at</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>BODU-CAL-SYNTAX</code> for the loaded document's own text (reported by <code>TryLoad</code>)</td>
+<td>The character at which the XML reader failed.</td>
+</tr>
+<tr>
+<td><code>BODU-CAL-SCHEMA</code></td>
+<td>The element or attribute the schema validation reports.</td>
+</tr>
+<tr>
+<td>A value the reader cannot accept (<code>BODU-CAL-ENUM</code>, <code>BODU-CAL-VALUE</code>, <code>BODU-CAL-MONTH</code>, <code>BODU-CAL-STRATEGY</code>, …)</td>
+<td>The element that holds the value.</td>
+</tr>
+<tr>
+<td>A finding about an adjustment policy, a notable date, or a rule (duplicates, cross-references, durations, …)</td>
+<td>That declaration's element; for a repeated identifier, the repeat.</td>
+</tr>
+<tr>
+<td>An override that targets a concept or rule that does not exist</td>
+<td>The override's element. A rule that a <code>&lt;PatchRule&gt;</code> makes invalid is reported at the <code>&lt;PatchRule&gt;</code>.</td>
+</tr>
+<tr>
+<td>An import the resolver cannot supply, or one that closes a cycle</td>
+<td>The <code>&lt;Import&gt;</code> element.</td>
+</tr>
+<tr>
+<td>A <code>&lt;Use&gt;</code> naming a concept its resource does not declare</td>
+<td>The <code>&lt;Use&gt;</code> element.</td>
+</tr>
+<tr>
+<td>Anything an imported resource produces, or anything about a concept, rule, or policy that an import brought in</td>
+<td>The <code>&lt;Import&gt;</code> or <code>&lt;Use&gt;</code> element of the loaded document that brought it in, never a line of the imported resource.</td>
+</tr>
+</tbody>
+</table>
+<p>These diagnostics carry no position:</p>
+<ul>
+<li><strong>A JSON document's</strong>, except the <code>BODU-CAL-SYNTAX</code> error <code>TryLoadJson</code> reports for text that is not well-formed, which points at the character the JSON reader failed at. That position counts lines and characters from 1, as an editor does, although the reader's own message, which the diagnostic quotes, counts from zero and in UTF-8 bytes.</li>
+<li><strong>The builder's.</strong> <code>NotableDateDocumentBuilder.Validate()</code>, <code>TryBuild(...)</code>, and <code>Build()</code> validate the builder's own serialization of the document, not text you could look the position up in, so their diagnostics carry none, even for a document read with <code>FromXml</code> or <code>FromJson</code>.</li>
+<li><strong>A resource checked before it is written as a pack.</strong> <code>NotableDateBinaryResource.Write</code> validates a resource that has no text behind it, and <code>LoadBinary</code> reads a <code>.bcal</code> pack without validating it again.</li>
+</ul>
+<p>The throwing overloads raise <code>FormatException</code> for text that is not well-formed rather than a diagnostic. Its <code>InnerException</code> is the reader's own exception: an <code>XmlException</code>, whose <code>LineNumber</code> and <code>LinePosition</code> are the ones <code>TryLoad</code> reports, or a <code>JsonException</code>.</p>
+<!-- compile -->
+<pre><code class="lang-csharp">string xml = &quot;&quot;&quot;
+    &lt;?xml version=&quot;1.0&quot; encoding=&quot;utf-8&quot;?&gt;
+    &lt;NotableDateResource xmlns=&quot;urn:bodu:globalization:calendar&quot; schemaVersion=&quot;1.0&quot; resourceId=&quot;corp.holidays&quot;&gt;
+      &lt;NotableDates&gt;
+        &lt;NotableDate id=&quot;founders-day&quot; displayName=&quot;Founders' Day&quot; category=&quot;Observance&quot;&gt;
+          &lt;Rules&gt;&lt;Rule id=&quot;default&quot;&gt;&lt;Strategy&gt;&lt;Algorithm key=&quot;no-such-algorithm&quot; /&gt;&lt;/Strategy&gt;&lt;/Rule&gt;&lt;/Rules&gt;
+        &lt;/NotableDate&gt;
+      &lt;/NotableDates&gt;
+    &lt;/NotableDateResource&gt;
+    &quot;&quot;&quot;;
+
+if (!NotableDateResourceLoader.TryLoad(xml, _ =&gt; null, out _, out IReadOnlyList&lt;NotableDateValidationDiagnostic&gt; diagnostics))
+{
+    foreach (NotableDateValidationDiagnostic diagnostic in diagnostics)
+    {
+        string where = diagnostic.LineNumber is int line ? $&quot;({line},{diagnostic.LinePosition})&quot; : string.Empty;
+        Console.WriteLine($&quot;holidays.xml{where}: {diagnostic.Code}: {diagnostic.Message}&quot;);   // holidays.xml(5,15): BODU-CAL-ALGORITHM: ...
+    }
+}
+</code></pre>
+<p>The position takes part in equality: two diagnostics are equal when their severity, code, message, line number, and line position all are, so a diagnostic with a position is not equal to one with the same text and none. To compare a loaded document's diagnostics with an expected one, compare <code>Severity</code>, <code>Code</code>, and <code>Message</code>, or give the expected diagnostic its position: <code>new NotableDateValidationDiagnostic(NotableDateValidationSeverity.Error, &quot;BODU-CAL-ALGORITHM&quot;, message) { LineNumber = 5, LinePosition = 15 }</code>.</p>
 <h2 id="diagnostic-codes">Diagnostic codes</h2>
 <p>Codes are stable identifiers: they are safe to match on, suppress by, or document against. Messages carry the dynamic context (concept, rule, and policy identifiers).</p>
 <h3 id="input-and-schema">Input and schema</h3>
@@ -402,7 +477,7 @@ if (builder.TryBuild(out NotableDateResource? resource, out var diagnostics))
     <footer class="border-top text-secondary">
       <div class="container-xxl">
         <div class="flex-fill">
-          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.3.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 76abdd2 · Built: 2026-11-22 (UTC)</span>
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 712880a · Built: 2026-12-04 (UTC)</span>
         </div>
       </div>
     </footer>

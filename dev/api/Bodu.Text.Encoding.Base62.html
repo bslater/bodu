@@ -93,7 +93,7 @@
 
   <h1 id="Bodu_Text_Encoding_Base62" data-uid="Bodu.Text.Encoding.Base62" class="text-break" data-bodu-frameworks="net8.0 net10.0">
 Base62 Class
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.Decode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.BufferWriter.cs"><i class="bi bi-code-slash"></i></a>
   </h1>
 <div id="bodu-framework-state" hidden data-bodu-framework-list="net10.0|.NET 10|net-10.0;net8.0|.NET 8|net-8.0"></div>
 
@@ -102,9 +102,9 @@ Base62 Class
   <div class="facts text-secondary">
     <dl><dt>Namespace</dt><dd><a class="xref" href="Bodu.html">Bodu</a>.<a class="xref" href="Bodu.Text.html">Text</a>.<a class="xref" href="Bodu.Text.Encoding.html">Encoding</a></dd></dl>
   <dl><dt>Assembly</dt><dd>Bodu.Text.Encoding.dll</dd></dl>
-  <dl class="bodu-package"><dt>Package</dt><dd><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.Encoding">Bodu.Text.Encoding</a> <span class="bodu-package-version">1.3.0</span>
+  <dl class="bodu-package"><dt>Package</dt><dd><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.Encoding">Bodu.Text.Encoding</a> <span class="bodu-package-version">1.4.0</span>
 </dd></dl>
-  <dl class="bodu-source"><dt>Source</dt><dd><a href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.Decode.cs">Base62.Decode.cs</a></dd></dl>
+  <dl class="bodu-source"><dt>Source</dt><dd><a href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.BufferWriter.cs">Base62.BufferWriter.cs</a></dd></dl>
   </div>
 
   <div class="markdown summary"><p>Provides Base62 encoding and decoding of binary data using the GMP-style alphabet <code>0-9 A-Z a-z</code>.</p>
@@ -195,7 +195,7 @@ affects decoding.
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Encoding_Base62_Decode_System_Char___System_Int32_System_Int32_Bodu_Text_Encoding_BaseFormatStyles_" data-uid="Bodu.Text.Encoding.Base62.Decode(System.Char[],System.Int32,System.Int32,Bodu.Text.Encoding.BaseFormatStyles)">
   Decode(char[], int, int, BaseFormatStyles)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.Decode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Decode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -263,7 +263,7 @@ available range of <code class="paramref">chars</code>.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Encoding_Base62_Decode_System_ReadOnlySpan_System_Char__Bodu_Text_Encoding_BaseFormatStyles_" data-uid="Bodu.Text.Encoding.Base62.Decode(System.ReadOnlySpan{System.Char},Bodu.Text.Encoding.BaseFormatStyles)">
   Decode(ReadOnlySpan&lt;char&gt;, BaseFormatStyles)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.Decode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Decode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -315,7 +315,7 @@ available range of <code class="paramref">chars</code>.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Encoding_Base62_Decode_System_String_Bodu_Text_Encoding_BaseFormatStyles_" data-uid="Bodu.Text.Encoding.Base62.Decode(System.String,Bodu.Text.Encoding.BaseFormatStyles)">
   Decode(string, BaseFormatStyles)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.Decode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Decode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -366,12 +366,126 @@ bound on the decoder's quadratic cost).</p>
   </section>
 
 
+  <a id="Bodu_Text_Encoding_Base62_DecodeFromUtf8_" data-uid="Bodu.Text.Encoding.Base62.DecodeFromUtf8*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Encoding_Base62_DecodeFromUtf8_System_ReadOnlySpan_System_Byte__System_Span_System_Byte__System_Int32__System_Int32__Bodu_Text_Encoding_BaseFormatStyles_" data-uid="Bodu.Text.Encoding.Base62.DecodeFromUtf8(System.ReadOnlySpan{System.Byte},System.Span{System.Byte},System.Int32@,System.Int32@,Bodu.Text.Encoding.BaseFormatStyles)">
+  DecodeFromUtf8(ReadOnlySpan&lt;byte&gt;, Span&lt;byte&gt;, out int, out int, BaseFormatStyles)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Utf8.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Decodes UTF-8 Base62 text into a byte span using the <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.buffers.operationstatus">OperationStatus</a> return convention.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static OperationStatus DecodeFromUtf8(ReadOnlySpan&lt;byte&gt; source, Span&lt;byte&gt; destination, out int bytesConsumed, out int bytesWritten, BaseFormatStyles styles = BaseFormatStyles.None)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>source</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.readonlyspan-1">ReadOnlySpan</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.byte">byte</a>&gt;</dt>
+    <dd><p>The UTF-8 Base62 text.</p>
+</dd>
+    <dt><code>destination</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.span-1">Span</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.byte">byte</a>&gt;</dt>
+    <dd><p>The span that receives the decoded bytes.</p>
+</dd>
+    <dt><code>bytesConsumed</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></dt>
+    <dd><p>When this method returns, contains the number of bytes of <code class="paramref">source</code> consumed.</p>
+</dd>
+    <dt><code>bytesWritten</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></dt>
+    <dd><p>When this method returns, contains the number of bytes written to <code class="paramref">destination</code>.</p>
+</dd>
+    <dt><code>styles</code> <a class="xref" href="Bodu.Text.Encoding.BaseFormatStyles.html">BaseFormatStyles</a></dt>
+    <dd><p>Parsing styles.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.buffers.operationstatus">OperationStatus</a></dt>
+    <dd><p>An <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.buffers.operationstatus">OperationStatus</a> describing the outcome.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+  <h4 class="section" id="Bodu_Text_Encoding_Base62_DecodeFromUtf8_System_ReadOnlySpan_System_Byte__System_Span_System_Byte__System_Int32__System_Int32__Bodu_Text_Encoding_BaseFormatStyles__remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>The whole of <code class="paramref">source</code> is decoded as one input, so <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.buffers.operationstatus#system-buffers-operationstatus-needmoredata">NeedMoreData</a>
+is never returned, and the result is all or nothing: on <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.buffers.operationstatus#system-buffers-operationstatus-invaliddata">InvalidData</a> or
+<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.buffers.operationstatus#system-buffers-operationstatus-destinationtoosmall">DestinationTooSmall</a> nothing is consumed or written. A byte from <code>0x80</code> up,
+which UTF-8 uses only within multi-byte sequences, is outside the alphabet and yields
+<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.buffers.operationstatus#system-buffers-operationstatus-invaliddata">InvalidData</a>.</p>
+</div>
+
+
+
+  </section>
+
+
+  <a id="Bodu_Text_Encoding_Base62_DecodeGuid_" data-uid="Bodu.Text.Encoding.Base62.DecodeGuid*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Encoding_Base62_DecodeGuid_System_ReadOnlySpan_System_Char__Bodu_Text_Encoding_BaseFormatStyles_" data-uid="Bodu.Text.Encoding.Base62.DecodeGuid(System.ReadOnlySpan{System.Char},Bodu.Text.Encoding.BaseFormatStyles)">
+  DecodeGuid(ReadOnlySpan&lt;char&gt;, BaseFormatStyles)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Guid.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Decodes a Base62 representation of a <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.guid">Guid</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static Guid DecodeGuid(ReadOnlySpan&lt;char&gt; source, BaseFormatStyles styles = BaseFormatStyles.None)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>source</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.readonlyspan-1">ReadOnlySpan</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.char">char</a>&gt;</dt>
+    <dd><p>The Base62 characters.</p>
+</dd>
+    <dt><code>styles</code> <a class="xref" href="Bodu.Text.Encoding.BaseFormatStyles.html">BaseFormatStyles</a></dt>
+    <dd><p>Parsing styles.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.guid">Guid</a></dt>
+    <dd><p>The decoded <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.guid">Guid</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+  <h4 class="section">Exceptions</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.formatexception">FormatException</a></dt>
+    <dd><p>Thrown when the input is not valid or does not decode to exactly 16 bytes.</p>
+</dd>
+  </dl>
+
+
+  </section>
+
+
   <a id="Bodu_Text_Encoding_Base62_Encode_" data-uid="Bodu.Text.Encoding.Base62.Encode*"></a>
 
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Encoding_Base62_Encode_System_Byte___" data-uid="Bodu.Text.Encoding.Base62.Encode(System.Byte[])">
   Encode(byte[])
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.Encode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Encode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -420,7 +534,7 @@ bound on the decoder's quadratic cost).</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Encoding_Base62_Encode_System_Byte___System_Int32_System_Int32_" data-uid="Bodu.Text.Encoding.Base62.Encode(System.Byte[],System.Int32,System.Int32)">
   Encode(byte[], int, int)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.Encode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Encode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -480,9 +594,53 @@ available range of <code class="paramref">bytes</code>.</p>
   <a id="Bodu_Text_Encoding_Base62_Encode_" data-uid="Bodu.Text.Encoding.Base62.Encode*"></a>
 
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Encoding_Base62_Encode_System_Guid_" data-uid="Bodu.Text.Encoding.Base62.Encode(System.Guid)">
+  Encode(Guid)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Guid.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Encodes the byte representation of <code class="paramref">value</code> as a Base62 string. Typical output is 22 characters
+(the radix-62 representation of 16 bytes), though leading zero bytes add one character each.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static string Encode(Guid value)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>value</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.guid">Guid</a></dt>
+    <dd><p>The <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.guid">Guid</a> to encode.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></dt>
+    <dd><p>A Base62 string of the GUID bytes, in the mixed-endian layout of <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.guid.trywritebytes#system-guid-trywritebytes(system-span((system-byte)))">TryWriteBytes(Span&lt;byte&gt;)</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+  </section>
+
+
+  <a id="Bodu_Text_Encoding_Base62_Encode_" data-uid="Bodu.Text.Encoding.Base62.Encode*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Encoding_Base62_Encode_System_ReadOnlySpan_System_Byte__" data-uid="Bodu.Text.Encoding.Base62.Encode(System.ReadOnlySpan{System.Byte})">
   Encode(ReadOnlySpan&lt;byte&gt;)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.Encode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Encode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -523,9 +681,62 @@ available range of <code class="paramref">bytes</code>.</p>
   <a id="Bodu_Text_Encoding_Base62_Encode_" data-uid="Bodu.Text.Encoding.Base62.Encode*"></a>
 
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Encoding_Base62_Encode_System_ReadOnlySpan_System_Byte__System_Buffers_IBufferWriter_System_Char__" data-uid="Bodu.Text.Encoding.Base62.Encode(System.ReadOnlySpan{System.Byte},System.Buffers.IBufferWriter{System.Char})">
+  Encode(ReadOnlySpan&lt;byte&gt;, IBufferWriter&lt;char&gt;)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.BufferWriter.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Encodes <code class="paramref">source</code> as Base62 characters into <code class="paramref">writer</code>, for pipelines and other
+<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.buffers.ibufferwriter-1">IBufferWriter&lt;T&gt;</a>-based scenarios.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static int Encode(ReadOnlySpan&lt;byte&gt; source, IBufferWriter&lt;char&gt; writer)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>source</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.readonlyspan-1">ReadOnlySpan</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.byte">byte</a>&gt;</dt>
+    <dd><p>The bytes to encode.</p>
+</dd>
+    <dt><code>writer</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.buffers.ibufferwriter-1">IBufferWriter</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.char">char</a>&gt;</dt>
+    <dd><p>The buffer writer that receives the encoded characters.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></dt>
+    <dd><p>The number of characters written.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+  <h4 class="section">Exceptions</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></dt>
+    <dd><p>Thrown when <code class="paramref">writer</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</dd>
+  </dl>
+
+
+  </section>
+
+
+  <a id="Bodu_Text_Encoding_Base62_Encode_" data-uid="Bodu.Text.Encoding.Base62.Encode*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Encoding_Base62_Encode_System_ReadOnlySpan_System_Byte__System_Span_System_Char__" data-uid="Bodu.Text.Encoding.Base62.Encode(System.ReadOnlySpan{System.Byte},System.Span{System.Char})">
   Encode(ReadOnlySpan&lt;byte&gt;, Span&lt;char&gt;)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.Encode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Encode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -572,12 +783,108 @@ available range of <code class="paramref">bytes</code>.</p>
   </section>
 
 
+  <a id="Bodu_Text_Encoding_Base62_EncodeToUtf8_" data-uid="Bodu.Text.Encoding.Base62.EncodeToUtf8*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Encoding_Base62_EncodeToUtf8_System_ReadOnlySpan_System_Byte__" data-uid="Bodu.Text.Encoding.Base62.EncodeToUtf8(System.ReadOnlySpan{System.Byte})">
+  EncodeToUtf8(ReadOnlySpan&lt;byte&gt;)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Utf8.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Encodes <code class="paramref">source</code> as UTF-8 Base62 text.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static byte[] EncodeToUtf8(ReadOnlySpan&lt;byte&gt; source)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>source</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.readonlyspan-1">ReadOnlySpan</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.byte">byte</a>&gt;</dt>
+    <dd><p>The bytes to encode.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.byte">byte</a>[]</dt>
+    <dd><p>The UTF-8 Base62 text, or an empty array for empty input.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+  </section>
+
+
+  <a id="Bodu_Text_Encoding_Base62_EncodeToUtf8_" data-uid="Bodu.Text.Encoding.Base62.EncodeToUtf8*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Encoding_Base62_EncodeToUtf8_System_ReadOnlySpan_System_Byte__System_Buffers_IBufferWriter_System_Byte__" data-uid="Bodu.Text.Encoding.Base62.EncodeToUtf8(System.ReadOnlySpan{System.Byte},System.Buffers.IBufferWriter{System.Byte})">
+  EncodeToUtf8(ReadOnlySpan&lt;byte&gt;, IBufferWriter&lt;byte&gt;)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.BufferWriter.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Encodes <code class="paramref">source</code> as UTF-8 Base62 text into <code class="paramref">writer</code>, for pipelines and other
+<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.buffers.ibufferwriter-1">IBufferWriter&lt;T&gt;</a>-based scenarios.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static int EncodeToUtf8(ReadOnlySpan&lt;byte&gt; source, IBufferWriter&lt;byte&gt; writer)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>source</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.readonlyspan-1">ReadOnlySpan</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.byte">byte</a>&gt;</dt>
+    <dd><p>The bytes to encode.</p>
+</dd>
+    <dt><code>writer</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.buffers.ibufferwriter-1">IBufferWriter</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.byte">byte</a>&gt;</dt>
+    <dd><p>The buffer writer that receives the UTF-8 bytes.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></dt>
+    <dd><p>The number of UTF-8 bytes written.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+  <h4 class="section">Exceptions</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></dt>
+    <dd><p>Thrown when <code class="paramref">writer</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</dd>
+  </dl>
+
+
+  </section>
+
+
   <a id="Bodu_Text_Encoding_Base62_GetMaxDecodedLength_" data-uid="Bodu.Text.Encoding.Base62.GetMaxDecodedLength*"></a>
 
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Encoding_Base62_GetMaxDecodedLength_System_Int32_" data-uid="Bodu.Text.Encoding.Base62.GetMaxDecodedLength(System.Int32)">
   GetMaxDecodedLength(int)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -610,6 +917,11 @@ produce.</p>
 
 
 
+  <h4 class="section" id="Bodu_Text_Encoding_Base62_GetMaxDecodedLength_System_Int32__remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>No character decodes to more than one byte, and each leading <code>0</code> decodes to exactly one zero byte, so the
+bound is <code class="paramref">charCount</code> itself: it is reached by input made only of zeros. Input without leading
+zeros decodes to about 0.744 bytes per character.</p>
+</div>
 
   <h4 class="section">Exceptions</h4>
   <dl class="parameters">
@@ -627,7 +939,7 @@ produce.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Encoding_Base62_GetMaxEncodedLength_System_Int32_" data-uid="Bodu.Text.Encoding.Base62.GetMaxEncodedLength(System.Int32)">
   GetMaxEncodedLength(int)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -681,7 +993,7 @@ the result of <a class="xref" href="Bodu.Text.Encoding.Base62.html#Bodu_Text_Enc
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Encoding_Base62_IsBase62Digit_System_Char_" data-uid="Bodu.Text.Encoding.Base62.IsBase62Digit(System.Char)">
   IsBase62Digit(char)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -724,7 +1036,7 @@ the result of <a class="xref" href="Bodu.Text.Encoding.Base62.html#Bodu_Text_Enc
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Encoding_Base62_IsValid_System_ReadOnlySpan_System_Char__Bodu_Text_Encoding_BaseFormatStyles_" data-uid="Bodu.Text.Encoding.Base62.IsValid(System.ReadOnlySpan{System.Char},Bodu.Text.Encoding.BaseFormatStyles)">
   IsValid(ReadOnlySpan&lt;char&gt;, BaseFormatStyles)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -771,7 +1083,7 @@ alphabet; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Encoding_Base62_TryDecode_System_ReadOnlySpan_System_Char__System_Span_System_Byte__System_Int32__Bodu_Text_Encoding_BaseFormatStyles_" data-uid="Bodu.Text.Encoding.Base62.TryDecode(System.ReadOnlySpan{System.Char},System.Span{System.Byte},System.Int32@,Bodu.Text.Encoding.BaseFormatStyles)">
   TryDecode(ReadOnlySpan&lt;char&gt;, Span&lt;byte&gt;, out int, BaseFormatStyles)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.Decode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Decode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -819,12 +1131,61 @@ characters, or the destination is too small.</p>
   </section>
 
 
+  <a id="Bodu_Text_Encoding_Base62_TryDecodeGuid_" data-uid="Bodu.Text.Encoding.Base62.TryDecodeGuid*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Encoding_Base62_TryDecodeGuid_System_ReadOnlySpan_System_Char__System_Guid__Bodu_Text_Encoding_BaseFormatStyles_" data-uid="Bodu.Text.Encoding.Base62.TryDecodeGuid(System.ReadOnlySpan{System.Char},System.Guid@,Bodu.Text.Encoding.BaseFormatStyles)">
+  TryDecodeGuid(ReadOnlySpan&lt;char&gt;, out Guid, BaseFormatStyles)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Guid.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Attempts to decode a Base62 representation of a <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.guid">Guid</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool TryDecodeGuid(ReadOnlySpan&lt;char&gt; source, out Guid value, BaseFormatStyles styles = BaseFormatStyles.None)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>source</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.readonlyspan-1">ReadOnlySpan</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.char">char</a>&gt;</dt>
+    <dd><p>The Base62 characters.</p>
+</dd>
+    <dt><code>value</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.guid">Guid</a></dt>
+    <dd><p>When this method returns, contains the decoded <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.guid">Guid</a>, or <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.guid.empty">Empty</a> on failure.</p>
+</dd>
+    <dt><code>styles</code> <a class="xref" href="Bodu.Text.Encoding.BaseFormatStyles.html">BaseFormatStyles</a></dt>
+    <dd><p>Parsing styles.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when the input decodes to exactly 16 bytes; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+  </section>
+
+
   <a id="Bodu_Text_Encoding_Base62_TryEncode_" data-uid="Bodu.Text.Encoding.Base62.TryEncode*"></a>
 
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Encoding_Base62_TryEncode_System_ReadOnlySpan_System_Byte__System_Span_System_Char__System_Int32__" data-uid="Bodu.Text.Encoding.Base62.TryEncode(System.ReadOnlySpan{System.Byte},System.Span{System.Char},System.Int32@)">
   TryEncode(ReadOnlySpan&lt;byte&gt;, Span&lt;char&gt;, out int)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/76abdd27524f59853bd1b994bbf1f2c0e67b62d6/Bodu.Text.Encoding/src/Text.Encoding/Base62.Encode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Encode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -868,6 +1229,55 @@ characters, or the destination is too small.</p>
   </section>
 
 
+  <a id="Bodu_Text_Encoding_Base62_TryEncodeToUtf8_" data-uid="Bodu.Text.Encoding.Base62.TryEncodeToUtf8*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Encoding_Base62_TryEncodeToUtf8_System_ReadOnlySpan_System_Byte__System_Span_System_Byte__System_Int32__" data-uid="Bodu.Text.Encoding.Base62.TryEncodeToUtf8(System.ReadOnlySpan{System.Byte},System.Span{System.Byte},System.Int32@)">
+  TryEncodeToUtf8(ReadOnlySpan&lt;byte&gt;, Span&lt;byte&gt;, out int)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/712880ababa72c74b322b716301484f3d6de5b78/Bodu.Text.Encoding/src/Text.Encoding/Base62.Utf8.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Attempts to encode <code class="paramref">source</code> as UTF-8 Base62 text into <code class="paramref">destination</code>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool TryEncodeToUtf8(ReadOnlySpan&lt;byte&gt; source, Span&lt;byte&gt; destination, out int bytesWritten)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>source</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.readonlyspan-1">ReadOnlySpan</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.byte">byte</a>&gt;</dt>
+    <dd><p>The bytes to encode.</p>
+</dd>
+    <dt><code>destination</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.span-1">Span</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.byte">byte</a>&gt;</dt>
+    <dd><p>The span that receives the UTF-8 text.</p>
+</dd>
+    <dt><code>bytesWritten</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></dt>
+    <dd><p>When this method returns, contains the number of bytes written, or <code>0</code> on failure.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> on success; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> when <code class="paramref">destination</code> is too small.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+  </section>
+
+
   <h2 id="appliesto" class="bodu-applies-to-heading">Applies to</h2>
   <table class="table bodu-applies-to" data-bodu-frameworks="net8.0 net10.0">
     <thead>
@@ -895,7 +1305,7 @@ characters, or the destination is too small.</p>
     <footer class="border-top text-secondary">
       <div class="container-xxl">
         <div class="flex-fill">
-          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.3.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 76abdd2 · Built: 2026-11-22 (UTC)</span>
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 712880a · Built: 2026-12-04 (UTC)</span>
         </div>
       </div>
     </footer>

@@ -58047,6 +58047,30 @@ references:
   fullName.vb: Bodu.Financial.FinancialOptions.New
   nameWithType: FinancialOptions.FinancialOptions
   nameWithType.vb: FinancialOptions.New
+- uid: Bodu.Financial.FinancialOptions.DefaultMonetaryContext
+  name: DefaultMonetaryContext
+  href: api/Bodu.Financial.FinancialOptions.html#Bodu_Financial_FinancialOptions_DefaultMonetaryContext
+  commentId: P:Bodu.Financial.FinancialOptions.DefaultMonetaryContext
+  fullName: Bodu.Financial.FinancialOptions.DefaultMonetaryContext
+  nameWithType: FinancialOptions.DefaultMonetaryContext
+- uid: Bodu.Financial.FinancialOptions.DefaultMonetaryContext*
+  name: DefaultMonetaryContext
+  href: api/Bodu.Financial.FinancialOptions.html#Bodu_Financial_FinancialOptions_DefaultMonetaryContext_
+  commentId: Overload:Bodu.Financial.FinancialOptions.DefaultMonetaryContext
+  fullName: Bodu.Financial.FinancialOptions.DefaultMonetaryContext
+  nameWithType: FinancialOptions.DefaultMonetaryContext
+- uid: Bodu.Financial.FinancialOptions.MonetaryContexts
+  name: MonetaryContexts
+  href: api/Bodu.Financial.FinancialOptions.html#Bodu_Financial_FinancialOptions_MonetaryContexts
+  commentId: P:Bodu.Financial.FinancialOptions.MonetaryContexts
+  fullName: Bodu.Financial.FinancialOptions.MonetaryContexts
+  nameWithType: FinancialOptions.MonetaryContexts
+- uid: Bodu.Financial.FinancialOptions.MonetaryContexts*
+  name: MonetaryContexts
+  href: api/Bodu.Financial.FinancialOptions.html#Bodu_Financial_FinancialOptions_MonetaryContexts_
+  commentId: Overload:Bodu.Financial.FinancialOptions.MonetaryContexts
+  fullName: Bodu.Financial.FinancialOptions.MonetaryContexts
+  nameWithType: FinancialOptions.MonetaryContexts
 - uid: Bodu.Financial.FinancialServiceBuilderExtensions
   name: FinancialServiceBuilderExtensions
   href: api/Bodu.Financial.FinancialServiceBuilderExtensions.html
@@ -58143,6 +58167,54 @@ references:
   commentId: Overload:Bodu.Financial.IFinancialServiceBuilder.Services
   fullName: Bodu.Financial.IFinancialServiceBuilder.Services
   nameWithType: IFinancialServiceBuilder.Services
+- uid: Bodu.Financial.IMonetaryContextResolver
+  name: IMonetaryContextResolver
+  href: api/Bodu.Financial.IMonetaryContextResolver.html
+  commentId: T:Bodu.Financial.IMonetaryContextResolver
+  fullName: Bodu.Financial.IMonetaryContextResolver
+  nameWithType: IMonetaryContextResolver
+- uid: Bodu.Financial.IMonetaryContextResolver.Default
+  name: Default
+  href: api/Bodu.Financial.IMonetaryContextResolver.html#Bodu_Financial_IMonetaryContextResolver_Default
+  commentId: P:Bodu.Financial.IMonetaryContextResolver.Default
+  fullName: Bodu.Financial.IMonetaryContextResolver.Default
+  nameWithType: IMonetaryContextResolver.Default
+- uid: Bodu.Financial.IMonetaryContextResolver.Default*
+  name: Default
+  href: api/Bodu.Financial.IMonetaryContextResolver.html#Bodu_Financial_IMonetaryContextResolver_Default_
+  commentId: Overload:Bodu.Financial.IMonetaryContextResolver.Default
+  fullName: Bodu.Financial.IMonetaryContextResolver.Default
+  nameWithType: IMonetaryContextResolver.Default
+- uid: Bodu.Financial.IMonetaryContextResolver.Get(System.String)
+  name: Get(string)
+  href: api/Bodu.Financial.IMonetaryContextResolver.html#Bodu_Financial_IMonetaryContextResolver_Get_System_String_
+  commentId: M:Bodu.Financial.IMonetaryContextResolver.Get(System.String)
+  name.vb: Get(String)
+  fullName: Bodu.Financial.IMonetaryContextResolver.Get(string)
+  fullName.vb: Bodu.Financial.IMonetaryContextResolver.Get(String)
+  nameWithType: IMonetaryContextResolver.Get(string)
+  nameWithType.vb: IMonetaryContextResolver.Get(String)
+- uid: Bodu.Financial.IMonetaryContextResolver.Get*
+  name: Get
+  href: api/Bodu.Financial.IMonetaryContextResolver.html#Bodu_Financial_IMonetaryContextResolver_Get_
+  commentId: Overload:Bodu.Financial.IMonetaryContextResolver.Get
+  fullName: Bodu.Financial.IMonetaryContextResolver.Get
+  nameWithType: IMonetaryContextResolver.Get
+- uid: Bodu.Financial.IMonetaryContextResolver.TryGet(System.String,Bodu.Financial.MonetaryContext@)
+  name: TryGet(string, out MonetaryContext?)
+  href: api/Bodu.Financial.IMonetaryContextResolver.html#Bodu_Financial_IMonetaryContextResolver_TryGet_System_String_Bodu_Financial_MonetaryContext__
+  commentId: M:Bodu.Financial.IMonetaryContextResolver.TryGet(System.String,Bodu.Financial.MonetaryContext@)
+  name.vb: TryGet(String, MonetaryContext)
+  fullName: Bodu.Financial.IMonetaryContextResolver.TryGet(string, out Bodu.Financial.MonetaryContext?)
+  fullName.vb: Bodu.Financial.IMonetaryContextResolver.TryGet(String, Bodu.Financial.MonetaryContext)
+  nameWithType: IMonetaryContextResolver.TryGet(string, out MonetaryContext?)
+  nameWithType.vb: IMonetaryContextResolver.TryGet(String, MonetaryContext)
+- uid: Bodu.Financial.IMonetaryContextResolver.TryGet*
+  name: TryGet
+  href: api/Bodu.Financial.IMonetaryContextResolver.html#Bodu_Financial_IMonetaryContextResolver_TryGet_
+  commentId: Overload:Bodu.Financial.IMonetaryContextResolver.TryGet
+  fullName: Bodu.Financial.IMonetaryContextResolver.TryGet
+  nameWithType: IMonetaryContextResolver.TryGet
 - uid: Bodu.Financial.IRoundingStrategy
   name: IRoundingStrategy
   href: api/Bodu.Financial.IRoundingStrategy.html
@@ -58461,6 +58533,156 @@ references:
   fullName.vb: Bodu.Financial.MonetaryContext.<>
   nameWithType: MonetaryContext.operator !=
   nameWithType.vb: MonetaryContext.<>
+- uid: Bodu.Financial.MonetaryContextOptions
+  name: MonetaryContextOptions
+  href: api/Bodu.Financial.MonetaryContextOptions.html
+  commentId: T:Bodu.Financial.MonetaryContextOptions
+  fullName: Bodu.Financial.MonetaryContextOptions
+  nameWithType: MonetaryContextOptions
+- uid: Bodu.Financial.MonetaryContextOptions.#ctor
+  name: MonetaryContextOptions()
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions__ctor
+  commentId: M:Bodu.Financial.MonetaryContextOptions.#ctor
+  name.vb: New()
+  fullName: Bodu.Financial.MonetaryContextOptions.MonetaryContextOptions()
+  fullName.vb: Bodu.Financial.MonetaryContextOptions.New()
+  nameWithType: MonetaryContextOptions.MonetaryContextOptions()
+  nameWithType.vb: MonetaryContextOptions.New()
+- uid: Bodu.Financial.MonetaryContextOptions.#ctor*
+  name: MonetaryContextOptions
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions__ctor_
+  commentId: Overload:Bodu.Financial.MonetaryContextOptions.#ctor
+  name.vb: New
+  fullName: Bodu.Financial.MonetaryContextOptions.MonetaryContextOptions
+  fullName.vb: Bodu.Financial.MonetaryContextOptions.New
+  nameWithType: MonetaryContextOptions.MonetaryContextOptions
+  nameWithType.vb: MonetaryContextOptions.New
+- uid: Bodu.Financial.MonetaryContextOptions.Allocation
+  name: Allocation
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_Allocation
+  commentId: P:Bodu.Financial.MonetaryContextOptions.Allocation
+  fullName: Bodu.Financial.MonetaryContextOptions.Allocation
+  nameWithType: MonetaryContextOptions.Allocation
+- uid: Bodu.Financial.MonetaryContextOptions.Allocation*
+  name: Allocation
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_Allocation_
+  commentId: Overload:Bodu.Financial.MonetaryContextOptions.Allocation
+  fullName: Bodu.Financial.MonetaryContextOptions.Allocation
+  nameWithType: MonetaryContextOptions.Allocation
+- uid: Bodu.Financial.MonetaryContextOptions.CashRounding
+  name: CashRounding
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_CashRounding
+  commentId: P:Bodu.Financial.MonetaryContextOptions.CashRounding
+  fullName: Bodu.Financial.MonetaryContextOptions.CashRounding
+  nameWithType: MonetaryContextOptions.CashRounding
+- uid: Bodu.Financial.MonetaryContextOptions.CashRounding*
+  name: CashRounding
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_CashRounding_
+  commentId: Overload:Bodu.Financial.MonetaryContextOptions.CashRounding
+  fullName: Bodu.Financial.MonetaryContextOptions.CashRounding
+  nameWithType: MonetaryContextOptions.CashRounding
+- uid: Bodu.Financial.MonetaryContextOptions.ConversionRounding
+  name: ConversionRounding
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_ConversionRounding
+  commentId: P:Bodu.Financial.MonetaryContextOptions.ConversionRounding
+  fullName: Bodu.Financial.MonetaryContextOptions.ConversionRounding
+  nameWithType: MonetaryContextOptions.ConversionRounding
+- uid: Bodu.Financial.MonetaryContextOptions.ConversionRounding*
+  name: ConversionRounding
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_ConversionRounding_
+  commentId: Overload:Bodu.Financial.MonetaryContextOptions.ConversionRounding
+  fullName: Bodu.Financial.MonetaryContextOptions.ConversionRounding
+  nameWithType: MonetaryContextOptions.ConversionRounding
+- uid: Bodu.Financial.MonetaryContextOptions.CustomScale
+  name: CustomScale
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_CustomScale
+  commentId: P:Bodu.Financial.MonetaryContextOptions.CustomScale
+  fullName: Bodu.Financial.MonetaryContextOptions.CustomScale
+  nameWithType: MonetaryContextOptions.CustomScale
+- uid: Bodu.Financial.MonetaryContextOptions.CustomScale*
+  name: CustomScale
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_CustomScale_
+  commentId: Overload:Bodu.Financial.MonetaryContextOptions.CustomScale
+  fullName: Bodu.Financial.MonetaryContextOptions.CustomScale
+  nameWithType: MonetaryContextOptions.CustomScale
+- uid: Bodu.Financial.MonetaryContextOptions.Rounding
+  name: Rounding
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_Rounding
+  commentId: P:Bodu.Financial.MonetaryContextOptions.Rounding
+  fullName: Bodu.Financial.MonetaryContextOptions.Rounding
+  nameWithType: MonetaryContextOptions.Rounding
+- uid: Bodu.Financial.MonetaryContextOptions.Rounding*
+  name: Rounding
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_Rounding_
+  commentId: Overload:Bodu.Financial.MonetaryContextOptions.Rounding
+  fullName: Bodu.Financial.MonetaryContextOptions.Rounding
+  nameWithType: MonetaryContextOptions.Rounding
+- uid: Bodu.Financial.MonetaryContextOptions.ScalePolicy
+  name: ScalePolicy
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_ScalePolicy
+  commentId: P:Bodu.Financial.MonetaryContextOptions.ScalePolicy
+  fullName: Bodu.Financial.MonetaryContextOptions.ScalePolicy
+  nameWithType: MonetaryContextOptions.ScalePolicy
+- uid: Bodu.Financial.MonetaryContextOptions.ScalePolicy*
+  name: ScalePolicy
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_ScalePolicy_
+  commentId: Overload:Bodu.Financial.MonetaryContextOptions.ScalePolicy
+  fullName: Bodu.Financial.MonetaryContextOptions.ScalePolicy
+  nameWithType: MonetaryContextOptions.ScalePolicy
+- uid: Bodu.Financial.MonetaryContextOptions.ToMonetaryContext
+  name: ToMonetaryContext()
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_ToMonetaryContext
+  commentId: M:Bodu.Financial.MonetaryContextOptions.ToMonetaryContext
+  fullName: Bodu.Financial.MonetaryContextOptions.ToMonetaryContext()
+  nameWithType: MonetaryContextOptions.ToMonetaryContext()
+- uid: Bodu.Financial.MonetaryContextOptions.ToMonetaryContext*
+  name: ToMonetaryContext
+  href: api/Bodu.Financial.MonetaryContextOptions.html#Bodu_Financial_MonetaryContextOptions_ToMonetaryContext_
+  commentId: Overload:Bodu.Financial.MonetaryContextOptions.ToMonetaryContext
+  fullName: Bodu.Financial.MonetaryContextOptions.ToMonetaryContext
+  nameWithType: MonetaryContextOptions.ToMonetaryContext
+- uid: Bodu.Financial.MonetaryRoundingMode
+  name: MonetaryRoundingMode
+  href: api/Bodu.Financial.MonetaryRoundingMode.html
+  commentId: T:Bodu.Financial.MonetaryRoundingMode
+  fullName: Bodu.Financial.MonetaryRoundingMode
+  nameWithType: MonetaryRoundingMode
+- uid: Bodu.Financial.MonetaryRoundingMode.AwayFromZero
+  name: AwayFromZero
+  href: api/Bodu.Financial.MonetaryRoundingMode.html#Bodu_Financial_MonetaryRoundingMode_AwayFromZero
+  commentId: F:Bodu.Financial.MonetaryRoundingMode.AwayFromZero
+  fullName: Bodu.Financial.MonetaryRoundingMode.AwayFromZero
+  nameWithType: MonetaryRoundingMode.AwayFromZero
+- uid: Bodu.Financial.MonetaryRoundingMode.Stochastic
+  name: Stochastic
+  href: api/Bodu.Financial.MonetaryRoundingMode.html#Bodu_Financial_MonetaryRoundingMode_Stochastic
+  commentId: F:Bodu.Financial.MonetaryRoundingMode.Stochastic
+  fullName: Bodu.Financial.MonetaryRoundingMode.Stochastic
+  nameWithType: MonetaryRoundingMode.Stochastic
+- uid: Bodu.Financial.MonetaryRoundingMode.ToEven
+  name: ToEven
+  href: api/Bodu.Financial.MonetaryRoundingMode.html#Bodu_Financial_MonetaryRoundingMode_ToEven
+  commentId: F:Bodu.Financial.MonetaryRoundingMode.ToEven
+  fullName: Bodu.Financial.MonetaryRoundingMode.ToEven
+  nameWithType: MonetaryRoundingMode.ToEven
+- uid: Bodu.Financial.MonetaryRoundingMode.ToNegativeInfinity
+  name: ToNegativeInfinity
+  href: api/Bodu.Financial.MonetaryRoundingMode.html#Bodu_Financial_MonetaryRoundingMode_ToNegativeInfinity
+  commentId: F:Bodu.Financial.MonetaryRoundingMode.ToNegativeInfinity
+  fullName: Bodu.Financial.MonetaryRoundingMode.ToNegativeInfinity
+  nameWithType: MonetaryRoundingMode.ToNegativeInfinity
+- uid: Bodu.Financial.MonetaryRoundingMode.ToPositiveInfinity
+  name: ToPositiveInfinity
+  href: api/Bodu.Financial.MonetaryRoundingMode.html#Bodu_Financial_MonetaryRoundingMode_ToPositiveInfinity
+  commentId: F:Bodu.Financial.MonetaryRoundingMode.ToPositiveInfinity
+  fullName: Bodu.Financial.MonetaryRoundingMode.ToPositiveInfinity
+  nameWithType: MonetaryRoundingMode.ToPositiveInfinity
+- uid: Bodu.Financial.MonetaryRoundingMode.ToZero
+  name: ToZero
+  href: api/Bodu.Financial.MonetaryRoundingMode.html#Bodu_Financial_MonetaryRoundingMode_ToZero
+  commentId: F:Bodu.Financial.MonetaryRoundingMode.ToZero
+  fullName: Bodu.Financial.MonetaryRoundingMode.ToZero
+  nameWithType: MonetaryRoundingMode.ToZero
 - uid: Bodu.Financial.Money
   name: Money
   href: api/Bodu.Financial.Money.html
@@ -78540,6 +78762,30 @@ references:
   commentId: Overload:Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.GetHashCode
   fullName: Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.GetHashCode
   nameWithType: NotableDateValidationDiagnostic.GetHashCode
+- uid: Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.LineNumber
+  name: LineNumber
+  href: api/Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.html#Bodu_Globalization_Calendar_NotableDateValidationDiagnostic_LineNumber
+  commentId: P:Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.LineNumber
+  fullName: Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.LineNumber
+  nameWithType: NotableDateValidationDiagnostic.LineNumber
+- uid: Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.LineNumber*
+  name: LineNumber
+  href: api/Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.html#Bodu_Globalization_Calendar_NotableDateValidationDiagnostic_LineNumber_
+  commentId: Overload:Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.LineNumber
+  fullName: Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.LineNumber
+  nameWithType: NotableDateValidationDiagnostic.LineNumber
+- uid: Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.LinePosition
+  name: LinePosition
+  href: api/Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.html#Bodu_Globalization_Calendar_NotableDateValidationDiagnostic_LinePosition
+  commentId: P:Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.LinePosition
+  fullName: Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.LinePosition
+  nameWithType: NotableDateValidationDiagnostic.LinePosition
+- uid: Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.LinePosition*
+  name: LinePosition
+  href: api/Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.html#Bodu_Globalization_Calendar_NotableDateValidationDiagnostic_LinePosition_
+  commentId: Overload:Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.LinePosition
+  fullName: Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.LinePosition
+  nameWithType: NotableDateValidationDiagnostic.LinePosition
 - uid: Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.Message
   name: Message
   href: api/Bodu.Globalization.Calendar.NotableDateValidationDiagnostic.html#Bodu_Globalization_Calendar_NotableDateValidationDiagnostic_Message
@@ -137474,6 +137720,42 @@ references:
   commentId: Overload:Bodu.Text.Delimited.Reader.DelimitedReaderOptions.TrimFields
   fullName: Bodu.Text.Delimited.Reader.DelimitedReaderOptions.TrimFields
   nameWithType: DelimitedReaderOptions.TrimFields
+- uid: Bodu.Text.Delimited.Reader.DelimitedReaderState
+  name: DelimitedReaderState
+  href: api/Bodu.Text.Delimited.Reader.DelimitedReaderState.html
+  commentId: T:Bodu.Text.Delimited.Reader.DelimitedReaderState
+  fullName: Bodu.Text.Delimited.Reader.DelimitedReaderState
+  nameWithType: DelimitedReaderState
+- uid: Bodu.Text.Delimited.Reader.DelimitedReaderState.#ctor(Bodu.Text.Delimited.Reader.DelimitedReaderOptions)
+  name: DelimitedReaderState(DelimitedReaderOptions)
+  href: api/Bodu.Text.Delimited.Reader.DelimitedReaderState.html#Bodu_Text_Delimited_Reader_DelimitedReaderState__ctor_Bodu_Text_Delimited_Reader_DelimitedReaderOptions_
+  commentId: M:Bodu.Text.Delimited.Reader.DelimitedReaderState.#ctor(Bodu.Text.Delimited.Reader.DelimitedReaderOptions)
+  name.vb: New(DelimitedReaderOptions)
+  fullName: Bodu.Text.Delimited.Reader.DelimitedReaderState.DelimitedReaderState(Bodu.Text.Delimited.Reader.DelimitedReaderOptions)
+  fullName.vb: Bodu.Text.Delimited.Reader.DelimitedReaderState.New(Bodu.Text.Delimited.Reader.DelimitedReaderOptions)
+  nameWithType: DelimitedReaderState.DelimitedReaderState(DelimitedReaderOptions)
+  nameWithType.vb: DelimitedReaderState.New(DelimitedReaderOptions)
+- uid: Bodu.Text.Delimited.Reader.DelimitedReaderState.#ctor*
+  name: DelimitedReaderState
+  href: api/Bodu.Text.Delimited.Reader.DelimitedReaderState.html#Bodu_Text_Delimited_Reader_DelimitedReaderState__ctor_
+  commentId: Overload:Bodu.Text.Delimited.Reader.DelimitedReaderState.#ctor
+  name.vb: New
+  fullName: Bodu.Text.Delimited.Reader.DelimitedReaderState.DelimitedReaderState
+  fullName.vb: Bodu.Text.Delimited.Reader.DelimitedReaderState.New
+  nameWithType: DelimitedReaderState.DelimitedReaderState
+  nameWithType.vb: DelimitedReaderState.New
+- uid: Bodu.Text.Delimited.Reader.DelimitedReaderState.Options
+  name: Options
+  href: api/Bodu.Text.Delimited.Reader.DelimitedReaderState.html#Bodu_Text_Delimited_Reader_DelimitedReaderState_Options
+  commentId: P:Bodu.Text.Delimited.Reader.DelimitedReaderState.Options
+  fullName: Bodu.Text.Delimited.Reader.DelimitedReaderState.Options
+  nameWithType: DelimitedReaderState.Options
+- uid: Bodu.Text.Delimited.Reader.DelimitedReaderState.Options*
+  name: Options
+  href: api/Bodu.Text.Delimited.Reader.DelimitedReaderState.html#Bodu_Text_Delimited_Reader_DelimitedReaderState_Options_
+  commentId: Overload:Bodu.Text.Delimited.Reader.DelimitedReaderState.Options
+  fullName: Bodu.Text.Delimited.Reader.DelimitedReaderState.Options
+  nameWithType: DelimitedReaderState.Options
 - uid: Bodu.Text.Delimited.Reader.Utf8DelimitedReader
   name: Utf8DelimitedReader
   href: api/Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html
@@ -137498,6 +137780,15 @@ references:
   fullName.vb: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.New(System.ReadOnlySpan(Of Byte), Bodu.Text.Delimited.Reader.DelimitedReaderOptions)
   nameWithType: Utf8DelimitedReader.Utf8DelimitedReader(ReadOnlySpan<byte>, DelimitedReaderOptions)
   nameWithType.vb: Utf8DelimitedReader.New(ReadOnlySpan(Of Byte), DelimitedReaderOptions)
+- uid: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.#ctor(System.ReadOnlySpan{System.Byte},System.Boolean,Bodu.Text.Delimited.Reader.DelimitedReaderState)
+  name: Utf8DelimitedReader(ReadOnlySpan<byte>, bool, DelimitedReaderState)
+  href: api/Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader__ctor_System_ReadOnlySpan_System_Byte__System_Boolean_Bodu_Text_Delimited_Reader_DelimitedReaderState_
+  commentId: M:Bodu.Text.Delimited.Reader.Utf8DelimitedReader.#ctor(System.ReadOnlySpan{System.Byte},System.Boolean,Bodu.Text.Delimited.Reader.DelimitedReaderState)
+  name.vb: New(ReadOnlySpan(Of Byte), Boolean, DelimitedReaderState)
+  fullName: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.Utf8DelimitedReader(System.ReadOnlySpan<byte>, bool, Bodu.Text.Delimited.Reader.DelimitedReaderState)
+  fullName.vb: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.New(System.ReadOnlySpan(Of Byte), Boolean, Bodu.Text.Delimited.Reader.DelimitedReaderState)
+  nameWithType: Utf8DelimitedReader.Utf8DelimitedReader(ReadOnlySpan<byte>, bool, DelimitedReaderState)
+  nameWithType.vb: Utf8DelimitedReader.New(ReadOnlySpan(Of Byte), Boolean, DelimitedReaderState)
 - uid: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.#ctor*
   name: Utf8DelimitedReader
   href: api/Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader__ctor_
@@ -137519,6 +137810,18 @@ references:
   commentId: Overload:Bodu.Text.Delimited.Reader.Utf8DelimitedReader.BytesConsumed
   fullName: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.BytesConsumed
   nameWithType: Utf8DelimitedReader.BytesConsumed
+- uid: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.CurrentState
+  name: CurrentState
+  href: api/Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_CurrentState
+  commentId: P:Bodu.Text.Delimited.Reader.Utf8DelimitedReader.CurrentState
+  fullName: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.CurrentState
+  nameWithType: Utf8DelimitedReader.CurrentState
+- uid: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.CurrentState*
+  name: CurrentState
+  href: api/Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_CurrentState_
+  commentId: Overload:Bodu.Text.Delimited.Reader.Utf8DelimitedReader.CurrentState
+  fullName: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.CurrentState
+  nameWithType: Utf8DelimitedReader.CurrentState
 - uid: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.GetString
   name: GetString()
   href: api/Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_GetString
@@ -137543,6 +137846,18 @@ references:
   commentId: Overload:Bodu.Text.Delimited.Reader.Utf8DelimitedReader.Headers
   fullName: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.Headers
   nameWithType: Utf8DelimitedReader.Headers
+- uid: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.IsFinalBlock
+  name: IsFinalBlock
+  href: api/Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_IsFinalBlock
+  commentId: P:Bodu.Text.Delimited.Reader.Utf8DelimitedReader.IsFinalBlock
+  fullName: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.IsFinalBlock
+  nameWithType: Utf8DelimitedReader.IsFinalBlock
+- uid: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.IsFinalBlock*
+  name: IsFinalBlock
+  href: api/Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_IsFinalBlock_
+  commentId: Overload:Bodu.Text.Delimited.Reader.Utf8DelimitedReader.IsFinalBlock
+  fullName: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.IsFinalBlock
+  nameWithType: Utf8DelimitedReader.IsFinalBlock
 - uid: Bodu.Text.Delimited.Reader.Utf8DelimitedReader.LineNumber
   name: LineNumber
   href: api/Bodu.Text.Delimited.Reader.Utf8DelimitedReader.html#Bodu_Text_Delimited_Reader_Utf8DelimitedReader_LineNumber
@@ -139012,6 +139327,42 @@ references:
   commentId: Overload:Bodu.Text.DotEnv.Reader.DotEnvReaderOptions.SkipComments
   fullName: Bodu.Text.DotEnv.Reader.DotEnvReaderOptions.SkipComments
   nameWithType: DotEnvReaderOptions.SkipComments
+- uid: Bodu.Text.DotEnv.Reader.DotEnvReaderState
+  name: DotEnvReaderState
+  href: api/Bodu.Text.DotEnv.Reader.DotEnvReaderState.html
+  commentId: T:Bodu.Text.DotEnv.Reader.DotEnvReaderState
+  fullName: Bodu.Text.DotEnv.Reader.DotEnvReaderState
+  nameWithType: DotEnvReaderState
+- uid: Bodu.Text.DotEnv.Reader.DotEnvReaderState.#ctor(Bodu.Text.DotEnv.Reader.DotEnvReaderOptions)
+  name: DotEnvReaderState(DotEnvReaderOptions)
+  href: api/Bodu.Text.DotEnv.Reader.DotEnvReaderState.html#Bodu_Text_DotEnv_Reader_DotEnvReaderState__ctor_Bodu_Text_DotEnv_Reader_DotEnvReaderOptions_
+  commentId: M:Bodu.Text.DotEnv.Reader.DotEnvReaderState.#ctor(Bodu.Text.DotEnv.Reader.DotEnvReaderOptions)
+  name.vb: New(DotEnvReaderOptions)
+  fullName: Bodu.Text.DotEnv.Reader.DotEnvReaderState.DotEnvReaderState(Bodu.Text.DotEnv.Reader.DotEnvReaderOptions)
+  fullName.vb: Bodu.Text.DotEnv.Reader.DotEnvReaderState.New(Bodu.Text.DotEnv.Reader.DotEnvReaderOptions)
+  nameWithType: DotEnvReaderState.DotEnvReaderState(DotEnvReaderOptions)
+  nameWithType.vb: DotEnvReaderState.New(DotEnvReaderOptions)
+- uid: Bodu.Text.DotEnv.Reader.DotEnvReaderState.#ctor*
+  name: DotEnvReaderState
+  href: api/Bodu.Text.DotEnv.Reader.DotEnvReaderState.html#Bodu_Text_DotEnv_Reader_DotEnvReaderState__ctor_
+  commentId: Overload:Bodu.Text.DotEnv.Reader.DotEnvReaderState.#ctor
+  name.vb: New
+  fullName: Bodu.Text.DotEnv.Reader.DotEnvReaderState.DotEnvReaderState
+  fullName.vb: Bodu.Text.DotEnv.Reader.DotEnvReaderState.New
+  nameWithType: DotEnvReaderState.DotEnvReaderState
+  nameWithType.vb: DotEnvReaderState.New
+- uid: Bodu.Text.DotEnv.Reader.DotEnvReaderState.Options
+  name: Options
+  href: api/Bodu.Text.DotEnv.Reader.DotEnvReaderState.html#Bodu_Text_DotEnv_Reader_DotEnvReaderState_Options
+  commentId: P:Bodu.Text.DotEnv.Reader.DotEnvReaderState.Options
+  fullName: Bodu.Text.DotEnv.Reader.DotEnvReaderState.Options
+  nameWithType: DotEnvReaderState.Options
+- uid: Bodu.Text.DotEnv.Reader.DotEnvReaderState.Options*
+  name: Options
+  href: api/Bodu.Text.DotEnv.Reader.DotEnvReaderState.html#Bodu_Text_DotEnv_Reader_DotEnvReaderState_Options_
+  commentId: Overload:Bodu.Text.DotEnv.Reader.DotEnvReaderState.Options
+  fullName: Bodu.Text.DotEnv.Reader.DotEnvReaderState.Options
+  nameWithType: DotEnvReaderState.Options
 - uid: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader
   name: Utf8DotEnvReader
   href: api/Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html
@@ -139036,6 +139387,15 @@ references:
   fullName.vb: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.New(System.ReadOnlySpan(Of Byte), Bodu.Text.DotEnv.Reader.DotEnvReaderOptions)
   nameWithType: Utf8DotEnvReader.Utf8DotEnvReader(ReadOnlySpan<byte>, DotEnvReaderOptions)
   nameWithType.vb: Utf8DotEnvReader.New(ReadOnlySpan(Of Byte), DotEnvReaderOptions)
+- uid: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.#ctor(System.ReadOnlySpan{System.Byte},System.Boolean,Bodu.Text.DotEnv.Reader.DotEnvReaderState)
+  name: Utf8DotEnvReader(ReadOnlySpan<byte>, bool, DotEnvReaderState)
+  href: api/Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader__ctor_System_ReadOnlySpan_System_Byte__System_Boolean_Bodu_Text_DotEnv_Reader_DotEnvReaderState_
+  commentId: M:Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.#ctor(System.ReadOnlySpan{System.Byte},System.Boolean,Bodu.Text.DotEnv.Reader.DotEnvReaderState)
+  name.vb: New(ReadOnlySpan(Of Byte), Boolean, DotEnvReaderState)
+  fullName: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.Utf8DotEnvReader(System.ReadOnlySpan<byte>, bool, Bodu.Text.DotEnv.Reader.DotEnvReaderState)
+  fullName.vb: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.New(System.ReadOnlySpan(Of Byte), Boolean, Bodu.Text.DotEnv.Reader.DotEnvReaderState)
+  nameWithType: Utf8DotEnvReader.Utf8DotEnvReader(ReadOnlySpan<byte>, bool, DotEnvReaderState)
+  nameWithType.vb: Utf8DotEnvReader.New(ReadOnlySpan(Of Byte), Boolean, DotEnvReaderState)
 - uid: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.#ctor*
   name: Utf8DotEnvReader
   href: api/Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader__ctor_
@@ -139081,6 +139441,18 @@ references:
   commentId: Overload:Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.CurrentIsExport
   fullName: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.CurrentIsExport
   nameWithType: Utf8DotEnvReader.CurrentIsExport
+- uid: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.CurrentState
+  name: CurrentState
+  href: api/Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_CurrentState
+  commentId: P:Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.CurrentState
+  fullName: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.CurrentState
+  nameWithType: Utf8DotEnvReader.CurrentState
+- uid: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.CurrentState*
+  name: CurrentState
+  href: api/Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_CurrentState_
+  commentId: Overload:Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.CurrentState
+  fullName: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.CurrentState
+  nameWithType: Utf8DotEnvReader.CurrentState
 - uid: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.GetString
   name: GetString()
   href: api/Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_GetString
@@ -139093,6 +139465,18 @@ references:
   commentId: Overload:Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.GetString
   fullName: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.GetString
   nameWithType: Utf8DotEnvReader.GetString
+- uid: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.IsFinalBlock
+  name: IsFinalBlock
+  href: api/Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_IsFinalBlock
+  commentId: P:Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.IsFinalBlock
+  fullName: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.IsFinalBlock
+  nameWithType: Utf8DotEnvReader.IsFinalBlock
+- uid: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.IsFinalBlock*
+  name: IsFinalBlock
+  href: api/Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_IsFinalBlock_
+  commentId: Overload:Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.IsFinalBlock
+  fullName: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.IsFinalBlock
+  nameWithType: Utf8DotEnvReader.IsFinalBlock
 - uid: Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.LineNumber
   name: LineNumber
   href: api/Bodu.Text.DotEnv.Reader.Utf8DotEnvReader.html#Bodu_Text_DotEnv_Reader_Utf8DotEnvReader_LineNumber
@@ -140485,6 +140869,36 @@ references:
   commentId: Overload:Bodu.Text.Encoding.Base45.Decode
   fullName: Bodu.Text.Encoding.Base45.Decode
   nameWithType: Base45.Decode
+- uid: Bodu.Text.Encoding.Base45.DecodeFromUtf8(System.ReadOnlySpan{System.Byte},System.Span{System.Byte},System.Int32@,System.Int32@,Bodu.Text.Encoding.BaseFormatStyles)
+  name: DecodeFromUtf8(ReadOnlySpan<byte>, Span<byte>, out int, out int, BaseFormatStyles)
+  href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_DecodeFromUtf8_System_ReadOnlySpan_System_Byte__System_Span_System_Byte__System_Int32__System_Int32__Bodu_Text_Encoding_BaseFormatStyles_
+  commentId: M:Bodu.Text.Encoding.Base45.DecodeFromUtf8(System.ReadOnlySpan{System.Byte},System.Span{System.Byte},System.Int32@,System.Int32@,Bodu.Text.Encoding.BaseFormatStyles)
+  name.vb: DecodeFromUtf8(ReadOnlySpan(Of Byte), Span(Of Byte), Integer, Integer, BaseFormatStyles)
+  fullName: Bodu.Text.Encoding.Base45.DecodeFromUtf8(System.ReadOnlySpan<byte>, System.Span<byte>, out int, out int, Bodu.Text.Encoding.BaseFormatStyles)
+  fullName.vb: Bodu.Text.Encoding.Base45.DecodeFromUtf8(System.ReadOnlySpan(Of Byte), System.Span(Of Byte), Integer, Integer, Bodu.Text.Encoding.BaseFormatStyles)
+  nameWithType: Base45.DecodeFromUtf8(ReadOnlySpan<byte>, Span<byte>, out int, out int, BaseFormatStyles)
+  nameWithType.vb: Base45.DecodeFromUtf8(ReadOnlySpan(Of Byte), Span(Of Byte), Integer, Integer, BaseFormatStyles)
+- uid: Bodu.Text.Encoding.Base45.DecodeFromUtf8*
+  name: DecodeFromUtf8
+  href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_DecodeFromUtf8_
+  commentId: Overload:Bodu.Text.Encoding.Base45.DecodeFromUtf8
+  fullName: Bodu.Text.Encoding.Base45.DecodeFromUtf8
+  nameWithType: Base45.DecodeFromUtf8
+- uid: Bodu.Text.Encoding.Base45.DecodeGuid(System.ReadOnlySpan{System.Char},Bodu.Text.Encoding.BaseFormatStyles)
+  name: DecodeGuid(ReadOnlySpan<char>, BaseFormatStyles)
+  href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_DecodeGuid_System_ReadOnlySpan_System_Char__Bodu_Text_Encoding_BaseFormatStyles_
+  commentId: M:Bodu.Text.Encoding.Base45.DecodeGuid(System.ReadOnlySpan{System.Char},Bodu.Text.Encoding.BaseFormatStyles)
+  name.vb: DecodeGuid(ReadOnlySpan(Of Char), BaseFormatStyles)
+  fullName: Bodu.Text.Encoding.Base45.DecodeGuid(System.ReadOnlySpan<char>, Bodu.Text.Encoding.BaseFormatStyles)
+  fullName.vb: Bodu.Text.Encoding.Base45.DecodeGuid(System.ReadOnlySpan(Of Char), Bodu.Text.Encoding.BaseFormatStyles)
+  nameWithType: Base45.DecodeGuid(ReadOnlySpan<char>, BaseFormatStyles)
+  nameWithType.vb: Base45.DecodeGuid(ReadOnlySpan(Of Char), BaseFormatStyles)
+- uid: Bodu.Text.Encoding.Base45.DecodeGuid*
+  name: DecodeGuid
+  href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_DecodeGuid_
+  commentId: Overload:Bodu.Text.Encoding.Base45.DecodeGuid
+  fullName: Bodu.Text.Encoding.Base45.DecodeGuid
+  nameWithType: Base45.DecodeGuid
 - uid: Bodu.Text.Encoding.Base45.Encode(System.Byte[])
   name: Encode(byte[])
   href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_Encode_System_Byte___
@@ -140503,6 +140917,12 @@ references:
   fullName.vb: Bodu.Text.Encoding.Base45.Encode(Byte(), Integer, Integer)
   nameWithType: Base45.Encode(byte[], int, int)
   nameWithType.vb: Base45.Encode(Byte(), Integer, Integer)
+- uid: Bodu.Text.Encoding.Base45.Encode(System.Guid)
+  name: Encode(Guid)
+  href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_Encode_System_Guid_
+  commentId: M:Bodu.Text.Encoding.Base45.Encode(System.Guid)
+  fullName: Bodu.Text.Encoding.Base45.Encode(System.Guid)
+  nameWithType: Base45.Encode(Guid)
 - uid: Bodu.Text.Encoding.Base45.Encode(System.ReadOnlySpan{System.Byte})
   name: Encode(ReadOnlySpan<byte>)
   href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_Encode_System_ReadOnlySpan_System_Byte__
@@ -140512,6 +140932,15 @@ references:
   fullName.vb: Bodu.Text.Encoding.Base45.Encode(System.ReadOnlySpan(Of Byte))
   nameWithType: Base45.Encode(ReadOnlySpan<byte>)
   nameWithType.vb: Base45.Encode(ReadOnlySpan(Of Byte))
+- uid: Bodu.Text.Encoding.Base45.Encode(System.ReadOnlySpan{System.Byte},System.Buffers.IBufferWriter{System.Char})
+  name: Encode(ReadOnlySpan<byte>, IBufferWriter<char>)
+  href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_Encode_System_ReadOnlySpan_System_Byte__System_Buffers_IBufferWriter_System_Char__
+  commentId: M:Bodu.Text.Encoding.Base45.Encode(System.ReadOnlySpan{System.Byte},System.Buffers.IBufferWriter{System.Char})
+  name.vb: Encode(ReadOnlySpan(Of Byte), IBufferWriter(Of Char))
+  fullName: Bodu.Text.Encoding.Base45.Encode(System.ReadOnlySpan<byte>, System.Buffers.IBufferWriter<char>)
+  fullName.vb: Bodu.Text.Encoding.Base45.Encode(System.ReadOnlySpan(Of Byte), System.Buffers.IBufferWriter(Of Char))
+  nameWithType: Base45.Encode(ReadOnlySpan<byte>, IBufferWriter<char>)
+  nameWithType.vb: Base45.Encode(ReadOnlySpan(Of Byte), IBufferWriter(Of Char))
 - uid: Bodu.Text.Encoding.Base45.Encode(System.ReadOnlySpan{System.Byte},System.Span{System.Char})
   name: Encode(ReadOnlySpan<byte>, Span<char>)
   href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_Encode_System_ReadOnlySpan_System_Byte__System_Span_System_Char__
@@ -140527,6 +140956,30 @@ references:
   commentId: Overload:Bodu.Text.Encoding.Base45.Encode
   fullName: Bodu.Text.Encoding.Base45.Encode
   nameWithType: Base45.Encode
+- uid: Bodu.Text.Encoding.Base45.EncodeToUtf8(System.ReadOnlySpan{System.Byte})
+  name: EncodeToUtf8(ReadOnlySpan<byte>)
+  href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_EncodeToUtf8_System_ReadOnlySpan_System_Byte__
+  commentId: M:Bodu.Text.Encoding.Base45.EncodeToUtf8(System.ReadOnlySpan{System.Byte})
+  name.vb: EncodeToUtf8(ReadOnlySpan(Of Byte))
+  fullName: Bodu.Text.Encoding.Base45.EncodeToUtf8(System.ReadOnlySpan<byte>)
+  fullName.vb: Bodu.Text.Encoding.Base45.EncodeToUtf8(System.ReadOnlySpan(Of Byte))
+  nameWithType: Base45.EncodeToUtf8(ReadOnlySpan<byte>)
+  nameWithType.vb: Base45.EncodeToUtf8(ReadOnlySpan(Of Byte))
+- uid: Bodu.Text.Encoding.Base45.EncodeToUtf8(System.ReadOnlySpan{System.Byte},System.Buffers.IBufferWriter{System.Byte})
+  name: EncodeToUtf8(ReadOnlySpan<byte>, IBufferWriter<byte>)
+  href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_EncodeToUtf8_System_ReadOnlySpan_System_Byte__System_Buffers_IBufferWriter_System_Byte__
+  commentId: M:Bodu.Text.Encoding.Base45.EncodeToUtf8(System.ReadOnlySpan{System.Byte},System.Buffers.IBufferWriter{System.Byte})
+  name.vb: EncodeToUtf8(ReadOnlySpan(Of Byte), IBufferWriter(Of Byte))
+  fullName: Bodu.Text.Encoding.Base45.EncodeToUtf8(System.ReadOnlySpan<byte>, System.Buffers.IBufferWriter<byte>)
+  fullName.vb: Bodu.Text.Encoding.Base45.EncodeToUtf8(System.ReadOnlySpan(Of Byte), System.Buffers.IBufferWriter(Of Byte))
+  nameWithType: Base45.EncodeToUtf8(ReadOnlySpan<byte>, IBufferWriter<byte>)
+  nameWithType.vb: Base45.EncodeToUtf8(ReadOnlySpan(Of Byte), IBufferWriter(Of Byte))
+- uid: Bodu.Text.Encoding.Base45.EncodeToUtf8*
+  name: EncodeToUtf8
+  href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_EncodeToUtf8_
+  commentId: Overload:Bodu.Text.Encoding.Base45.EncodeToUtf8
+  fullName: Bodu.Text.Encoding.Base45.EncodeToUtf8
+  nameWithType: Base45.EncodeToUtf8
 - uid: Bodu.Text.Encoding.Base45.GetEncodedLength(System.Int32)
   name: GetEncodedLength(int)
   href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_GetEncodedLength_System_Int32_
@@ -140617,6 +141070,21 @@ references:
   commentId: Overload:Bodu.Text.Encoding.Base45.TryDecode
   fullName: Bodu.Text.Encoding.Base45.TryDecode
   nameWithType: Base45.TryDecode
+- uid: Bodu.Text.Encoding.Base45.TryDecodeGuid(System.ReadOnlySpan{System.Char},System.Guid@,Bodu.Text.Encoding.BaseFormatStyles)
+  name: TryDecodeGuid(ReadOnlySpan<char>, out Guid, BaseFormatStyles)
+  href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_TryDecodeGuid_System_ReadOnlySpan_System_Char__System_Guid__Bodu_Text_Encoding_BaseFormatStyles_
+  commentId: M:Bodu.Text.Encoding.Base45.TryDecodeGuid(System.ReadOnlySpan{System.Char},System.Guid@,Bodu.Text.Encoding.BaseFormatStyles)
+  name.vb: TryDecodeGuid(ReadOnlySpan(Of Char), Guid, BaseFormatStyles)
+  fullName: Bodu.Text.Encoding.Base45.TryDecodeGuid(System.ReadOnlySpan<char>, out System.Guid, Bodu.Text.Encoding.BaseFormatStyles)
+  fullName.vb: Bodu.Text.Encoding.Base45.TryDecodeGuid(System.ReadOnlySpan(Of Char), System.Guid, Bodu.Text.Encoding.BaseFormatStyles)
+  nameWithType: Base45.TryDecodeGuid(ReadOnlySpan<char>, out Guid, BaseFormatStyles)
+  nameWithType.vb: Base45.TryDecodeGuid(ReadOnlySpan(Of Char), Guid, BaseFormatStyles)
+- uid: Bodu.Text.Encoding.Base45.TryDecodeGuid*
+  name: TryDecodeGuid
+  href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_TryDecodeGuid_
+  commentId: Overload:Bodu.Text.Encoding.Base45.TryDecodeGuid
+  fullName: Bodu.Text.Encoding.Base45.TryDecodeGuid
+  nameWithType: Base45.TryDecodeGuid
 - uid: Bodu.Text.Encoding.Base45.TryEncode(System.ReadOnlySpan{System.Byte},System.Span{System.Char},System.Int32@)
   name: TryEncode(ReadOnlySpan<byte>, Span<char>, out int)
   href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_TryEncode_System_ReadOnlySpan_System_Byte__System_Span_System_Char__System_Int32__
@@ -140632,6 +141100,21 @@ references:
   commentId: Overload:Bodu.Text.Encoding.Base45.TryEncode
   fullName: Bodu.Text.Encoding.Base45.TryEncode
   nameWithType: Base45.TryEncode
+- uid: Bodu.Text.Encoding.Base45.TryEncodeToUtf8(System.ReadOnlySpan{System.Byte},System.Span{System.Byte},System.Int32@)
+  name: TryEncodeToUtf8(ReadOnlySpan<byte>, Span<byte>, out int)
+  href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_TryEncodeToUtf8_System_ReadOnlySpan_System_Byte__System_Span_System_Byte__System_Int32__
+  commentId: M:Bodu.Text.Encoding.Base45.TryEncodeToUtf8(System.ReadOnlySpan{System.Byte},System.Span{System.Byte},System.Int32@)
+  name.vb: TryEncodeToUtf8(ReadOnlySpan(Of Byte), Span(Of Byte), Integer)
+  fullName: Bodu.Text.Encoding.Base45.TryEncodeToUtf8(System.ReadOnlySpan<byte>, System.Span<byte>, out int)
+  fullName.vb: Bodu.Text.Encoding.Base45.TryEncodeToUtf8(System.ReadOnlySpan(Of Byte), System.Span(Of Byte), Integer)
+  nameWithType: Base45.TryEncodeToUtf8(ReadOnlySpan<byte>, Span<byte>, out int)
+  nameWithType.vb: Base45.TryEncodeToUtf8(ReadOnlySpan(Of Byte), Span(Of Byte), Integer)
+- uid: Bodu.Text.Encoding.Base45.TryEncodeToUtf8*
+  name: TryEncodeToUtf8
+  href: api/Bodu.Text.Encoding.Base45.html#Bodu_Text_Encoding_Base45_TryEncodeToUtf8_
+  commentId: Overload:Bodu.Text.Encoding.Base45.TryEncodeToUtf8
+  fullName: Bodu.Text.Encoding.Base45.TryEncodeToUtf8
+  nameWithType: Base45.TryEncodeToUtf8
 - uid: Bodu.Text.Encoding.Base58
   name: Base58
   href: api/Bodu.Text.Encoding.Base58.html
@@ -141169,6 +141652,36 @@ references:
   commentId: Overload:Bodu.Text.Encoding.Base62.Decode
   fullName: Bodu.Text.Encoding.Base62.Decode
   nameWithType: Base62.Decode
+- uid: Bodu.Text.Encoding.Base62.DecodeFromUtf8(System.ReadOnlySpan{System.Byte},System.Span{System.Byte},System.Int32@,System.Int32@,Bodu.Text.Encoding.BaseFormatStyles)
+  name: DecodeFromUtf8(ReadOnlySpan<byte>, Span<byte>, out int, out int, BaseFormatStyles)
+  href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_DecodeFromUtf8_System_ReadOnlySpan_System_Byte__System_Span_System_Byte__System_Int32__System_Int32__Bodu_Text_Encoding_BaseFormatStyles_
+  commentId: M:Bodu.Text.Encoding.Base62.DecodeFromUtf8(System.ReadOnlySpan{System.Byte},System.Span{System.Byte},System.Int32@,System.Int32@,Bodu.Text.Encoding.BaseFormatStyles)
+  name.vb: DecodeFromUtf8(ReadOnlySpan(Of Byte), Span(Of Byte), Integer, Integer, BaseFormatStyles)
+  fullName: Bodu.Text.Encoding.Base62.DecodeFromUtf8(System.ReadOnlySpan<byte>, System.Span<byte>, out int, out int, Bodu.Text.Encoding.BaseFormatStyles)
+  fullName.vb: Bodu.Text.Encoding.Base62.DecodeFromUtf8(System.ReadOnlySpan(Of Byte), System.Span(Of Byte), Integer, Integer, Bodu.Text.Encoding.BaseFormatStyles)
+  nameWithType: Base62.DecodeFromUtf8(ReadOnlySpan<byte>, Span<byte>, out int, out int, BaseFormatStyles)
+  nameWithType.vb: Base62.DecodeFromUtf8(ReadOnlySpan(Of Byte), Span(Of Byte), Integer, Integer, BaseFormatStyles)
+- uid: Bodu.Text.Encoding.Base62.DecodeFromUtf8*
+  name: DecodeFromUtf8
+  href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_DecodeFromUtf8_
+  commentId: Overload:Bodu.Text.Encoding.Base62.DecodeFromUtf8
+  fullName: Bodu.Text.Encoding.Base62.DecodeFromUtf8
+  nameWithType: Base62.DecodeFromUtf8
+- uid: Bodu.Text.Encoding.Base62.DecodeGuid(System.ReadOnlySpan{System.Char},Bodu.Text.Encoding.BaseFormatStyles)
+  name: DecodeGuid(ReadOnlySpan<char>, BaseFormatStyles)
+  href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_DecodeGuid_System_ReadOnlySpan_System_Char__Bodu_Text_Encoding_BaseFormatStyles_
+  commentId: M:Bodu.Text.Encoding.Base62.DecodeGuid(System.ReadOnlySpan{System.Char},Bodu.Text.Encoding.BaseFormatStyles)
+  name.vb: DecodeGuid(ReadOnlySpan(Of Char), BaseFormatStyles)
+  fullName: Bodu.Text.Encoding.Base62.DecodeGuid(System.ReadOnlySpan<char>, Bodu.Text.Encoding.BaseFormatStyles)
+  fullName.vb: Bodu.Text.Encoding.Base62.DecodeGuid(System.ReadOnlySpan(Of Char), Bodu.Text.Encoding.BaseFormatStyles)
+  nameWithType: Base62.DecodeGuid(ReadOnlySpan<char>, BaseFormatStyles)
+  nameWithType.vb: Base62.DecodeGuid(ReadOnlySpan(Of Char), BaseFormatStyles)
+- uid: Bodu.Text.Encoding.Base62.DecodeGuid*
+  name: DecodeGuid
+  href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_DecodeGuid_
+  commentId: Overload:Bodu.Text.Encoding.Base62.DecodeGuid
+  fullName: Bodu.Text.Encoding.Base62.DecodeGuid
+  nameWithType: Base62.DecodeGuid
 - uid: Bodu.Text.Encoding.Base62.Encode(System.Byte[])
   name: Encode(byte[])
   href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_Encode_System_Byte___
@@ -141187,6 +141700,12 @@ references:
   fullName.vb: Bodu.Text.Encoding.Base62.Encode(Byte(), Integer, Integer)
   nameWithType: Base62.Encode(byte[], int, int)
   nameWithType.vb: Base62.Encode(Byte(), Integer, Integer)
+- uid: Bodu.Text.Encoding.Base62.Encode(System.Guid)
+  name: Encode(Guid)
+  href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_Encode_System_Guid_
+  commentId: M:Bodu.Text.Encoding.Base62.Encode(System.Guid)
+  fullName: Bodu.Text.Encoding.Base62.Encode(System.Guid)
+  nameWithType: Base62.Encode(Guid)
 - uid: Bodu.Text.Encoding.Base62.Encode(System.ReadOnlySpan{System.Byte})
   name: Encode(ReadOnlySpan<byte>)
   href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_Encode_System_ReadOnlySpan_System_Byte__
@@ -141196,6 +141715,15 @@ references:
   fullName.vb: Bodu.Text.Encoding.Base62.Encode(System.ReadOnlySpan(Of Byte))
   nameWithType: Base62.Encode(ReadOnlySpan<byte>)
   nameWithType.vb: Base62.Encode(ReadOnlySpan(Of Byte))
+- uid: Bodu.Text.Encoding.Base62.Encode(System.ReadOnlySpan{System.Byte},System.Buffers.IBufferWriter{System.Char})
+  name: Encode(ReadOnlySpan<byte>, IBufferWriter<char>)
+  href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_Encode_System_ReadOnlySpan_System_Byte__System_Buffers_IBufferWriter_System_Char__
+  commentId: M:Bodu.Text.Encoding.Base62.Encode(System.ReadOnlySpan{System.Byte},System.Buffers.IBufferWriter{System.Char})
+  name.vb: Encode(ReadOnlySpan(Of Byte), IBufferWriter(Of Char))
+  fullName: Bodu.Text.Encoding.Base62.Encode(System.ReadOnlySpan<byte>, System.Buffers.IBufferWriter<char>)
+  fullName.vb: Bodu.Text.Encoding.Base62.Encode(System.ReadOnlySpan(Of Byte), System.Buffers.IBufferWriter(Of Char))
+  nameWithType: Base62.Encode(ReadOnlySpan<byte>, IBufferWriter<char>)
+  nameWithType.vb: Base62.Encode(ReadOnlySpan(Of Byte), IBufferWriter(Of Char))
 - uid: Bodu.Text.Encoding.Base62.Encode(System.ReadOnlySpan{System.Byte},System.Span{System.Char})
   name: Encode(ReadOnlySpan<byte>, Span<char>)
   href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_Encode_System_ReadOnlySpan_System_Byte__System_Span_System_Char__
@@ -141211,6 +141739,30 @@ references:
   commentId: Overload:Bodu.Text.Encoding.Base62.Encode
   fullName: Bodu.Text.Encoding.Base62.Encode
   nameWithType: Base62.Encode
+- uid: Bodu.Text.Encoding.Base62.EncodeToUtf8(System.ReadOnlySpan{System.Byte})
+  name: EncodeToUtf8(ReadOnlySpan<byte>)
+  href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_EncodeToUtf8_System_ReadOnlySpan_System_Byte__
+  commentId: M:Bodu.Text.Encoding.Base62.EncodeToUtf8(System.ReadOnlySpan{System.Byte})
+  name.vb: EncodeToUtf8(ReadOnlySpan(Of Byte))
+  fullName: Bodu.Text.Encoding.Base62.EncodeToUtf8(System.ReadOnlySpan<byte>)
+  fullName.vb: Bodu.Text.Encoding.Base62.EncodeToUtf8(System.ReadOnlySpan(Of Byte))
+  nameWithType: Base62.EncodeToUtf8(ReadOnlySpan<byte>)
+  nameWithType.vb: Base62.EncodeToUtf8(ReadOnlySpan(Of Byte))
+- uid: Bodu.Text.Encoding.Base62.EncodeToUtf8(System.ReadOnlySpan{System.Byte},System.Buffers.IBufferWriter{System.Byte})
+  name: EncodeToUtf8(ReadOnlySpan<byte>, IBufferWriter<byte>)
+  href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_EncodeToUtf8_System_ReadOnlySpan_System_Byte__System_Buffers_IBufferWriter_System_Byte__
+  commentId: M:Bodu.Text.Encoding.Base62.EncodeToUtf8(System.ReadOnlySpan{System.Byte},System.Buffers.IBufferWriter{System.Byte})
+  name.vb: EncodeToUtf8(ReadOnlySpan(Of Byte), IBufferWriter(Of Byte))
+  fullName: Bodu.Text.Encoding.Base62.EncodeToUtf8(System.ReadOnlySpan<byte>, System.Buffers.IBufferWriter<byte>)
+  fullName.vb: Bodu.Text.Encoding.Base62.EncodeToUtf8(System.ReadOnlySpan(Of Byte), System.Buffers.IBufferWriter(Of Byte))
+  nameWithType: Base62.EncodeToUtf8(ReadOnlySpan<byte>, IBufferWriter<byte>)
+  nameWithType.vb: Base62.EncodeToUtf8(ReadOnlySpan(Of Byte), IBufferWriter(Of Byte))
+- uid: Bodu.Text.Encoding.Base62.EncodeToUtf8*
+  name: EncodeToUtf8
+  href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_EncodeToUtf8_
+  commentId: Overload:Bodu.Text.Encoding.Base62.EncodeToUtf8
+  fullName: Bodu.Text.Encoding.Base62.EncodeToUtf8
+  nameWithType: Base62.EncodeToUtf8
 - uid: Bodu.Text.Encoding.Base62.GetMaxDecodedLength(System.Int32)
   name: GetMaxDecodedLength(int)
   href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_GetMaxDecodedLength_System_Int32_
@@ -141286,6 +141838,21 @@ references:
   commentId: Overload:Bodu.Text.Encoding.Base62.TryDecode
   fullName: Bodu.Text.Encoding.Base62.TryDecode
   nameWithType: Base62.TryDecode
+- uid: Bodu.Text.Encoding.Base62.TryDecodeGuid(System.ReadOnlySpan{System.Char},System.Guid@,Bodu.Text.Encoding.BaseFormatStyles)
+  name: TryDecodeGuid(ReadOnlySpan<char>, out Guid, BaseFormatStyles)
+  href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_TryDecodeGuid_System_ReadOnlySpan_System_Char__System_Guid__Bodu_Text_Encoding_BaseFormatStyles_
+  commentId: M:Bodu.Text.Encoding.Base62.TryDecodeGuid(System.ReadOnlySpan{System.Char},System.Guid@,Bodu.Text.Encoding.BaseFormatStyles)
+  name.vb: TryDecodeGuid(ReadOnlySpan(Of Char), Guid, BaseFormatStyles)
+  fullName: Bodu.Text.Encoding.Base62.TryDecodeGuid(System.ReadOnlySpan<char>, out System.Guid, Bodu.Text.Encoding.BaseFormatStyles)
+  fullName.vb: Bodu.Text.Encoding.Base62.TryDecodeGuid(System.ReadOnlySpan(Of Char), System.Guid, Bodu.Text.Encoding.BaseFormatStyles)
+  nameWithType: Base62.TryDecodeGuid(ReadOnlySpan<char>, out Guid, BaseFormatStyles)
+  nameWithType.vb: Base62.TryDecodeGuid(ReadOnlySpan(Of Char), Guid, BaseFormatStyles)
+- uid: Bodu.Text.Encoding.Base62.TryDecodeGuid*
+  name: TryDecodeGuid
+  href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_TryDecodeGuid_
+  commentId: Overload:Bodu.Text.Encoding.Base62.TryDecodeGuid
+  fullName: Bodu.Text.Encoding.Base62.TryDecodeGuid
+  nameWithType: Base62.TryDecodeGuid
 - uid: Bodu.Text.Encoding.Base62.TryEncode(System.ReadOnlySpan{System.Byte},System.Span{System.Char},System.Int32@)
   name: TryEncode(ReadOnlySpan<byte>, Span<char>, out int)
   href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_TryEncode_System_ReadOnlySpan_System_Byte__System_Span_System_Char__System_Int32__
@@ -141301,6 +141868,21 @@ references:
   commentId: Overload:Bodu.Text.Encoding.Base62.TryEncode
   fullName: Bodu.Text.Encoding.Base62.TryEncode
   nameWithType: Base62.TryEncode
+- uid: Bodu.Text.Encoding.Base62.TryEncodeToUtf8(System.ReadOnlySpan{System.Byte},System.Span{System.Byte},System.Int32@)
+  name: TryEncodeToUtf8(ReadOnlySpan<byte>, Span<byte>, out int)
+  href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_TryEncodeToUtf8_System_ReadOnlySpan_System_Byte__System_Span_System_Byte__System_Int32__
+  commentId: M:Bodu.Text.Encoding.Base62.TryEncodeToUtf8(System.ReadOnlySpan{System.Byte},System.Span{System.Byte},System.Int32@)
+  name.vb: TryEncodeToUtf8(ReadOnlySpan(Of Byte), Span(Of Byte), Integer)
+  fullName: Bodu.Text.Encoding.Base62.TryEncodeToUtf8(System.ReadOnlySpan<byte>, System.Span<byte>, out int)
+  fullName.vb: Bodu.Text.Encoding.Base62.TryEncodeToUtf8(System.ReadOnlySpan(Of Byte), System.Span(Of Byte), Integer)
+  nameWithType: Base62.TryEncodeToUtf8(ReadOnlySpan<byte>, Span<byte>, out int)
+  nameWithType.vb: Base62.TryEncodeToUtf8(ReadOnlySpan(Of Byte), Span(Of Byte), Integer)
+- uid: Bodu.Text.Encoding.Base62.TryEncodeToUtf8*
+  name: TryEncodeToUtf8
+  href: api/Bodu.Text.Encoding.Base62.html#Bodu_Text_Encoding_Base62_TryEncodeToUtf8_
+  commentId: Overload:Bodu.Text.Encoding.Base62.TryEncodeToUtf8
+  fullName: Bodu.Text.Encoding.Base62.TryEncodeToUtf8
+  nameWithType: Base62.TryEncodeToUtf8
 - uid: Bodu.Text.Encoding.Base64
   name: Base64
   href: api/Bodu.Text.Encoding.Base64.html
@@ -147127,6 +147709,42 @@ references:
   commentId: Overload:Bodu.Text.Ini.Reader.IniReaderOptions.SkipComments
   fullName: Bodu.Text.Ini.Reader.IniReaderOptions.SkipComments
   nameWithType: IniReaderOptions.SkipComments
+- uid: Bodu.Text.Ini.Reader.IniReaderState
+  name: IniReaderState
+  href: api/Bodu.Text.Ini.Reader.IniReaderState.html
+  commentId: T:Bodu.Text.Ini.Reader.IniReaderState
+  fullName: Bodu.Text.Ini.Reader.IniReaderState
+  nameWithType: IniReaderState
+- uid: Bodu.Text.Ini.Reader.IniReaderState.#ctor(Bodu.Text.Ini.Reader.IniReaderOptions)
+  name: IniReaderState(IniReaderOptions)
+  href: api/Bodu.Text.Ini.Reader.IniReaderState.html#Bodu_Text_Ini_Reader_IniReaderState__ctor_Bodu_Text_Ini_Reader_IniReaderOptions_
+  commentId: M:Bodu.Text.Ini.Reader.IniReaderState.#ctor(Bodu.Text.Ini.Reader.IniReaderOptions)
+  name.vb: New(IniReaderOptions)
+  fullName: Bodu.Text.Ini.Reader.IniReaderState.IniReaderState(Bodu.Text.Ini.Reader.IniReaderOptions)
+  fullName.vb: Bodu.Text.Ini.Reader.IniReaderState.New(Bodu.Text.Ini.Reader.IniReaderOptions)
+  nameWithType: IniReaderState.IniReaderState(IniReaderOptions)
+  nameWithType.vb: IniReaderState.New(IniReaderOptions)
+- uid: Bodu.Text.Ini.Reader.IniReaderState.#ctor*
+  name: IniReaderState
+  href: api/Bodu.Text.Ini.Reader.IniReaderState.html#Bodu_Text_Ini_Reader_IniReaderState__ctor_
+  commentId: Overload:Bodu.Text.Ini.Reader.IniReaderState.#ctor
+  name.vb: New
+  fullName: Bodu.Text.Ini.Reader.IniReaderState.IniReaderState
+  fullName.vb: Bodu.Text.Ini.Reader.IniReaderState.New
+  nameWithType: IniReaderState.IniReaderState
+  nameWithType.vb: IniReaderState.New
+- uid: Bodu.Text.Ini.Reader.IniReaderState.Options
+  name: Options
+  href: api/Bodu.Text.Ini.Reader.IniReaderState.html#Bodu_Text_Ini_Reader_IniReaderState_Options
+  commentId: P:Bodu.Text.Ini.Reader.IniReaderState.Options
+  fullName: Bodu.Text.Ini.Reader.IniReaderState.Options
+  nameWithType: IniReaderState.Options
+- uid: Bodu.Text.Ini.Reader.IniReaderState.Options*
+  name: Options
+  href: api/Bodu.Text.Ini.Reader.IniReaderState.html#Bodu_Text_Ini_Reader_IniReaderState_Options_
+  commentId: Overload:Bodu.Text.Ini.Reader.IniReaderState.Options
+  fullName: Bodu.Text.Ini.Reader.IniReaderState.Options
+  nameWithType: IniReaderState.Options
 - uid: Bodu.Text.Ini.Reader.Utf8IniReader
   name: Utf8IniReader
   href: api/Bodu.Text.Ini.Reader.Utf8IniReader.html
@@ -147151,6 +147769,15 @@ references:
   fullName.vb: Bodu.Text.Ini.Reader.Utf8IniReader.New(System.ReadOnlySpan(Of Byte), Bodu.Text.Ini.Reader.IniReaderOptions)
   nameWithType: Utf8IniReader.Utf8IniReader(ReadOnlySpan<byte>, IniReaderOptions)
   nameWithType.vb: Utf8IniReader.New(ReadOnlySpan(Of Byte), IniReaderOptions)
+- uid: Bodu.Text.Ini.Reader.Utf8IniReader.#ctor(System.ReadOnlySpan{System.Byte},System.Boolean,Bodu.Text.Ini.Reader.IniReaderState)
+  name: Utf8IniReader(ReadOnlySpan<byte>, bool, IniReaderState)
+  href: api/Bodu.Text.Ini.Reader.Utf8IniReader.html#Bodu_Text_Ini_Reader_Utf8IniReader__ctor_System_ReadOnlySpan_System_Byte__System_Boolean_Bodu_Text_Ini_Reader_IniReaderState_
+  commentId: M:Bodu.Text.Ini.Reader.Utf8IniReader.#ctor(System.ReadOnlySpan{System.Byte},System.Boolean,Bodu.Text.Ini.Reader.IniReaderState)
+  name.vb: New(ReadOnlySpan(Of Byte), Boolean, IniReaderState)
+  fullName: Bodu.Text.Ini.Reader.Utf8IniReader.Utf8IniReader(System.ReadOnlySpan<byte>, bool, Bodu.Text.Ini.Reader.IniReaderState)
+  fullName.vb: Bodu.Text.Ini.Reader.Utf8IniReader.New(System.ReadOnlySpan(Of Byte), Boolean, Bodu.Text.Ini.Reader.IniReaderState)
+  nameWithType: Utf8IniReader.Utf8IniReader(ReadOnlySpan<byte>, bool, IniReaderState)
+  nameWithType.vb: Utf8IniReader.New(ReadOnlySpan(Of Byte), Boolean, IniReaderState)
 - uid: Bodu.Text.Ini.Reader.Utf8IniReader.#ctor*
   name: Utf8IniReader
   href: api/Bodu.Text.Ini.Reader.Utf8IniReader.html#Bodu_Text_Ini_Reader_Utf8IniReader__ctor_
@@ -147172,6 +147799,18 @@ references:
   commentId: Overload:Bodu.Text.Ini.Reader.Utf8IniReader.BytesConsumed
   fullName: Bodu.Text.Ini.Reader.Utf8IniReader.BytesConsumed
   nameWithType: Utf8IniReader.BytesConsumed
+- uid: Bodu.Text.Ini.Reader.Utf8IniReader.CurrentState
+  name: CurrentState
+  href: api/Bodu.Text.Ini.Reader.Utf8IniReader.html#Bodu_Text_Ini_Reader_Utf8IniReader_CurrentState
+  commentId: P:Bodu.Text.Ini.Reader.Utf8IniReader.CurrentState
+  fullName: Bodu.Text.Ini.Reader.Utf8IniReader.CurrentState
+  nameWithType: Utf8IniReader.CurrentState
+- uid: Bodu.Text.Ini.Reader.Utf8IniReader.CurrentState*
+  name: CurrentState
+  href: api/Bodu.Text.Ini.Reader.Utf8IniReader.html#Bodu_Text_Ini_Reader_Utf8IniReader_CurrentState_
+  commentId: Overload:Bodu.Text.Ini.Reader.Utf8IniReader.CurrentState
+  fullName: Bodu.Text.Ini.Reader.Utf8IniReader.CurrentState
+  nameWithType: Utf8IniReader.CurrentState
 - uid: Bodu.Text.Ini.Reader.Utf8IniReader.GetString
   name: GetString()
   href: api/Bodu.Text.Ini.Reader.Utf8IniReader.html#Bodu_Text_Ini_Reader_Utf8IniReader_GetString
@@ -147184,6 +147823,18 @@ references:
   commentId: Overload:Bodu.Text.Ini.Reader.Utf8IniReader.GetString
   fullName: Bodu.Text.Ini.Reader.Utf8IniReader.GetString
   nameWithType: Utf8IniReader.GetString
+- uid: Bodu.Text.Ini.Reader.Utf8IniReader.IsFinalBlock
+  name: IsFinalBlock
+  href: api/Bodu.Text.Ini.Reader.Utf8IniReader.html#Bodu_Text_Ini_Reader_Utf8IniReader_IsFinalBlock
+  commentId: P:Bodu.Text.Ini.Reader.Utf8IniReader.IsFinalBlock
+  fullName: Bodu.Text.Ini.Reader.Utf8IniReader.IsFinalBlock
+  nameWithType: Utf8IniReader.IsFinalBlock
+- uid: Bodu.Text.Ini.Reader.Utf8IniReader.IsFinalBlock*
+  name: IsFinalBlock
+  href: api/Bodu.Text.Ini.Reader.Utf8IniReader.html#Bodu_Text_Ini_Reader_Utf8IniReader_IsFinalBlock_
+  commentId: Overload:Bodu.Text.Ini.Reader.Utf8IniReader.IsFinalBlock
+  fullName: Bodu.Text.Ini.Reader.Utf8IniReader.IsFinalBlock
+  nameWithType: Utf8IniReader.IsFinalBlock
 - uid: Bodu.Text.Ini.Reader.Utf8IniReader.LineNumber
   name: LineNumber
   href: api/Bodu.Text.Ini.Reader.Utf8IniReader.html#Bodu_Text_Ini_Reader_Utf8IniReader_LineNumber
