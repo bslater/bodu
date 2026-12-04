@@ -291,6 +291,11 @@ changes no public API. Its fixes:
   escape from `\U80000000` to `\UFFFFFFFF` as the character of its
   lowest byte, where it rejected `\U7FFFFFFF`; it now rejects every
   escape that names no Unicode character (#1405).
+- **A colon at the end of a YAML value.** The reader read `a: b:` as
+  the string `b:`, and a continuation line that ended in a colon as
+  part of the value, where YAML 1.2 makes a colon before a line break a
+  value indicator, as it makes one before a space. It now rejects both,
+  as it rejected `a: b: c` (#1406).
 - **`BigDecimal`'s scale, bounded both ways.** A negative scale was
   limited to -1,000,000 but a positive one was not, so text such as
   `1E-2147483647` parsed to a value whose formatting threw and whose
