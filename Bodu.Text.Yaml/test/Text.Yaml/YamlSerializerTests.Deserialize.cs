@@ -311,6 +311,187 @@ public partial class YamlSerializerTests
             Assert.AreSame(typeof(DeclaredTypeValue), type);
     }
 
+    /// <summary>
+    /// Verifies that a root value that a converter with no typed form returns as another type than the one it claims
+    /// throws <see cref="YamlSerializationException" />, as the same value one level down does, naming the type, at the
+    /// root value, with no path, and with the failed cast as its inner exception (bslater/bodu#1412).
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsAnotherType_ShouldThrowYamlSerializationException()
+    {
+        var options = new YamlSerializerOptions { Converters = { new RootResultConverter(typeof(int), "text") } };
+
+        YamlSerializationException ex = Assert.ThrowsExactly<YamlSerializationException>(() =>
+        {
+            _ = YamlSerializer.Deserialize<int>("42", options);
+        });
+
+        Assert.AreEqual("The scalar value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.IsNull(ex.Path, "Path");
+        Assert.AreEqual(1, ex.LineNumber, "LineNumber");
+        Assert.AreEqual(1, ex.ColumnNumber, "ColumnNumber");
+        Assert.AreEqual(0, ex.Offset, "Offset");
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
+    }
+
+    /// <summary>
+    /// Verifies that <see langword="null" />, returned for a root value type that is not nullable by a converter with
+    /// no typed form, throws <see cref="YamlSerializationException" /> naming the type, at the root value, with no path
+    /// and no inner exception (bslater/bodu#1412).
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsNullForAValueType_ShouldThrowYamlSerializationException()
+    {
+        var options = new YamlSerializerOptions { Converters = { new RootResultConverter(typeof(int), null) } };
+
+        YamlSerializationException ex = Assert.ThrowsExactly<YamlSerializationException>(() =>
+        {
+            _ = YamlSerializer.Deserialize<int>("42", options);
+        });
+
+        Assert.AreEqual("The scalar value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.IsNull(ex.Path, "Path");
+        Assert.AreEqual(1, ex.LineNumber, "LineNumber");
+        Assert.AreEqual(1, ex.ColumnNumber, "ColumnNumber");
+        Assert.AreEqual(0, ex.Offset, "Offset");
+        Assert.IsNull(ex.InnerException);
+    }
+
+    /// <summary>
+    /// Verifies that the overload taking the return type as a <see cref="Type" /> throws <see
+    /// cref="YamlSerializationException" /> for a root value that a converter with no typed form returns as another
+    /// type, rather than returning a value that is not of the return type (bslater/bodu#1412).
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsAnotherType_ForReturnType_ShouldThrowYamlSerializationException()
+    {
+        var options = new YamlSerializerOptions { Converters = { new RootResultConverter(typeof(int), "text") } };
+        Type returnType = typeof(int);
+
+        YamlSerializationException ex = Assert.ThrowsExactly<YamlSerializationException>(() =>
+        {
+            _ = YamlSerializer.Deserialize("42"u8, returnType, options);
+        });
+
+        Assert.AreEqual("The scalar value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.IsNull(ex.Path, "Path");
+        Assert.AreEqual(0, ex.Offset, "Offset");
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
+    }
+
+    /// <summary>
+    /// Verifies that the overload taking the return type as a <see cref="Type" /> throws
+    /// <see cref="YamlSerializationException" /> for <see langword="null" /> returned for a root value type that is not
+    /// nullable, rather than returning <see langword="null" /> (bslater/bodu#1412).
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsNullForAValueType_ForReturnType_ShouldThrowYamlSerializationException()
+    {
+        var options = new YamlSerializerOptions { Converters = { new RootResultConverter(typeof(int), null) } };
+        Type returnType = typeof(int);
+
+        YamlSerializationException ex = Assert.ThrowsExactly<YamlSerializationException>(() =>
+        {
+            _ = YamlSerializer.Deserialize("42"u8, returnType, options);
+        });
+
+        Assert.AreEqual("The scalar value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.IsNull(ex.Path, "Path");
+        Assert.AreEqual(0, ex.Offset, "Offset");
+        Assert.IsNull(ex.InnerException);
+    }
+
+    /// <summary>
+    /// Verifies that the overload taking the return type as a <see cref="Type" /> throws
+    /// <see cref="YamlSerializationException" /> naming the type for a root value returned for <see cref="Void" />,
+    /// which cannot be a type argument and has no values, rather than returning the value (bslater/bodu#1412).
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsAValueForVoid_ForReturnType_ShouldThrowYamlSerializationException()
+    {
+        var options = new YamlSerializerOptions { Converters = { new RootResultConverter(typeof(void), "text") } };
+        Type returnType = typeof(void);
+
+        YamlSerializationException ex = Assert.ThrowsExactly<YamlSerializationException>(() =>
+        {
+            _ = YamlSerializer.Deserialize("42"u8, returnType, options);
+        });
+
+        Assert.AreEqual("The scalar value cannot be converted to the requested type 'System.Void'.", ex.Message);
+        Assert.IsNull(ex.Path, "Path");
+        Assert.AreEqual(0, ex.Offset, "Offset");
+        Assert.IsNotNull(ex.InnerException);
+    }
+
+    /// <summary>
+    /// Verifies that the overload taking the return type as a <see cref="Type" /> throws
+    /// <see cref="YamlSerializationException" /> naming the type for a root value returned for an open generic type,
+    /// which has no values, rather than returning the value (bslater/bodu#1412).
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsAValueForAnOpenGenericType_ForReturnType_ShouldThrowYamlSerializationException()
+    {
+        var options = new YamlSerializerOptions { Converters = { new RootResultConverter(typeof(List<>), new List<int>()) } };
+        Type returnType = typeof(List<>);
+
+        YamlSerializationException ex = Assert.ThrowsExactly<YamlSerializationException>(() =>
+        {
+            _ = YamlSerializer.Deserialize("42"u8, returnType, options);
+        });
+
+        Assert.AreEqual("The scalar value cannot be converted to the requested type 'System.Collections.Generic.List`1[T]'.", ex.Message);
+        Assert.IsNull(ex.Path, "Path");
+        Assert.AreEqual(0, ex.Offset, "Offset");
+        Assert.IsNotNull(ex.InnerException);
+    }
+
+    /// <summary>
+    /// Verifies that a root enumeration value that a converter with no typed form returns as its underlying value is
+    /// cast to the enumeration, as a cast of the boxed value takes it.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsTheUnderlyingValueOfAnEnumeration_ShouldReturnTheEnumerationValue()
+    {
+        var options = new YamlSerializerOptions { Converters = { new RootResultConverter(typeof(RootKind), 1) } };
+
+        RootKind value = YamlSerializer.Deserialize<RootKind>("1", options);
+
+        Assert.AreEqual(RootKind.One, value);
+    }
+
+    /// <summary>
+    /// Verifies that the overload taking the return type as a <see cref="Type" /> returns a root enumeration value that
+    /// a converter with no typed form returns as its underlying value boxed as the enumeration, a value of the return
+    /// type (bslater/bodu#1412).
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsTheUnderlyingValueOfAnEnumeration_ForReturnType_ShouldReturnTheEnumerationValue()
+    {
+        var options = new YamlSerializerOptions { Converters = { new RootResultConverter(typeof(RootKind), 1) } };
+        Type returnType = typeof(RootKind);
+
+        object? value = YamlSerializer.Deserialize("1"u8, returnType, options);
+
+        Assert.IsInstanceOfType<RootKind>(value);
+        Assert.AreEqual(RootKind.One, value);
+    }
+
+    /// <summary>
+    /// Verifies that <see langword="null" />, returned for a root nullable value type by a converter with no typed
+    /// form, is returned as <see langword="null" />.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsNullForANullableValueType_ShouldReturnNull()
+    {
+        var options = new YamlSerializerOptions { Converters = { new RootResultConverter(typeof(int?), null) } };
+
+        int? value = YamlSerializer.Deserialize<int?>("42", options);
+
+        Assert.IsNull(value);
+    }
+
     /// <summary>A model holding a timestamp.</summary>
     private sealed class BirthRecord
     {
@@ -361,5 +542,55 @@ public partial class YamlSerializerTests
         /// <inheritdoc />
         public override void Write(Utf8YamlWriter writer, DeclaredTypeValue value, YamlSerializerOptions options) =>
             writer.WriteInteger(value.Value);
+    }
+
+    /// <summary>An enumeration a converter returns as its underlying value.</summary>
+    private enum RootKind
+    {
+        /// <summary>The value zero.</summary>
+        None,
+
+        /// <summary>The value one.</summary>
+        One,
+    }
+
+    /// <summary>
+    /// Claims one type and reads it only as an object, skipping the value and returning a fixed result that need not be
+    /// of that type.
+    /// </summary>
+    private sealed class RootResultConverter
+        : YamlConverter<object>
+    {
+        /// <summary>The type the converter claims.</summary>
+        private readonly Type _claimedType;
+
+        /// <summary>The value every read returns.</summary>
+        private readonly object? _result;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="RootResultConverter" /> class.
+        /// </summary>
+        /// <param name="claimedType">The type the converter claims.</param>
+        /// <param name="result">The value every read returns.</param>
+        public RootResultConverter(Type claimedType, object? result)
+        {
+            _claimedType = claimedType;
+            _result = result;
+        }
+
+        /// <inheritdoc />
+        public override bool CanConvert(Type typeToConvert) =>
+            typeToConvert == _claimedType;
+
+        /// <inheritdoc />
+        public override object Read(ref Utf8YamlReader reader, Type typeToConvert, YamlSerializerOptions options)
+        {
+            reader.Skip();
+            return _result!;
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8YamlWriter writer, object value, YamlSerializerOptions options) =>
+            throw new NotSupportedException();
     }
 }

@@ -584,6 +584,75 @@ public partial class BencodeSerializerTests
             Assert.AreSame(typeof(DeclaredTypeValue), type);
     }
 
+    /// <summary>
+    /// Verifies that a root value that a converter with no typed form returns as another type than the one it claims
+    /// throws <see cref="BencodeSerializationException" />, as the same value one level down does, naming the type, at
+    /// the root value's offset, and with the failed cast as its inner exception (bslater/bodu#1412).
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsAnotherType_ShouldThrowBencodeSerializationException()
+    {
+        var options = new BencodeSerializerOptions { Converters = { new RootResultConverter(typeof(int), "text") } };
+
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            _ = BencodeSerializer.Deserialize<int>("i42e"u8, options);
+        });
+
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.AreEqual(0, ex.BytesOffset, "BytesOffset");
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
+    }
+
+    /// <summary>
+    /// Verifies that <see langword="null" />, returned for a root value type that is not nullable by a converter with
+    /// no typed form, throws <see cref="BencodeSerializationException" /> naming the type, at the root value's offset,
+    /// with no inner exception (bslater/bodu#1412).
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsNullForAValueType_ShouldThrowBencodeSerializationException()
+    {
+        var options = new BencodeSerializerOptions { Converters = { new RootResultConverter(typeof(int), null) } };
+
+        BencodeSerializationException ex = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            _ = BencodeSerializer.Deserialize<int>("i42e"u8, options);
+        });
+
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.AreEqual(0, ex.BytesOffset, "BytesOffset");
+        Assert.IsNull(ex.InnerException);
+    }
+
+    /// <summary>
+    /// Verifies that a root enumeration value that a converter with no typed form returns as its underlying value is
+    /// cast to the enumeration, as a cast of the boxed value takes it.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsTheUnderlyingValueOfAnEnumeration_ShouldReturnTheEnumerationValue()
+    {
+        var options = new BencodeSerializerOptions { Converters = { new RootResultConverter(typeof(RootKind), 1) } };
+
+        RootKind value = BencodeSerializer.Deserialize<RootKind>("i1e"u8, options);
+
+        Assert.AreEqual(RootKind.One, value);
+    }
+
+    /// <summary>
+    /// Verifies that <see langword="null" />, returned for a root nullable value type by a converter with no typed
+    /// form, is returned as <see langword="null" />.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsNullForANullableValueType_ShouldReturnNull()
+    {
+        var options = new BencodeSerializerOptions { Converters = { new RootResultConverter(typeof(int?), null) } };
+
+        int? value = BencodeSerializer.Deserialize<int?>("i42e"u8, options);
+
+        Assert.IsNull(value);
+    }
+
     /// <summary>A value a custom converter reads from an integer.</summary>
     private sealed class DeclaredTypeValue
     {
@@ -626,5 +695,55 @@ public partial class BencodeSerializerTests
         /// <inheritdoc />
         public override void Write(Utf8BencodeWriter writer, DeclaredTypeValue value, BencodeSerializerOptions options) =>
             writer.WriteInteger(value.Value);
+    }
+
+    /// <summary>An enumeration a converter returns as its underlying value.</summary>
+    private enum RootKind
+    {
+        /// <summary>The value zero.</summary>
+        None,
+
+        /// <summary>The value one.</summary>
+        One,
+    }
+
+    /// <summary>
+    /// Claims one type and reads it only as an object, skipping the value and returning a fixed result that need not be
+    /// of that type.
+    /// </summary>
+    private sealed class RootResultConverter
+        : BencodeConverter<object>
+    {
+        /// <summary>The type the converter claims.</summary>
+        private readonly Type _claimedType;
+
+        /// <summary>The value every read returns.</summary>
+        private readonly object? _result;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="RootResultConverter" /> class.
+        /// </summary>
+        /// <param name="claimedType">The type the converter claims.</param>
+        /// <param name="result">The value every read returns.</param>
+        public RootResultConverter(Type claimedType, object? result)
+        {
+            _claimedType = claimedType;
+            _result = result;
+        }
+
+        /// <inheritdoc />
+        public override bool CanConvert(Type typeToConvert) =>
+            typeToConvert == _claimedType;
+
+        /// <inheritdoc />
+        public override object Read(ref Utf8BencodeReader reader, Type typeToConvert, BencodeSerializerOptions options)
+        {
+            reader.Skip();
+            return _result!;
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8BencodeWriter writer, object value, BencodeSerializerOptions options) =>
+            throw new NotSupportedException();
     }
 }
