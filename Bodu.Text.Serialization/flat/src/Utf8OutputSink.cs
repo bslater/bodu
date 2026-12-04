@@ -130,6 +130,25 @@ internal struct Utf8OutputSink
     }
 
     /// <summary>
+    /// Gets a buffer of at least the requested size to write bytes into, which <see cref="Advance(int)" /> then
+    /// commits, so that a line is written with one request of the destination.
+    /// </summary>
+    /// <param name="sizeHint">The number of bytes needed.</param>
+    /// <returns>The buffer, which holds no committed bytes.</returns>
+    internal readonly Span<byte> GetSpan(int sizeHint) =>
+        _output.GetSpan(sizeHint);
+
+    /// <summary>
+    /// Commits bytes written into the buffer <see cref="GetSpan(int)" /> gave.
+    /// </summary>
+    /// <param name="count">The number of bytes written, no more than the buffer holds.</param>
+    internal void Advance(int count)
+    {
+        _output.Advance(count);
+        AccountDirect(count);
+    }
+
+    /// <summary>
     /// Commits written bytes in direct buffer-writer mode, where there is no flush step; in stream mode a flush commits
     /// them instead.
     /// </summary>

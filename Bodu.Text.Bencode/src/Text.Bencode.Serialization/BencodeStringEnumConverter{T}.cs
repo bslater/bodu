@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using Bodu.Text.Bencode.Serialization.Converters;
 using Bodu.Text.Serialization;
 
@@ -22,6 +23,13 @@ namespace Bodu.Text.Bencode.Serialization;
 /// parameterless constructor and applies to a single enumeration type. An integer accepted on read must lie within the
 /// range of the underlying type of <typeparamref name="TEnum" />; one outside it throws
 /// <see cref="BencodeSerializationException" /> rather than being narrowed into that type.
+/// </para>
+/// <para>
+/// Because the enumeration is named at compile time, the factory creates its converter without run-time code
+/// generation, and <typeparamref name="TEnum" /> is annotated so that trimming keeps the public fields that hold the
+/// members and their <see cref="StringEnumMemberNameAttribute" /> names. The non-generic
+/// <see cref="BencodeStringEnumConverter" /> does both at run time, and carries
+/// <see cref="RequiresUnreferencedCodeAttribute" /> and <see cref="RequiresDynamicCodeAttribute" /> for it.
 /// </para>
 /// <para>
 /// Names are matched as System.Text.Json's <c>JsonStringEnumConverter</c> matches them. A member's wire name, from
@@ -55,7 +63,7 @@ namespace Bodu.Text.Bencode.Serialization;
 ///]]>
 /// </code>
 /// </example>
-public sealed class BencodeStringEnumConverter<TEnum>
+public sealed class BencodeStringEnumConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] TEnum>
     : BencodeConverterFactory
     where TEnum : struct, Enum
 {

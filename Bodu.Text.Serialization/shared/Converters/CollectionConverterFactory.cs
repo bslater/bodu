@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
+
 #if BENCODE
 namespace Bodu.Text.Bencode.Serialization.Converters;
 #elif TOML
@@ -23,6 +25,8 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// constructor), which do not implement <see cref="System.Collections.Generic.ICollection{T}" /> and are materialized
 /// through <c>Enqueue</c>, <c>Push</c>, or <c>Add</c> instead.
 /// </summary>
+[RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
 internal sealed class CollectionConverterFactory
     : FormatConverterFactory
 {

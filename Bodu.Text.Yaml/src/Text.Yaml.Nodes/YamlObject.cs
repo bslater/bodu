@@ -23,10 +23,30 @@ public sealed class YamlObject
     IEnumerable<KeyValuePair<string, YamlNode?>>
 {
     /// <summary>The mapping keys in insertion order.</summary>
-    private readonly List<string> _order = [];
+    private readonly List<string> _order;
 
     /// <summary>The key-to-node map, compared ordinally.</summary>
-    private readonly Dictionary<string, YamlNode?> _entries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, YamlNode?> _entries;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="YamlObject" /> class with no entries.
+    /// </summary>
+    public YamlObject()
+    {
+        _order = [];
+        _entries = new Dictionary<string, YamlNode?>(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="YamlObject" /> class with no entries and room for a known number of
+    /// them, as a parsed mapping is built.
+    /// </summary>
+    /// <param name="capacity">The number of entries the mapping will hold.</param>
+    internal YamlObject(int capacity)
+    {
+        _order = new List<string>(capacity);
+        _entries = new Dictionary<string, YamlNode?>(capacity, StringComparer.Ordinal);
+    }
 
     /// <summary>
     /// Gets the number of entries in the mapping.
@@ -101,6 +121,29 @@ public sealed class YamlObject
 
         _order.Add(key);
         _entries[key] = value;
+        value?.Parent = this;
+    }
+
+    /// <summary>
+    /// Adds an entry read from a parsed mapping, whose keys the parser has already made unique, as the indexer would
+    /// assign it.
+    /// </summary>
+    /// <param name="key">The entry key.</param>
+    /// <param name="value">The entry value, a node that belongs to no container yet.</param>
+    /// <remarks>
+    /// A new key is entered with one lookup; a key the mapping already holds, which a parsed mapping never repeats, is
+    /// assigned through the indexer, which keeps its position and replaces its value.
+    /// </remarks>
+    internal void AddParsed(string key, YamlNode? value)
+    {
+        value?.ThrowIfCannotJoin(this);
+        if (!_entries.TryAdd(key, value))
+        {
+            this[key] = value;
+            return;
+        }
+
+        _order.Add(key);
         value?.Parent = this;
     }
 

@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Globalization;
+using System.Text;
 using Bodu.Text.Yaml.Document;
 
 namespace Bodu.Text.Yaml;
@@ -197,5 +199,49 @@ public partial class YamlDocumentTests
         Assert.AreEqual(line, ex.LineNumber);
         Assert.AreEqual(column, ex.ColumnNumber);
         Assert.AreEqual(offset, ex.Offset);
+    }
+
+    /// <summary>
+    /// Verifies that each of many nodes keeps its own anchor and tag, whichever it carries, both or neither, so that
+    /// every alias resolves to its own anchor's node and every tag types its own node, however many nodes carry them.
+    /// </summary>
+    /// <param name="count">The number of groups of entries, each holding nodes with an anchor, a tag, both, and neither.</param>
+    [TestMethod]
+    [DataRow(1, DisplayName = "one group")]
+    [DataRow(3, DisplayName = "fewer entries than a first table holds")]
+    [DataRow(40, DisplayName = "more entries than a first table holds")]
+    public void Parse_WhenManyNodesCarryAnchorsAndTags_ShouldKeepEachNodesOwn(int count)
+    {
+        CultureInfo invariant = CultureInfo.InvariantCulture;
+        var yaml = new StringBuilder();
+        for (int i = 0; i < count; i++)
+        {
+            yaml.Append(invariant, $"both{i}: &b{i} !!str {i}\n");
+            yaml.Append(invariant, $"tag{i}: !!int \"{i + 1000}\"\n");
+            yaml.Append(invariant, $"anchor{i}: &a{i} {i + 2000}\n");
+            yaml.Append(invariant, $"plain{i}: {i + 3000}\n");
+            yaml.Append(invariant, $"map{i}: &m{i} !!map {{k: !!str {i + 4000}}}\n");
+        }
+
+        for (int i = count - 1; i >= 0; i--)
+            yaml.Append(invariant, $"alias{i}: [*b{i}, *a{i}, *m{i}]\n");
+
+        using var document = YamlDocument.Parse(yaml.ToString());
+        YamlElement root = document.RootElement;
+        for (int i = 0; i < count; i++)
+        {
+            string index = i.ToString(invariant);
+            string mapped = (i + 4000).ToString(invariant);
+            Assert.AreEqual(index, root.GetProperty("both" + index).GetString(), "both" + index);
+            Assert.AreEqual(i + 1000L, root.GetProperty("tag" + index).GetInt64(), "tag" + index);
+            Assert.AreEqual(i + 2000L, root.GetProperty("anchor" + index).GetInt64(), "anchor" + index);
+            Assert.AreEqual(i + 3000L, root.GetProperty("plain" + index).GetInt64(), "plain" + index);
+            Assert.AreEqual(mapped, root.GetProperty("map" + index).GetProperty("k").GetString(), "map" + index);
+
+            YamlElement alias = root.GetProperty("alias" + index);
+            Assert.AreEqual(index, alias[0].GetString(), "alias" + index + "[0]");
+            Assert.AreEqual(i + 2000L, alias[1].GetInt64(), "alias" + index + "[1]");
+            Assert.AreEqual(mapped, alias[2].GetProperty("k").GetString(), "alias" + index + "[2]");
+        }
     }
 }

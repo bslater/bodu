@@ -5,10 +5,6 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
-using System.Buffers.Text;
-using System.Globalization;
-using System.Text;
-using Bodu.Buffers;
 using Bodu.Text.Bencode.Serialization;
 
 namespace Bodu.Text.Bencode.Writer;
@@ -54,29 +50,15 @@ namespace Bodu.Text.Bencode.Writer;
 /// </code>
 /// </example>
 /// </remarks>
-public ref struct Utf8BencodeWriter
+public ref partial struct Utf8BencodeWriter
 {
-    /// <summary>The destination buffer writer that receives the completed document.</summary>
-    private readonly IBufferWriter<byte> _output;
-
-    /// <summary>The shared mutable state - the container stack - that survives by-value copies of the writer.</summary>
-    private readonly List<Frame> _frames;
-
-    /// <summary>The maximum permitted container nesting depth.</summary>
+    /// <summary>The writer's settings and mutable state - the destination, the container stack, and the buffer that holds the bytes of the open dictionaries - held behind a single reference, so that every by-value copy of the writer writes the same document and a copy costs one register.</summary>
     /// <remarks>
-    /// The field is <see langword="readonly" /> and assigned once at construction. The writer is a
-    /// <see langword="ref struct" /> passed by value with its mutable state held in the shared managed
-    /// <see cref="_frames" /> and <see cref="_output" />; a <see langword="readonly" /> field set at construction is
-    /// therefore identical across every by-value copy, whereas a mutable value field would not propagate through
-    /// copies.
+    /// The field is <see langword="readonly" /> and assigned once at construction. The state is taken from a cache the
+    /// serializer returns it to once its write has ended, so a write through the serializer allocates no writer state
+    /// once the cache holds one.
     /// </remarks>
-    private readonly int _maxDepth;
-
-    /// <summary>Whether the writer accepts more than one value at the top level.</summary>
-    private readonly bool _allowMultipleRootValues;
-
-    /// <summary>The shared root-completion flag, held on the heap so by-value copies of the writer observe the same document state.</summary>
-    private readonly RootState _root;
+    private readonly WriterState _state;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Utf8BencodeWriter" /> struct.
@@ -89,11 +71,7 @@ public ref struct Utf8BencodeWriter
     {
         ThrowHelper.ThrowIfNull(output);
 
-        _output = output;
-        _frames = [];
-        _maxDepth = BencodeLimits.AbsoluteMaxDepth;
-        _allowMultipleRootValues = false;
-        _root = new RootState();
+        _state = WriterState.Rent(output, BencodeLimits.AbsoluteMaxDepth, allowMultipleRootValues: false);
     }
 
     /// <summary>
@@ -114,11 +92,8 @@ public ref struct Utf8BencodeWriter
     {
         ThrowHelper.ThrowIfNull(output);
 
-        _output = output;
-        _frames = [];
-        _maxDepth = options.MaxDepth <= 0 ? BencodeLimits.AbsoluteMaxDepth : Math.Min(options.MaxDepth, BencodeLimits.AbsoluteMaxDepth);
-        _allowMultipleRootValues = options.AllowMultipleRootValues;
-        _root = new RootState();
+        int maxDepth = options.MaxDepth <= 0 ? BencodeLimits.AbsoluteMaxDepth : Math.Min(options.MaxDepth, BencodeLimits.AbsoluteMaxDepth);
+        _state = WriterState.Rent(output, maxDepth, options.AllowMultipleRootValues);
     }
 
     /// <summary>
@@ -131,7 +106,7 @@ public ref struct Utf8BencodeWriter
     /// manually can assert this property is zero before consuming the destination.
     /// </remarks>
     public readonly int CurrentDepth =>
-        _frames.Count;
+        _state.Depth;
 
     /// <summary>
     /// Gets the customizations the writer was created with.
@@ -143,8 +118,8 @@ public ref struct Utf8BencodeWriter
     public readonly BencodeWriterOptions Options =>
         new()
         {
-            MaxDepth = _maxDepth,
-            AllowMultipleRootValues = _allowMultipleRootValues,
+            MaxDepth = _state.MaxDepth,
+            AllowMultipleRootValues = _state.AllowMultipleRootValues,
         };
 
     /// <summary>
@@ -153,23 +128,28 @@ public ref struct Utf8BencodeWriter
     /// </summary>
     /// <value>The effective maximum depth.</value>
     internal readonly int EffectiveMaxDepth =>
-        _maxDepth;
+        _state.MaxDepth;
 
     /// <summary>
-    /// Gets the serializer write state attached to this writer, or <see langword="null" /> when the writer is used
-    /// directly rather than by the serializer.
+    /// Gets the serializer write state attached to this writer, which is not attached (its
+    /// <see cref="BencodeWriteStack.IsAttached" /> is <see langword="false" />) when the writer is used directly rather
+    /// than by the serializer.
     /// </summary>
-    /// <value>The attached <see cref="BencodeWriteStack" />, or <see langword="null" />.</value>
-    internal readonly BencodeWriteStack? WriteStack =>
-        _root.WriteStack;
+    /// <value>The attached <see cref="BencodeWriteStack" />, or an unattached one.</value>
+    internal readonly BencodeWriteStack WriteStack =>
+        _state.WriteStack;
 
     /// <summary>
     /// Attaches the serializer write state to this writer so the converters can record an over-deep graph cooperatively
-    /// instead of throwing from deep in the recursion.
+    /// instead of throwing from deep in the recursion, and so that the write state hands the writer's state back to its
+    /// cache once the serializer's write has ended.
     /// </summary>
     /// <param name="state">The write state to attach.</param>
-    internal readonly void AttachWriteStack(BencodeWriteStack state) =>
-        _root.WriteStack = state;
+    internal readonly void AttachWriteStack(BencodeWriteStack state)
+    {
+        _state.WriteStack = state;
+        state.AttachWriter(_state);
+    }
 
     /// <summary>
     /// Writes the start of a list.
@@ -182,16 +162,8 @@ public ref struct Utf8BencodeWriter
     /// <exception cref="BencodeSerializationException">
     /// Thrown when opening the list would exceed the configured maximum nesting depth.
     /// </exception>
-    public readonly void WriteStartList()
-    {
-        EnsureValueAllowed();
-        if (_frames.Count >= _maxDepth)
-            throw new BencodeSerializationException(string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Op_Invalid_WriterMaxDepthExceeded, _maxDepth));
-
-        IBufferWriter<byte> sink = CurrentSink();
-        sink.Write("l"u8);
-        _frames.Add(new ListFrame(sink));
-    }
+    public readonly void WriteStartList() =>
+        _state.WriteStartList();
 
     /// <summary>
     /// Writes the end of the current list.
@@ -199,17 +171,8 @@ public ref struct Utf8BencodeWriter
     /// <exception cref="InvalidOperationException">
     /// Thrown when no container is open, or when the currently open container is not a list.
     /// </exception>
-    public readonly void WriteEndList()
-    {
-        if (_frames.Count == 0)
-            throw new InvalidOperationException(BencodeResourceStrings.Op_Invalid_WriterNoOpenContainer);
-        if (_frames[^1] is not ListFrame frame)
-            throw new InvalidOperationException(BencodeResourceStrings.Op_Invalid_WriterEndContainerMismatch);
-
-        _frames.RemoveAt(_frames.Count - 1);
-        frame.ContentSink.Write("e"u8);
-        CompleteValue();
-    }
+    public readonly void WriteEndList() =>
+        _state.WriteEndList();
 
     /// <summary>
     /// Writes the start of a dictionary.
@@ -226,14 +189,8 @@ public ref struct Utf8BencodeWriter
     /// No bytes are emitted until the dictionary closes: entries must be reordered into ascending bytewise key order,
     /// so the dictionary's content accumulates in a private buffer that <see cref="WriteEndDictionary" /> flushes.
     /// </remarks>
-    public readonly void WriteStartDictionary()
-    {
-        EnsureValueAllowed();
-        if (_frames.Count >= _maxDepth)
-            throw new BencodeSerializationException(string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Op_Invalid_WriterMaxDepthExceeded, _maxDepth));
-
-        _frames.Add(new DictionaryFrame(CurrentSink()));
-    }
+    public readonly void WriteStartDictionary() =>
+        _state.WriteStartDictionary(FrameKind.Dictionary);
 
     /// <summary>
     /// Writes the end of the current dictionary, emitting its entries in ascending bytewise key order.
@@ -245,49 +202,8 @@ public ref struct Utf8BencodeWriter
     /// <exception cref="BencodeSerializationException">
     /// Thrown when the dictionary contains more than one entry for the same key, which canonical Bencode forbids.
     /// </exception>
-    public readonly void WriteEndDictionary()
-    {
-        if (_frames.Count == 0)
-            throw new InvalidOperationException(BencodeResourceStrings.Op_Invalid_WriterNoOpenContainer);
-        if (_frames[^1] is not DictionaryFrame frame)
-            throw new InvalidOperationException(BencodeResourceStrings.Op_Invalid_WriterEndContainerMismatch);
-        if (frame.HasPendingKey)
-            throw new InvalidOperationException(BencodeResourceStrings.Op_Invalid_WriterPropertyNameWithoutValue);
-
-        _frames.RemoveAt(_frames.Count - 1);
-        ReadOnlyMemory<byte> buffered = frame.Buffer.WrittenMemory;
-        frame.Entries.Sort((left, right) =>
-            buffered.Span.Slice(left.KeyStart, left.KeyLength).SequenceCompareTo(buffered.Span.Slice(right.KeyStart, right.KeyLength)));
-
-        // Validate before emitting: no byte may reach the sink until the dictionary is known to be canonical, so a
-        // duplicate-key failure cannot leak a partial document into the caller's destination. Equal keys are
-        // adjacent after the canonical sort, so a single neighbour comparison detects duplicates.
-        ReadOnlySpan<byte> bytes = buffered.Span;
-        for (int i = 1; i < frame.Entries.Count; i++)
-        {
-            DictionaryEntry previous = frame.Entries[i - 1];
-            DictionaryEntry current = frame.Entries[i];
-            if (bytes.Slice(previous.KeyStart, previous.KeyLength).SequenceEqual(bytes.Slice(current.KeyStart, current.KeyLength)))
-            {
-                throw new BencodeSerializationException(string.Format(
-                    CultureInfo.CurrentCulture,
-                    BencodeResourceStrings.Op_Invalid_WriterDuplicateDictionaryKey,
-                    Encoding.UTF8.GetString(bytes.Slice(current.KeyStart, current.KeyLength))));
-            }
-        }
-
-        IBufferWriter<byte> sink = frame.Sink;
-        sink.Write("d"u8);
-        foreach (DictionaryEntry entry in frame.Entries)
-        {
-            WriteByteStringTo(sink, bytes.Slice(entry.KeyStart, entry.KeyLength));
-            sink.Write(bytes.Slice(entry.ValueStart, entry.ValueLength));
-        }
-
-        sink.Write("e"u8);
-        frame.Buffer.Dispose();
-        CompleteValue();
-    }
+    public readonly void WriteEndDictionary() =>
+        _state.WriteEndDictionary();
 
     /// <summary>
     /// Writes the name of the dictionary key whose value follows.
@@ -297,16 +213,8 @@ public ref struct Utf8BencodeWriter
     /// Thrown when the currently open container is not a dictionary, or when a previously written property name is
     /// still awaiting its value.
     /// </exception>
-    public readonly void WritePropertyName(ReadOnlySpan<byte> name)
-    {
-        DictionaryFrame frame = RequireDictionaryFrameForKey();
-
-        // The key bytes live in the frame's entry buffer as a recorded range - no per-key array.
-        frame.PendingKeyStart = frame.Buffer.WrittenCount;
-        frame.PendingKeyLength = name.Length;
-        frame.Buffer.AppendRange(name);
-        frame.PendingValueStart = frame.Buffer.WrittenCount;
-    }
+    public readonly void WritePropertyName(ReadOnlySpan<byte> name) =>
+        _state.WritePropertyName(name);
 
     /// <summary>
     /// Writes the name of the dictionary key whose value follows, encoding the name as UTF-8.
@@ -322,7 +230,7 @@ public ref struct Utf8BencodeWriter
     public readonly void WritePropertyName(string name)
     {
         ThrowHelper.ThrowIfNull(name);
-        WritePropertyName(name.AsSpan());
+        _state.WritePropertyName(name.AsSpan());
     }
 
     /// <summary>
@@ -333,37 +241,8 @@ public ref struct Utf8BencodeWriter
     /// Thrown when the currently open container is not a dictionary, or when a previously written property name is
     /// still awaiting its value.
     /// </exception>
-    public readonly void WritePropertyName(ReadOnlySpan<char> name)
-    {
-        DictionaryFrame frame = RequireDictionaryFrameForKey();
-
-        // Encode the key directly into the frame's entry buffer as a recorded range - no per-key array.
-        int count = Encoding.UTF8.GetByteCount(name);
-        frame.PendingKeyStart = frame.Buffer.WrittenCount;
-        frame.PendingKeyLength = count;
-        Span<byte> destination = frame.Buffer.GetSpan(count);
-        _ = Encoding.UTF8.GetBytes(name, destination);
-        frame.Buffer.Advance(count);
-        frame.PendingValueStart = frame.Buffer.WrittenCount;
-    }
-
-    /// <summary>
-    /// Resolves the open dictionary frame a property name may be written to.
-    /// </summary>
-    /// <returns>The innermost open dictionary frame.</returns>
-    /// <exception cref="InvalidOperationException">
-    /// Thrown when the currently open container is not a dictionary, or when a previously written property name is
-    /// still awaiting its value.
-    /// </exception>
-    private readonly DictionaryFrame RequireDictionaryFrameForKey()
-    {
-        if (_frames.Count == 0 || _frames[^1] is not DictionaryFrame frame)
-            throw new InvalidOperationException(BencodeResourceStrings.Op_Invalid_WriterPropertyNameNotAllowed);
-        if (frame.HasPendingKey)
-            throw new InvalidOperationException(BencodeResourceStrings.Op_Invalid_WriterPropertyNamePending);
-
-        return frame;
-    }
+    public readonly void WritePropertyName(ReadOnlySpan<char> name) =>
+        _state.WritePropertyName(name);
 
     /// <summary>
     /// Writes an integer value.
@@ -374,16 +253,8 @@ public ref struct Utf8BencodeWriter
     /// complete root value has already been written and <see cref="BencodeWriterOptions.AllowMultipleRootValues" /> is
     /// not set.
     /// </exception>
-    public readonly void WriteInteger(long value)
-    {
-        EnsureValueAllowed();
-
-        IBufferWriter<byte> sink = CurrentSink();
-        sink.Write("i"u8);
-        WriteAsciiInt64(sink, value);
-        sink.Write("e"u8);
-        CompleteValue();
-    }
+    public readonly void WriteInteger(long value) =>
+        _state.WriteInteger(value);
 
     /// <summary>
     /// Writes an unsigned integer value, permitting the full <see cref="ulong" /> range.
@@ -400,16 +271,8 @@ public ref struct Utf8BencodeWriter
     /// complete root value has already been written and <see cref="BencodeWriterOptions.AllowMultipleRootValues" /> is
     /// not set.
     /// </exception>
-    public readonly void WriteInteger(ulong value)
-    {
-        EnsureValueAllowed();
-
-        IBufferWriter<byte> sink = CurrentSink();
-        sink.Write("i"u8);
-        WriteAsciiUInt64(sink, value);
-        sink.Write("e"u8);
-        CompleteValue();
-    }
+    public readonly void WriteInteger(ulong value) =>
+        _state.WriteInteger(value);
 
     /// <summary>
     /// Writes a byte-string value.
@@ -420,13 +283,8 @@ public ref struct Utf8BencodeWriter
     /// complete root value has already been written and <see cref="BencodeWriterOptions.AllowMultipleRootValues" /> is
     /// not set.
     /// </exception>
-    public readonly void WriteByteString(ReadOnlySpan<byte> value)
-    {
-        EnsureValueAllowed();
-
-        WriteByteStringTo(CurrentSink(), value);
-        CompleteValue();
-    }
+    public readonly void WriteByteString(ReadOnlySpan<byte> value) =>
+        _state.WriteByteString(value);
 
     /// <summary>
     /// Writes a string value, encoding it as a UTF-8 byte string.
@@ -443,7 +301,7 @@ public ref struct Utf8BencodeWriter
     public readonly void WriteString(string value)
     {
         ThrowHelper.ThrowIfNull(value);
-        WriteByteString(Encoding.UTF8.GetBytes(value));
+        _state.WriteString(value);
     }
 
     /// <summary>
@@ -691,9 +549,7 @@ public ref struct Utf8BencodeWriter
         if (!skipInputValidation)
             ValidateRawValue(value);
 
-        EnsureValueAllowed();
-        CurrentSink().Write(value);
-        CompleteValue();
+        _state.WriteRawValue(value);
     }
 
     /// <summary>
@@ -713,252 +569,5 @@ public ref struct Utf8BencodeWriter
         // that nothing follows the single root value.
         reader.Skip();
         _ = reader.Read();
-    }
-
-    /// <summary>
-    /// Writes a byte string in canonical Bencode form to the supplied buffer.
-    /// </summary>
-    /// <param name="buffer">The destination buffer.</param>
-    /// <param name="content">The byte-string content.</param>
-    private static void WriteByteStringTo(IBufferWriter<byte> buffer, ReadOnlySpan<byte> content)
-    {
-        WriteAsciiInt64(buffer, content.Length);
-        buffer.Write(":"u8);
-        buffer.Write(content);
-    }
-
-    /// <summary>
-    /// Writes the base-ten ASCII representation of an integer.
-    /// </summary>
-    /// <param name="buffer">The destination buffer.</param>
-    /// <param name="value">The value to write.</param>
-    private static void WriteAsciiInt64(IBufferWriter<byte> buffer, long value)
-    {
-        Span<byte> digits = stackalloc byte[20];
-        _ = Utf8Formatter.TryFormat(value, digits, out int written);
-        buffer.Write(digits[..written]);
-    }
-
-    /// <summary>
-    /// Writes the base-ten ASCII representation of an unsigned integer.
-    /// </summary>
-    /// <param name="buffer">The destination buffer.</param>
-    /// <param name="value">The value to write.</param>
-    private static void WriteAsciiUInt64(IBufferWriter<byte> buffer, ulong value)
-    {
-        Span<byte> digits = stackalloc byte[20];
-        _ = Utf8Formatter.TryFormat(value, digits, out int written);
-        buffer.Write(digits[..written]);
-    }
-
-    /// <summary>
-    /// Resolves the buffer the next value's bytes are written to: the innermost open dictionary's entry buffer, a
-    /// list's captured sink, or the destination output at the root.
-    /// </summary>
-    /// <returns>The buffer writer that receives the next value's bytes.</returns>
-    private readonly IBufferWriter<byte> CurrentSink() =>
-        _frames.Count == 0
-            ? _output
-            : _frames[^1] is DictionaryFrame dictionary
-                ? dictionary.Buffer
-                : ((ListFrame)_frames[^1]).ContentSink;
-
-    /// <summary>
-    /// Enforces that a value may begin at the current position, rejecting a value written directly inside a dictionary
-    /// before its property name and a second root value when multiple roots are not permitted; a value beginning at the
-    /// root marks the document's single root as written.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">
-    /// Thrown when the currently open container is a dictionary with no property name awaiting a value, or when a
-    /// complete root value has already been written and <see cref="BencodeWriterOptions.AllowMultipleRootValues" /> is
-    /// not set.
-    /// </exception>
-    private readonly void EnsureValueAllowed()
-    {
-        if (_frames.Count == 0)
-        {
-            if (_root.HasRootValue && !_allowMultipleRootValues)
-                throw new InvalidOperationException(BencodeResourceStrings.Op_Invalid_WriterMultipleRootValues);
-
-            _root.HasRootValue = true;
-            return;
-        }
-
-        if (_frames[^1] is DictionaryFrame { HasPendingKey: false })
-            throw new InvalidOperationException(BencodeResourceStrings.Op_Invalid_WriterValueWithoutPropertyName);
-    }
-
-    /// <summary>
-    /// Records the completion of a value: when the enclosing container is a dictionary, the pending key and the byte
-    /// range the value occupies in the dictionary's buffer become a finished entry.
-    /// </summary>
-    private readonly void CompleteValue()
-    {
-        if (_frames.Count > 0 && _frames[^1] is DictionaryFrame { HasPendingKey: true } frame)
-        {
-            frame.Entries.Add(new DictionaryEntry(
-                frame.PendingKeyStart,
-                frame.PendingKeyLength,
-                frame.PendingValueStart,
-                frame.Buffer.WrittenCount - frame.PendingValueStart));
-            frame.PendingKeyStart = -1;
-        }
-    }
-
-    /// <summary>
-    /// Holds the document-level state shared by every by-value copy of the writer.
-    /// </summary>
-    private sealed class RootState
-    {
-        /// <summary>
-        /// Gets or sets a value indicating whether a root value has been started or completed.
-        /// </summary>
-        /// <value><see langword="true" /> once the document's root value has begun.</value>
-        internal bool HasRootValue { get; set; }
-
-        /// <summary>
-        /// Gets or sets the serializer write state, when the writer is driven by the serializer; otherwise
-        /// <see langword="null" />.
-        /// </summary>
-        /// <value>The attached write state, or <see langword="null" />.</value>
-        internal BencodeWriteStack? WriteStack { get; set; }
-    }
-
-    /// <summary>
-    /// The base for an open container frame.
-    /// </summary>
-    private abstract class Frame
-    {
-    }
-
-    /// <summary>
-    /// An open list frame. Lists need no reordering, so their content streams straight through to the sink captured
-    /// when the list was opened.
-    /// </summary>
-    private sealed class ListFrame
-        : Frame
-    {
-        /// <summary>
-        /// Initializes a new instance of the <see cref="ListFrame" /> class.
-        /// </summary>
-        /// <param name="contentSink">The buffer that receives the list's bytes.</param>
-        internal ListFrame(IBufferWriter<byte> contentSink)
-        {
-            ContentSink = contentSink;
-        }
-
-        /// <summary>
-        /// Gets the buffer that receives the list's bytes - the innermost enclosing dictionary's buffer, or the
-        /// destination output when no dictionary is open above the list.
-        /// </summary>
-        /// <value>The list's content sink.</value>
-        internal IBufferWriter<byte> ContentSink { get; }
-    }
-
-    /// <summary>
-    /// An open dictionary frame. Entry values accumulate in a single buffer with an offset table so the entries can be
-    /// emitted in canonical key order when the dictionary closes, without re-copying each value separately.
-    /// </summary>
-    private sealed class DictionaryFrame
-        : Frame
-    {
-        /// <summary>
-        /// Initializes a new instance of the <see cref="DictionaryFrame" /> class.
-        /// </summary>
-        /// <param name="sink">The buffer that receives the dictionary's emission when it closes.</param>
-        internal DictionaryFrame(IBufferWriter<byte> sink)
-        {
-            Sink = sink;
-        }
-
-        /// <summary>
-        /// Gets the buffer that receives the dictionary's emission when it closes.
-        /// </summary>
-        /// <value>The dictionary's destination sink.</value>
-        internal IBufferWriter<byte> Sink { get; }
-
-        /// <summary>
-        /// Gets the pooled buffer holding the encoded bytes of every entry key and value, in write order; its backing
-        /// array is returned to the pool when the dictionary closes.
-        /// </summary>
-        /// <value>The dictionary's entry buffer.</value>
-        internal PooledBufferBuilder<byte> Buffer { get; } = new();
-
-        /// <summary>
-        /// Gets the completed entries, each pairing the byte ranges its key and value occupy in <see cref="Buffer" />.
-        /// </summary>
-        /// <value>The completed entries.</value>
-        internal List<DictionaryEntry> Entries { get; } = [];
-
-        /// <summary>
-        /// Gets a value indicating whether a key has been written and is awaiting its value.
-        /// </summary>
-        /// <value><see langword="true" /> when a key is pending.</value>
-        internal bool HasPendingKey => PendingKeyStart >= 0;
-
-        /// <summary>
-        /// Gets or sets the offset within <see cref="Buffer" /> where the pending key begins, or <c>-1</c> when no key
-        /// is pending.
-        /// </summary>
-        /// <value>The pending key's start offset, or <c>-1</c>.</value>
-        internal int PendingKeyStart { get; set; } = -1;
-
-        /// <summary>
-        /// Gets or sets the pending key's byte length.
-        /// </summary>
-        /// <value>The pending key's length.</value>
-        internal int PendingKeyLength { get; set; }
-
-        /// <summary>
-        /// Gets or sets the offset within <see cref="Buffer" /> where the pending key's value begins.
-        /// </summary>
-        /// <value>The pending value's start offset.</value>
-        internal int PendingValueStart { get; set; }
-    }
-
-    /// <summary>
-    /// A completed dictionary entry: the byte ranges its key and its encoded value occupy in the owning dictionary
-    /// frame's buffer.
-    /// </summary>
-    private readonly struct DictionaryEntry
-    {
-        /// <summary>
-        /// Initializes a new instance of the <see cref="DictionaryEntry" /> struct.
-        /// </summary>
-        /// <param name="keyStart">The key's start offset within the dictionary frame's buffer.</param>
-        /// <param name="keyLength">The key's byte length.</param>
-        /// <param name="valueStart">The value's start offset within the dictionary frame's buffer.</param>
-        /// <param name="valueLength">The value's byte length.</param>
-        internal DictionaryEntry(int keyStart, int keyLength, int valueStart, int valueLength)
-        {
-            KeyStart = keyStart;
-            KeyLength = keyLength;
-            ValueStart = valueStart;
-            ValueLength = valueLength;
-        }
-
-        /// <summary>
-        /// Gets the key's start offset within the dictionary frame's buffer.
-        /// </summary>
-        /// <value>The key's start offset.</value>
-        internal int KeyStart { get; }
-
-        /// <summary>
-        /// Gets the key's byte length.
-        /// </summary>
-        /// <value>The key's byte length.</value>
-        internal int KeyLength { get; }
-
-        /// <summary>
-        /// Gets the value's start offset within the dictionary frame's buffer.
-        /// </summary>
-        /// <value>The value's start offset.</value>
-        internal int ValueStart { get; }
-
-        /// <summary>
-        /// Gets the value's byte length.
-        /// </summary>
-        /// <value>The value's byte length.</value>
-        internal int ValueLength { get; }
     }
 }

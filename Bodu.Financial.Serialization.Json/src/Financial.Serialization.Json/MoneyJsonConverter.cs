@@ -41,6 +41,27 @@ public sealed class MoneyJsonConverter
     /// <summary>The maximum minor-unit scale a value may carry, matching <see cref="decimal" />'s scale ceiling.</summary>
     private const int MaxScale = 28;
 
+    /// <summary>The index of <c>"amount"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int AmountProperty = 0;
+
+    /// <summary>The index of <c>"currency"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int CurrencyProperty = 1;
+
+    /// <summary>The index of <c>"scale"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int ScaleProperty = 2;
+
+    /// <summary>The <c>"amount"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_amountName = JsonEncodedText.Encode("amount");
+
+    /// <summary>The <c>"currency"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_currencyName = JsonEncodedText.Encode("currency");
+
+    /// <summary>The <c>"scale"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_scaleName = JsonEncodedText.Encode("scale");
+
+    /// <summary>The property names the object form reads, compared ignoring case and indexed by the constants above.</summary>
+    private static readonly JsonEncodedText[] s_propertyNames = [s_amountName, s_currencyName, s_scaleName];
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;
 
@@ -80,20 +101,21 @@ public sealed class MoneyJsonConverter
 
         if (_policy == FinancialJsonPolicy.Compact)
         {
-            writer.WriteStringValue(FormatCompact(value));
+            // The amount is padded to the value's minor units, so a unit price prints its finer scale.
+            FinancialJsonWriter.WriteCompactAmount(writer, value.Amount, value.MinorUnits, IsoCurrencyCodes.GetIsoCodeOrEmpty(value.Code));
             return;
         }
 
         writer.WriteStartObject();
-        writer.WriteNumber("amount", value.Amount);
-        writer.WriteString("currency", value.Code == CurrencyCode.None ? string.Empty : value.Code.ToString());
+        writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_amountName), value.Amount);
+        writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_currencyName), IsoCurrencyCodes.GetIsoCodeOrEmpty(value.Code));
 
         // A value materialised at a precision other than its currency's registered minor units - a unit price
         // carried at, say, six decimal places - reports that explicit scale from Money.MinorUnits. Emit it so the
         // reader can rebuild the precision, including trailing zeros that decimal.Round drops from the stored amount.
         // Ordinary money, whose reported minor units already match the registry, keeps the historical two-field shape.
         if (value.Code != CurrencyCode.None && value.MinorUnits != Money.Zero(value.Code).MinorUnits)
-            writer.WriteNumber("scale", value.MinorUnits);
+            writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_scaleName), value.MinorUnits);
 
         writer.WriteEndObject();
     }
@@ -112,11 +134,10 @@ public sealed class MoneyJsonConverter
         if (reader.TokenType != JsonTokenType.String)
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedCompactString_Money);
 
-        string text = reader.GetString()!;
-        return !Money.TryParse(text.AsSpan(), CultureInfo.InvariantCulture, out Money result)
-            ? throw new JsonException(
-                string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_CompactMoneyForm, text))
-            : result;
+        return JsonTokenReader.TryParseString(ref reader, out Money result)
+            ? result
+            : throw new JsonException(
+                string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_CompactMoneyForm, reader.GetString()));
     }
 
     /// <summary>
@@ -132,76 +153,50 @@ public sealed class MoneyJsonConverter
 
         decimal? amount = null;
         string? currency = null;
+        CurrencyCode code = CurrencyCode.None;
         int? scale = null;
         bool amountSeen = false;
         bool currencySeen = false;
         bool scaleSeen = false;
 
-        while (reader.Read())
+        while (JsonTokenReader.TryReadProperty(ref reader, s_propertyNames, out int property))
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                break;
-
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedPropertyName);
-
-            string propertyName = reader.GetString()!;
-            if (!reader.Read())
-                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_UnexpectedEnd);
-
-            if (string.Equals(propertyName, "amount", StringComparison.OrdinalIgnoreCase))
+            switch (property)
             {
-                if (amountSeen)
-                    throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_DuplicateAmount);
-                amountSeen = true;
+                case AmountProperty:
+                    if (amountSeen)
+                        throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_DuplicateAmount);
+                    amountSeen = true;
 
-                if (reader.TokenType == JsonTokenType.String)
-                {
-                    string? text = reader.GetString();
-                    if (text is null || !decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal parsed))
-                        throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_AmountMustBeNumber);
-                    amount = parsed;
-                }
-                else if (reader.TokenType == JsonTokenType.Number)
-                {
-                    amount = reader.GetDecimal();
-                }
-                else
-                {
-                    throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_AmountMustBeNumber);
-                }
-            }
-            else if (string.Equals(propertyName, "currency", StringComparison.OrdinalIgnoreCase))
-            {
-                if (currencySeen)
-                    throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_DuplicateCurrency);
-                currencySeen = true;
+                    amount = FinancialJsonReader.TryReadDecimal(ref reader, out decimal parsed)
+                        ? parsed
+                        : throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_AmountMustBeNumber);
+                    break;
 
-                if (reader.TokenType != JsonTokenType.String)
-                    throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_CurrencyMustBeString);
-                currency = reader.GetString();
-            }
-            else if (string.Equals(propertyName, "scale", StringComparison.OrdinalIgnoreCase))
-            {
-                if (scaleSeen)
-                {
-                    throw new JsonException(
-                        string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_DuplicateProperty, "scale"));
-                }
+                case CurrencyProperty:
+                    if (currencySeen)
+                        throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_DuplicateCurrency);
+                    currencySeen = true;
 
-                scaleSeen = true;
+                    if (reader.TokenType != JsonTokenType.String)
+                        throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_CurrencyMustBeString);
+                    currency = FinancialJsonReader.ReadIsoCode(ref reader, _policy == FinancialJsonPolicy.Lenient, out code);
+                    break;
 
-                if (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out int parsedScale))
-                {
-                    throw new JsonException(
-                        string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_PropertyMustBeNumber, "scale"));
-                }
+                case ScaleProperty:
+                    if (scaleSeen)
+                        throw JsonTokenReader.DuplicateProperty("scale");
+                    scaleSeen = true;
 
-                scale = parsedScale;
-            }
-            else
-            {
-                reader.Skip();
+                    if (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out int parsedScale))
+                        throw JsonTokenReader.PropertyMustBeNumber("scale");
+
+                    scale = parsedScale;
+                    break;
+
+                default:
+                    reader.Skip();
+                    break;
             }
         }
 
@@ -211,25 +206,7 @@ public sealed class MoneyJsonConverter
         if (currency is null)
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_MissingCurrency);
 
-        if (_policy == FinancialJsonPolicy.Lenient)
-            currency = currency.Trim().ToUpperInvariant();
-
-        // Pre-validate the ISO shape so a malformed code surfaces as JsonException rather than the
-        // ArgumentException that the Money constructor would otherwise raise.
-        if (currency.Length != 3
-            || !char.IsAsciiLetterUpper(currency[0])
-            || !char.IsAsciiLetterUpper(currency[1])
-            || !char.IsAsciiLetterUpper(currency[2]))
-        {
-            throw new JsonException(FinancialJsonResourceStrings.Arg_Invalid_IsoCodeShape);
-        }
-
-        // Resolve the wire ISO string to its stored CurrencyCode; an unknown code is a deserialization error.
-        if (!CurrencyInfo.TryGetCurrencyCode(currency, out CurrencyCode code))
-        {
-            throw new JsonException(
-                string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Arg_Invalid_UnknownCurrencyRejected, currency));
-        }
+        FinancialJsonReader.ThrowIfNotCurrency(currency, code);
 
         // When the wire carries an explicit scale (a unit price at a precision other than the currency's registered
         // minor units), rebuild the value at that scale so the reported precision round-trips. Otherwise construct
@@ -241,21 +218,5 @@ public sealed class MoneyJsonConverter
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ScaleOutOfRange);
 
         return Money.FromExplicitScale(amount.Value, code, explicitScale);
-    }
-
-    /// <summary>
-    /// Formats a runtime-tagged monetary value for the compact JSON shape: the amount rendered in the invariant
-    /// culture, then a single space, then the ISO code. When the currency is registered, the registered minor-unit
-    /// precision drives the trailing-zero count; otherwise the amount's natural representation is used.
-    /// </summary>
-    /// <param name="value">The value to format.</param>
-    /// <returns>The compact textual representation.</returns>
-    private static string FormatCompact(Money value)
-    {
-        string numericFormat = "F" + value.MinorUnits.ToString(CultureInfo.InvariantCulture);
-        return string.Concat(
-            value.Amount.ToString(numericFormat, CultureInfo.InvariantCulture),
-            " ",
-            value.Code == CurrencyCode.None ? string.Empty : value.Code.ToString());
     }
 }

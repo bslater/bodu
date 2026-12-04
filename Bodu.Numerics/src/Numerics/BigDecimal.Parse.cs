@@ -19,7 +19,9 @@ public readonly partial struct BigDecimal
     /// <param name="s">The text to parse.</param>
     /// <returns>The parsed value.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="s" /> is <see langword="null" />.</exception>
-    /// <exception cref="FormatException"><paramref name="s" /> is not a valid decimal representation.</exception>
+    /// <exception cref="FormatException">
+    /// <paramref name="s" /> is not a valid decimal representation, or names a value whose scale is out of range.
+    /// </exception>
     public static BigDecimal Parse(string s) =>
         Parse(s, null);
 
@@ -30,7 +32,9 @@ public readonly partial struct BigDecimal
     /// <param name="provider">The format provider supplying the decimal separator and sign symbols.</param>
     /// <returns>The parsed value.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="s" /> is <see langword="null" />.</exception>
-    /// <exception cref="FormatException"><paramref name="s" /> is not a valid decimal representation.</exception>
+    /// <exception cref="FormatException">
+    /// <paramref name="s" /> is not a valid decimal representation, or names a value whose scale is out of range.
+    /// </exception>
     public static BigDecimal Parse(string s, IFormatProvider? provider)
     {
         ThrowHelper.ThrowIfNull(s);
@@ -44,7 +48,9 @@ public readonly partial struct BigDecimal
     /// <param name="s">The text to parse.</param>
     /// <param name="provider">The format provider supplying the decimal separator and sign symbols.</param>
     /// <returns>The parsed value.</returns>
-    /// <exception cref="FormatException"><paramref name="s" /> is not a valid decimal representation.</exception>
+    /// <exception cref="FormatException">
+    /// <paramref name="s" /> is not a valid decimal representation, or names a value whose scale is out of range.
+    /// </exception>
     public static BigDecimal Parse(ReadOnlySpan<char> s, IFormatProvider? provider) =>
         TryParse(s, provider, out BigDecimal result)
             ? result
@@ -129,11 +135,12 @@ public readonly partial struct BigDecimal
         if (!IsAllDigits(integerPart) || !IsAllDigits(fractionPart))
             return false;
 
-        // The canonical scale folds the parsed exponent into the fractional length. A negative scale widens the
-        // value by 10^-scale during construction, so reject an exponent that would drive an unbounded widening here
-        // rather than letting the constructor throw (TryParse must not throw on malformed input).
+        // The scale folds the parsed exponent into the fractional length. A negative scale widens the value by
+        // 10^-scale during construction, so reject an exponent that would drive an unbounded widening here, before
+        // the digits are parsed; a positive scale is checked once the digits' trailing zeros are taken from it, below
+        // (TryParse must not throw on malformed input, so neither is left to the constructor).
         long scale = (long)fractionPart.Length - exponent;
-        if (scale is < -MaxNegativeScaleMagnitude or > int.MaxValue)
+        if (scale is < -MaxScaleMagnitude or > int.MaxValue)
             return false;
 
         // Concatenate the integer and fraction digits without the separator. The scratch buffer is sized from the
@@ -151,8 +158,23 @@ public readonly partial struct BigDecimal
             integerPart.CopyTo(target);
             fractionPart.CopyTo(target[integerPart.Length..]);
 
+            // The digits' trailing zeros come off as text, as many as the scale has places for, so a value written
+            // with many of them is parsed from its other digits, rather than parsed whole and divided by ten for each.
+            if (scale > 0)
+            {
+                int zeros = target.Length - 1 - target.LastIndexOfAnyExcept('0');
+                int taken = (int)Math.Min(zeros, scale);
+                target = target[..^taken];
+                scale -= taken;
+            }
+
             BigInteger magnitude = target.IsEmpty ? BigInteger.Zero : BigInteger.Parse(target, NumberStyles.None, CultureInfo.InvariantCulture);
-            result = new BigDecimal(sign < 0 ? -magnitude : magnitude, (int)scale);
+            BigInteger mantissa = sign < 0 ? -magnitude : magnitude;
+            int canonicalScale = (int)scale;
+            if (!TryNormalize(ref mantissa, ref canonicalScale))
+                return false;
+
+            result = new BigDecimal(mantissa, canonicalScale);
             return true;
         }
         finally

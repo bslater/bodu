@@ -14,6 +14,9 @@ namespace Bodu.Text.Ini;
 /// </summary>
 public partial class IniSerializerTests
 {
+    /// <summary>The last object an allocation test made, kept so that the allocation cannot be optimized away.</summary>
+    private static object? s_allocated;
+
     /// <summary>
     /// A POCO of ten text members, which an allocation test serializes beside a dictionary of the same entries.
     /// </summary>
@@ -127,6 +130,41 @@ public partial class IniSerializerTests
         long neverBytes = MeasureAllocations(() => IniSerializer.Serialize(poco, never));
 
         Assert.IsLessThanOrEqualTo(neverBytes + 64, whenWritingDefaultBytes, $"WhenWritingDefault: {whenWritingDefaultBytes} B; Never: {neverBytes} B; .NET {Environment.Version}.");
+    }
+
+    /// <summary>
+    /// Verifies that deserializing a POCO of ten numbers from UTF-8 allocates only the POCO itself: its members are bound
+    /// from ranges of the input, without a string, a boxed value or a document of entries.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenThePocoHasTenNumbers_ShouldAllocateOnlyTheResult()
+    {
+        byte[] document = System.Text.Encoding.UTF8.GetBytes(IniSerializer.Serialize(new TenNumberConfig()));
+
+        long resultBytes = MeasureAllocations(() => s_allocated = new TenNumberConfig());
+        long deserializeBytes = MeasureAllocations(() => s_allocated = IniSerializer.Deserialize<TenNumberConfig>(document));
+
+        Assert.AreEqual(resultBytes, deserializeBytes, $".NET {Environment.Version}.");
+        Assert.IsInstanceOfType<TenNumberConfig>(s_allocated);
+    }
+
+    /// <summary>
+    /// Verifies that serializing a POCO of ten numbers to a buffer writer allocates nothing: each number is formatted into
+    /// the output as UTF-8, without a string or a boxed value.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenThePocoHasTenNumbers_ForABufferWriter_ShouldAllocateNothing()
+    {
+        var poco = new TenNumberConfig();
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>(4096);
+
+        long bytes = MeasureAllocations(() =>
+        {
+            buffer.ResetWrittenCount();
+            IniSerializer.Serialize(buffer, poco);
+        });
+
+        Assert.AreEqual(0L, bytes, $".NET {Environment.Version}.");
     }
 
     /// <summary>

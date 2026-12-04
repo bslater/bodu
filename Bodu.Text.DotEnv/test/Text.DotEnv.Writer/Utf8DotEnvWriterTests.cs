@@ -19,6 +19,102 @@ namespace Bodu.Text.DotEnv.Writer;
 [TestClass]
 public partial class Utf8DotEnvWriterTests
 {
+    /// <summary>The seed of the random values, fixed so that a failure reproduces.</summary>
+    private const int Seed = 20261129;
+
+    /// <summary>
+    /// The characters the quoting rules treat specially, with plain characters, white space beyond ASCII, and lone
+    /// surrogates among them.
+    /// </summary>
+    private static readonly char[] s_quotingAlphabet =
+        [' ', '\t', '#', '"', '\'', '\\', '\n', '\r', 'a', '=', '$', (char)0xA0, (char)0x2028, (char)0x85, (char)0xD800, (char)0xDC00];
+
+    /// <summary>
+    /// An action on a writer that a test creates.
+    /// </summary>
+    /// <param name="writer">The writer.</param>
+    private delegate void WriterAction(ref Utf8DotEnvWriter writer);
+
+    /// <summary>
+    /// Applies an action to a new writer, over a buffer writer or a stream, and returns the bytes it wrote.
+    /// </summary>
+    /// <param name="action">The action.</param>
+    /// <param name="export"><see langword="true" /> to write the <c>export</c> prefix.</param>
+    /// <param name="toStream"><see langword="true" /> to write to a stream; otherwise, to a buffer writer.</param>
+    /// <returns>The bytes written.</returns>
+    private static byte[] WriteWith(WriterAction action, bool export, bool toStream = false)
+    {
+        var options = new DotEnvWriterOptions { WriteExportPrefix = export };
+        if (toStream)
+        {
+            using var stream = new MemoryStream();
+            var streamWriter = new Utf8DotEnvWriter(stream, options);
+            action(ref streamWriter);
+            streamWriter.Flush();
+            return stream.ToArray();
+        }
+
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new Utf8DotEnvWriter(buffer, options);
+        action(ref writer);
+        writer.Flush();
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>
+    /// Creates every value of up to the given length over <see cref="s_quotingAlphabet" />.
+    /// </summary>
+    /// <param name="maxLength">The greatest length.</param>
+    /// <returns>The values.</returns>
+    private static List<string> CreateShortValues(int maxLength)
+    {
+        var values = new List<string> { string.Empty };
+        var current = new List<string> { string.Empty };
+        for (int length = 1; length <= maxLength; length++)
+        {
+            var next = new List<string>(current.Count * s_quotingAlphabet.Length);
+            foreach (string prefix in current)
+            {
+                foreach (char c in s_quotingAlphabet)
+                    next.Add(prefix + c);
+            }
+
+            values.AddRange(next);
+            current = next;
+        }
+
+        return values;
+    }
+
+    /// <summary>
+    /// Creates seeded random values of up to sixty-four characters, mostly plain characters with the special ones of
+    /// <see cref="s_quotingAlphabet" /> among them, long enough for the vectorized searches.
+    /// </summary>
+    /// <param name="count">The number of values.</param>
+    /// <returns>The values.</returns>
+    private static List<string> CreateRandomValues(int count)
+    {
+        var random = new Random(Seed);
+        var values = new List<string>(count);
+        for (int i = 0; i < count; i++)
+        {
+            char[] chars = new char[random.Next(65)];
+            for (int j = 0; j < chars.Length; j++)
+            {
+                chars[j] = random.Next(12) switch
+                {
+                    0 => s_quotingAlphabet[random.Next(s_quotingAlphabet.Length)],
+                    1 => (char)random.Next(0x80, 0x10000),
+                    _ => (char)random.Next(0x21, 0x7F),
+                };
+            }
+
+            values.Add(new string(chars));
+        }
+
+        return values;
+    }
+
     /// <summary>
     /// Writes the supplied entries to a buffer and returns the emitted text.
     /// </summary>

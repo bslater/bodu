@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Collections;
+using System.Collections.ObjectModel;
 using Bodu.Text.Serialization;
 using Bodu.Text.Yaml.Serialization;
 
@@ -191,6 +192,100 @@ public partial class YamlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a dictionary whose comparer finds two equal texts different - reference equality over two string
+    /// instances of one text - is rejected with <see cref="YamlSerializationException" /> naming the repeated key, as
+    /// a dictionary whose keys collapse to one text is.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenDictionaryComparerSeparatesEqualTexts_ShouldThrowYamlSerializationException()
+    {
+        string first = new('k', 2);
+        string second = new('k', 2);
+        var value = new Dictionary<string, int>(ReferenceEqualityComparer.Instance) { [first] = 1, [second] = 2 };
+        Assert.HasCount(2, value);
+
+        var ex = Assert.ThrowsExactly<YamlSerializationException>(() =>
+        {
+            _ = YamlSerializer.Serialize(value);
+        });
+
+        Assert.Contains("kk", ex.Message);
+    }
+
+    /// <summary>
+    /// Verifies that a dictionary under each framework comparer, whose distinct keys always have distinct texts and so
+    /// skip the repeated-text check, is written as the same entries are written through a dictionary that is checked.
+    /// </summary>
+    /// <param name="comparerName">The name of the comparer, or an empty string for the default one.</param>
+    [TestMethod]
+    [DataRow("")]
+    [DataRow(nameof(StringComparer.Ordinal))]
+    [DataRow(nameof(StringComparer.OrdinalIgnoreCase))]
+    [DataRow(nameof(StringComparer.InvariantCulture))]
+    [DataRow(nameof(StringComparer.InvariantCultureIgnoreCase))]
+    public void Serialize_WhenDictionaryHasFrameworkComparer_ShouldWriteAsCheckedDictionaryDoes(string comparerName)
+    {
+        IEqualityComparer<string>? comparer = comparerName switch
+        {
+            nameof(StringComparer.Ordinal) => StringComparer.Ordinal,
+            nameof(StringComparer.OrdinalIgnoreCase) => StringComparer.OrdinalIgnoreCase,
+            nameof(StringComparer.InvariantCulture) => StringComparer.InvariantCulture,
+            nameof(StringComparer.InvariantCultureIgnoreCase) => StringComparer.InvariantCultureIgnoreCase,
+            _ => null,
+        };
+        var value = new Dictionary<string, int>(comparer) { ["b"] = 1, ["A"] = 2, ["yes"] = 3, ["a: b"] = 4, [string.Empty] = 5 };
+
+        string written = YamlSerializer.Serialize(value);
+
+        Assert.AreEqual(YamlSerializer.Serialize<IReadOnlyDictionary<string, int>>(new ReadOnlyDictionary<string, int>(value)), written);
+        Assert.AreEqual("b: 1\nA: 2\n\"yes\": 3\n\"a: b\": 4\n\"\": 5\n", written);
+    }
+
+    /// <summary>
+    /// Verifies that dictionaries keyed by each non-string kind of key - integers, a Boolean, a character and a GUID -
+    /// under their default comparers are written as the same entries are written through a dictionary that is
+    /// checked for repeated key texts.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenDictionaryHasNonStringKeys_ShouldWriteAsCheckedDictionaryDoes()
+    {
+        AssertWritesAsCheckedDictionary(new Dictionary<int, int> { [int.MinValue] = 1, [0] = 2, [int.MaxValue] = 3 });
+        AssertWritesAsCheckedDictionary(new Dictionary<ulong, int> { [ulong.MaxValue] = 1, [0] = 2 });
+        AssertWritesAsCheckedDictionary(new Dictionary<sbyte, int> { [sbyte.MinValue] = 1, [-1] = 2 });
+        AssertWritesAsCheckedDictionary(new Dictionary<bool, int> { [true] = 1, [false] = 2 });
+        AssertWritesAsCheckedDictionary(new Dictionary<char, int> { ['a'] = 1, ['A'] = 2, [':'] = 3 });
+        AssertWritesAsCheckedDictionary(new Dictionary<Guid, int> { [Guid.Empty] = 1, [new Guid("6f9619ff-8b86-d011-b42d-00cf4fc964ff")] = 2 });
+    }
+
+    /// <summary>
+    /// Verifies that a dictionary whose type derives from <see cref="Dictionary{TKey, TValue}" /> - which may change
+    /// how it is compared - is still checked for repeated key texts.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenDerivedDictionaryComparerSeparatesEqualTexts_ShouldThrowYamlSerializationException()
+    {
+        var value = new ReferenceKeyedDictionary { [new string('k', 2)] = 1, [new string('k', 2)] = 2 };
+
+        _ = Assert.ThrowsExactly<YamlSerializationException>(() =>
+        {
+            _ = YamlSerializer.Serialize(value);
+        });
+    }
+
+    /// <summary>
+    /// Asserts that a dictionary is written as the same entries are written through a read-only wrapper, which is
+    /// always checked for repeated key texts.
+    /// </summary>
+    /// <typeparam name="TKey">The key type.</typeparam>
+    /// <param name="value">The dictionary.</param>
+    private static void AssertWritesAsCheckedDictionary<TKey>(Dictionary<TKey, int> value)
+        where TKey : notnull =>
+        Assert.AreEqual(
+            YamlSerializer.Serialize<IReadOnlyDictionary<TKey, int>>(new ReadOnlyDictionary<TKey, int>(value)),
+            YamlSerializer.Serialize(value),
+            typeof(TKey).Name);
+
+    /// <summary>
     /// Creates options that convert enumerations by name with the lower snake-case naming policy.
     /// </summary>
     /// <param name="allowIntegerValues">Whether integer values are allowed.</param>
@@ -244,6 +339,19 @@ public partial class YamlSerializerTests
         /// Execute access.
         /// </summary>
         CanExecute = 4,
+    }
+
+    /// <summary>A dictionary derived from <see cref="Dictionary{TKey, TValue}" /> that compares its keys by reference.</summary>
+    private sealed class ReferenceKeyedDictionary
+        : Dictionary<string, int>
+    {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ReferenceKeyedDictionary" /> class.
+        /// </summary>
+        public ReferenceKeyedDictionary()
+            : base(ReferenceEqualityComparer.Instance)
+        {
+        }
     }
 
     /// <summary>A model holding a dictionary with integer keys and struct values.</summary>

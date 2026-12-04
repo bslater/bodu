@@ -28,10 +28,25 @@ internal sealed class FlatMemberCache
     /// <summary>The cached descriptors, by the type they describe.</summary>
     private readonly ConcurrentDictionary<Type, FlatMemberDescriptor[]> _members = new();
 
+    /// <summary>The cached name lookups, by the type whose members they find and whether they ignore case.</summary>
+    private readonly ConcurrentDictionary<(Type Type, bool IgnoreCase), FlatNameLookup> _lookups = new();
+
     /// <summary>
     /// Gets the number of types whose descriptors are cached.
     /// </summary>
     internal int Count => _members.Count;
+
+    /// <summary>
+    /// Gets the lookup that finds the members of a type by the UTF-8 bytes of a key, from the cache or by building it.
+    /// </summary>
+    /// <param name="type">The type whose members the lookup finds.</param>
+    /// <param name="members">The type's members, as <see cref="GetMembers" /> gives them.</param>
+    /// <param name="ignoreCase">Whether names are compared ignoring case.</param>
+    /// <returns>The lookup, shared with every other caller.</returns>
+    internal FlatNameLookup GetLookup(Type type, FlatMemberDescriptor[] members, bool ignoreCase) =>
+        _lookups.TryGetValue((type, ignoreCase), out FlatNameLookup? lookup)
+            ? lookup
+            : _lookups.GetOrAdd((type, ignoreCase), new FlatNameLookup(members, ignoreCase));
 
     /// <summary>
     /// Gets the mapped members of a type, ordered by the property-order attribute, from the cache or by discovering

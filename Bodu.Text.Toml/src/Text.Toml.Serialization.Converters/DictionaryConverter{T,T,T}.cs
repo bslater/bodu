@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Serialization;
 using Bodu.Text.Toml.Reader;
@@ -44,48 +45,11 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// with a placeholder.
 /// </para>
 /// </remarks>
-internal sealed class DictionaryConverter<TDictionary, TKey, TValue>
+internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TDictionary, TKey, TValue>
     : TomlConverter<TDictionary>
     where TDictionary : class
     where TKey : notnull
 {
-    /// <summary>The converter for the value type.</summary>
-    private readonly TomlConverter _valueConverter;
-
-    /// <summary>The kind of key conversion applied between <typeparamref name="TKey" /> and the TOML table key.</summary>
-    private readonly DictionaryKeyKind _keyKind;
-
-    /// <summary>Indicates whether the declared type is a concrete dictionary that must be instantiated and populated.</summary>
-    private readonly bool _concrete;
-
-    /// <summary>Reads and writes an enumeration key, or <see langword="null" /> when <typeparamref name="TKey" /> is not an enumeration.</summary>
-    private readonly IEnumKeyConverter<TKey>? _enumKeys;
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="DictionaryConverter{TDictionary, TKey, TValue}" /> class.
-    /// </summary>
-    /// <param name="valueConverter">The converter for the value type.</param>
-    /// <param name="keyKind">The kind of key conversion to apply.</param>
-    /// <param name="concrete">Whether the declared type is a concrete dictionary.</param>
-    /// <param name="enumKeys">
-    /// The converter that reads and writes an enumeration key, or <see langword="null" /> when
-    /// <typeparamref name="TKey" /> is not an enumeration.
-    /// </param>
-    /// <exception cref="ArgumentNullException">
-    /// Thrown when <paramref name="valueConverter" /> is <see langword="null" />, or when <paramref name="keyKind" />
-    /// is <see cref="DictionaryKeyKind.Enum" /> and <paramref name="enumKeys" /> is <see langword="null" />.
-    /// </exception>
-    public DictionaryConverter(TomlConverter valueConverter, DictionaryKeyKind keyKind, bool concrete, IEnumKeyConverter<TKey>? enumKeys)
-    {
-        ThrowHelper.ThrowIfNull(valueConverter);
-        if (keyKind == DictionaryKeyKind.Enum) ThrowHelper.ThrowIfNull(enumKeys);
-
-        _valueConverter = valueConverter;
-        _keyKind = keyKind;
-        _concrete = concrete;
-        _enumKeys = enumKeys;
-    }
-
     /// <inheritdoc />
     public override TDictionary Read(ref TomlDocumentReader reader, Type typeToConvert, TomlSerializerOptions options)
     {
@@ -103,7 +67,7 @@ internal sealed class DictionaryConverter<TDictionary, TKey, TValue>
             reader.Read();
             try
             {
-                entries[key] = (TValue)_valueConverter.ReadAsObject(ref reader, typeof(TValue), options)!;
+                entries[key] = _valueConverter.Read(ref reader, options);
             }
             catch (TomlSerializationException ex)
             {
@@ -139,20 +103,29 @@ internal sealed class DictionaryConverter<TDictionary, TKey, TValue>
                 return;
             }
 
+            // A dictionary whose distinct keys cannot share a text writes them as such, so the writer need not compare
+            // each with the others while the table holds only them.
+            bool distinct = HasDistinctKeyTexts(value);
             writer.WriteStartTable();
-            foreach (KeyValuePair<TKey, TValue> entry in (IEnumerable<KeyValuePair<TKey, TValue>>)value)
+            foreach (KeyValuePair<TKey, TValue> entry in EntryEnumerator<TKey, TValue>.Create(value))
             {
                 if (entry.Value is null)
                     continue;
 
                 string keyText = FormatKey(entry.Key);
-                writer.WritePropertyName(keyText);
+                if (distinct)
+                    writer.WriteDistinctPropertyName(keyText);
+                else
+                    writer.WritePropertyName(keyText);
 
-                state?.PushPath(keyText);
-                _valueConverter.WriteAsObject(writer, entry.Value, options);
+                // A failure recorded while the value was written takes the entry's key onto its path as the write
+                // unwinds.
+                _valueConverter.Write(writer, entry.Value, options);
                 if (state is { HasFailure: true })
+                {
+                    state.PrependPath(keyText);
                     return;
-                state?.PopPath();
+                }
             }
 
             writer.WriteEndTable();
@@ -165,97 +138,33 @@ internal sealed class DictionaryConverter<TDictionary, TKey, TValue>
     }
 
     /// <summary>
-    /// Converts a dictionary key to its table-key text form.
+    /// Determines whether no two of a dictionary's keys can be written as the same text.
     /// </summary>
-    /// <param name="key">The key to convert.</param>
-    /// <returns>The round-trippable invariant-culture text for the key.</returns>
-    private string FormatKey(TKey key) =>
-        _keyKind switch
-        {
-            DictionaryKeyKind.String => (string)(object)key,
-            DictionaryKeyKind.Integer => ((IFormattable)key).ToString(null, CultureInfo.InvariantCulture),
-            DictionaryKeyKind.Guid => ((Guid)(object)key).ToString("D", CultureInfo.InvariantCulture),
-            DictionaryKeyKind.Enum => _enumKeys!.WriteKey(key),
-            _ => key.ToString()!,
-        };
-
-    /// <summary>
-    /// Parses a table key back to <typeparamref name="TKey" />.
-    /// </summary>
-    /// <param name="text">The key text read from the document.</param>
-    /// <returns>The parsed key.</returns>
-    /// <exception cref="TomlSerializationException">
-    /// Thrown when <paramref name="text" /> is not a valid representation of <typeparamref name="TKey" />.
-    /// </exception>
-    private TKey ParseKey(string text)
+    /// <param name="value">The dictionary.</param>
+    /// <returns>
+    /// <see langword="true" /> when the dictionary is exactly a <see cref="Dictionary{TKey, TValue}" /> whose comparer
+    /// is one of the framework's, under which keys with the same text are equal, and its keys' text is their invariant
+    /// text, which differs for different keys; otherwise <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// The dictionary holds keys that differ under its comparer, and the framework's comparers find two identical
+    /// strings, or two equal values, equal, so the keys of such a dictionary are different values and their texts
+    /// differ. An enumeration's key is written by its name, which a naming policy could give two values alike, so it is
+    /// always checked.
+    /// </remarks>
+    private bool HasDistinctKeyTexts(TDictionary value)
     {
-        switch (_keyKind)
-        {
-            case DictionaryKeyKind.String:
-                return (TKey)(object)text;
+        if (_keyKind == DictionaryKeyKind.Enum || value.GetType() != typeof(Dictionary<TKey, TValue>))
+            return false;
 
-            case DictionaryKeyKind.Integer:
-                // Scope the catch to the single conversion known to throw on malformed/overflowing input; an
-                // InvalidCastException or ArgumentException here would indicate a converter-configuration bug and is
-                // deliberately left to propagate rather than being relabelled as a bad-key input error.
-                try
-                {
-                    return (TKey)Convert.ChangeType(text, typeof(TKey), CultureInfo.InvariantCulture);
-                }
-                catch (Exception ex) when (ex is FormatException or OverflowException)
-                {
-                    throw KeyParseException(text, ex);
-                }
+        IEqualityComparer<TKey> comparer = ((Dictionary<TKey, TValue>)(object)value).Comparer;
+        if (ReferenceEquals(comparer, EqualityComparer<TKey>.Default))
+            return true;
 
-            case DictionaryKeyKind.Enum:
-                return _enumKeys!.TryReadKey(text, out TKey parsedEnum)
-                    ? parsedEnum
-                    : throw KeyParseException(text);
-
-            case DictionaryKeyKind.Guid:
-                return Guid.TryParseExact(text, "D", out Guid parsedGuid)
-                    ? (TKey)(object)parsedGuid
-                    : throw KeyParseException(text);
-
-            case DictionaryKeyKind.Boolean:
-                return bool.TryParse(text, out bool parsedBool)
-                    ? (TKey)(object)parsedBool
-                    : throw KeyParseException(text);
-
-            default:
-                return text.Length == 1
-                    ? (TKey)(object)text[0]
-                    : throw KeyParseException(text);
-        }
-    }
-
-    /// <summary>
-    /// Builds a <see cref="TomlSerializationException" /> reporting that <paramref name="text" /> is not a valid
-    /// representation of <typeparamref name="TKey" />.
-    /// </summary>
-    /// <param name="text">The offending key text.</param>
-    /// <param name="inner">The underlying parse failure, when one is available.</param>
-    /// <returns>The serialization exception to throw.</returns>
-    private static TomlSerializationException KeyParseException(string text, Exception? inner = null) =>
-        new(
-            string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_DictionaryKeyParse, text, typeof(TKey)),
-            inner);
-
-    /// <summary>
-    /// Materializes the declared dictionary type from the read entries.
-    /// </summary>
-    /// <param name="entries">The read entries.</param>
-    /// <returns>The materialized dictionary.</returns>
-    private TDictionary Materialize(Dictionary<TKey, TValue> entries)
-    {
-        if (!_concrete)
-            return (TDictionary)(object)entries;
-
-        TDictionary instance = Activator.CreateInstance<TDictionary>()!;
-        var dictionary = (IDictionary<TKey, TValue>)instance;
-        foreach (KeyValuePair<TKey, TValue> entry in entries)
-            dictionary[entry.Key] = entry.Value;
-
-        return instance;
+        return typeof(TKey) == typeof(string)
+            && (ReferenceEquals(comparer, StringComparer.Ordinal)
+                || ReferenceEquals(comparer, StringComparer.OrdinalIgnoreCase)
+                || ReferenceEquals(comparer, StringComparer.InvariantCulture)
+                || ReferenceEquals(comparer, StringComparer.InvariantCultureIgnoreCase));
     }
 }

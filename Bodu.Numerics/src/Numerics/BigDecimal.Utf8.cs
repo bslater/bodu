@@ -18,7 +18,8 @@ public readonly partial struct BigDecimal
     /// <param name="provider">The format provider supplying the decimal separator and sign symbols.</param>
     /// <returns>The parsed value.</returns>
     /// <exception cref="FormatException">
-    /// <paramref name="utf8Text" /> is not a valid decimal representation.
+    /// <paramref name="utf8Text" /> is not a valid decimal representation, or names a value whose scale is out of
+    /// range.
     /// </exception>
     public static BigDecimal Parse(ReadOnlySpan<byte> utf8Text, IFormatProvider? provider) =>
         Parse(Encoding.UTF8.GetString(utf8Text).AsSpan(), provider);

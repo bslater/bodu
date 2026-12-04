@@ -16,7 +16,7 @@ namespace Bodu.Text.Toml;
 /// rejected by the builder even though the same input lexes cleanly.
 /// </summary>
 [TestClass]
-public sealed class TomlDocumentBuilderTests
+public sealed partial class TomlDocumentBuilderTests
 {
     /// <summary>
     /// Verifies that a structurally invalid document lexes cleanly but is rejected by the builder, proving the
@@ -148,13 +148,85 @@ public sealed class TomlDocumentBuilderTests
     }
 
     /// <summary>
+    /// Verifies that the tables of an array of tables that spell the same keys differently, bare, quoted, literal and
+    /// escaped, name their values by the keys' text in every table.
+    /// </summary>
+    [TestMethod]
+    public void Parse_WhenTablesRepeatKeysInEverySpelling_ShouldNameEachValueByTheKeyText()
+    {
+        using var document = TomlDocument.Parse(
+            "[[t]]\nname = 1\n\"quoted key\" = 2\n'lit' = 3\n\"\\u00e9\" = 4\n\"\" = 5\n\n"
+            + "[[t]]\n\"name\" = 6\n'quoted key' = 7\nlit = 8\n\"\u00e9\" = 9\n'' = 10\n\n"
+            + "[[t]]\n'name' = 11\n\"quoted\\u0020key\" = 12\n\"lit\" = 13\n'\u00e9' = 14\n\"\" = 15\n");
+        TomlElement tables = document.RootElement.GetProperty("t");
+
+        for (int i = 0; i < 3; i++)
+        {
+            CollectionAssert.AreEqual(new[] { "name", "quoted key", "lit", "\u00e9", string.Empty }, Keys(tables[i]));
+            Assert.AreEqual((i * 5) + 1L, tables[i].GetProperty("name").GetInt64());
+            Assert.AreEqual((i * 5) + 4L, tables[i].GetProperty("\u00e9").GetInt64());
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a table that repeats a key the earlier tables also use, spelled another way, is rejected as a
+    /// duplicate key where the repeated key starts.
+    /// </summary>
+    /// <param name="spelling">The second spelling of the key <c>name</c>.</param>
+    [TestMethod]
+    [DataRow("name", DisplayName = "bare")]
+    [DataRow("\"name\"", DisplayName = "basic")]
+    [DataRow("'name'", DisplayName = "literal")]
+    [DataRow("\"\\u006eame\"", DisplayName = "escaped")]
+    public void Parse_WhenTableRepeatsAKeyInAnotherSpelling_ShouldThrowTomlFormatException(string spelling)
+    {
+        string toml = string.Concat(Enumerable.Repeat("[[t]]\nname = 1\n", 3)) + "[[t]]\nname = 1\n" + spelling + " = 2\n";
+
+        TomlFormatException ex = Assert.ThrowsExactly<TomlFormatException>(() =>
+        {
+            _ = new TomlDocumentBuilder(TomlSpecVersion.V1_0, 256).Parse(Encoding.UTF8.GetBytes(toml));
+        });
+
+        Assert.AreEqual(TomlResourceStrings.Format_Invalid_TomlDuplicateKey, ex.Message);
+        Assert.AreEqual(9, ex.LineNumber);
+        Assert.AreEqual(1, ex.ColumnNumber);
+    }
+
+    /// <summary>
+    /// Verifies that a document with more distinct keys than the parse's key cache holds, followed by tables that repeat
+    /// some of them, names every value by its own key.
+    /// </summary>
+    [TestMethod]
+    public void Parse_WhenKeysOutnumberTheKeyCache_ShouldNameEveryValueByItsKey()
+    {
+        int count = (2 * KeyStringCache.MaxEntries) + 1;
+        var toml = new StringBuilder("[wide]\n");
+        for (int i = 0; i < count; i++)
+            toml.Append('k').Append(i).Append(" = ").Append(i).Append('\n');
+
+        for (int i = 0; i < 3; i++)
+            toml.Append("[[rows]]\nk0 = 0\nk").Append(count - 1).Append(" = 1\n");
+
+        using var document = TomlDocument.Parse(toml.ToString());
+        TomlElement wide = document.RootElement.GetProperty("wide");
+        TomlElement rows = document.RootElement.GetProperty("rows");
+
+        string[] names = Keys(wide);
+        Assert.HasCount(count, names);
+        for (int i = 0; i < count; i++)
+            Assert.AreEqual("k" + i, names[i]);
+
+        CollectionAssert.AreEqual(new[] { "k0", "k" + (count - 1) }, Keys(rows[2]));
+    }
+
+    /// <summary>
     /// Verifies that the row store carries byte offsets into the UTF-8 source for each scalar.
     /// </summary>
     [TestMethod]
     public void Parse_WhenMultiByteContent_ShouldCarryByteOffsets()
     {
         // Bytes: s(0) sp(1) =(2) sp(3) "(4) é(5,6) "(7) LF(8) i(9) sp(10) =(11) sp(12) 1(13) LF(14).
-        List<TomlReaderRow> rows = new TomlDocumentBuilder(TomlSpecVersion.V1_0, 256).Parse(Encoding.UTF8.GetBytes("s = \"é\"\ni = 1\n"));
+        TomlReaderRow[] rows = new TomlDocumentBuilder(TomlSpecVersion.V1_0, 256).Parse(Encoding.UTF8.GetBytes("s = \"é\"\ni = 1\n"));
 
         TomlReaderRow first = rows[rows[0].FirstChild];
         TomlReaderRow second = rows[first.NextSibling];

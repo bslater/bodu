@@ -42,6 +42,18 @@ public readonly partial struct YamlElement
     public YamlValueKind ValueKind => _document.GetKind(_index);
 
     /// <summary>
+    /// Gets the document the element views.
+    /// </summary>
+    /// <value>The owning document, or <see langword="null" /> for the default element.</value>
+    internal YamlDocument Document => _document;
+
+    /// <summary>
+    /// Gets the row index of the node within the owning document.
+    /// </summary>
+    /// <value>The node's row index, which may be an alias row.</value>
+    internal int Index => _index;
+
+    /// <summary>
     /// Gets the presentation style of the node when it is a scalar.
     /// </summary>
     /// <value>The scalar style, or <see cref="YamlScalarStyle.Any" /> for non-scalar nodes.</value>

@@ -10,6 +10,7 @@ using System.Text;
 
 using Bodu.Text.Ini.Reader;
 using Bodu.Text.Ini.Writer;
+using Bodu.Text.Serialization;
 
 namespace Bodu.Text.Ini;
 
@@ -202,9 +203,15 @@ public static partial class IniSerializer
     {
         IniSerializerOptions effective = PrepareRead(typeof(T), options);
 
-        IniNormalizedDocument document = IniNormalizedDocument.Parse(utf8Ini, IniReaderOptions.Default, effective.ToDocumentOptions());
+        // A dictionary root holds its keys and values as strings, so it is read from the normalized document of strings;
+        // a POCO root is read from the same normalization kept as ranges of the source.
+        if (FlatBinding.TryGetStringKeyedDictionary(typeof(T), out Type? valueType))
+        {
+            IniNormalizedDocument document = IniNormalizedDocument.Parse(utf8Ini, IniReaderOptions.Default, effective.ToDocumentOptions());
+            return (T)ReadRootDictionary(document, typeof(T), valueType, effective);
+        }
 
-        return (T)ReadValue(document, typeof(T), effective)!;
+        return (T)ReadRootPoco(utf8Ini, Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T), effective)!;
     }
 
     /// <summary>

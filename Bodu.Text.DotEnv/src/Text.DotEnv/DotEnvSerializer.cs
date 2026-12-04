@@ -179,9 +179,7 @@ public static partial class DotEnvSerializer
     {
         DotEnvSerializerOptions effective = PrepareRead(typeof(T), options);
 
-        List<KeyValuePair<string, string>> entries = ReadEntries(utf8DotEnv);
-
-        return (T)ReadValue(entries, typeof(T), effective)!;
+        return (T)ReadValue(utf8DotEnv, typeof(T), effective)!;
     }
 
     /// <summary>

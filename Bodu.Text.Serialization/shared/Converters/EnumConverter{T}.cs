@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using Bodu.Text.Serialization;
 
 #if BENCODE
@@ -47,7 +48,7 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// <c>JsonStringEnumConverter</c> refuses to write it when integers are not allowed.
 /// </para>
 /// </remarks>
-internal sealed class EnumConverter<T>
+internal sealed class EnumConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>
     : SharedConverter<T>, IEnumKeyConverter<T>
     where T : struct, Enum
 {
@@ -87,10 +88,24 @@ internal sealed class EnumConverter<T>
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A string that is a whole wire name, as its UTF-8 bytes stand in the input, binds without being decoded: a
+    /// Bencode byte string always offers its bytes, and a TOML string does when it holds no escapes. The member is the
+    /// one the decoded text binds, since a whole wire name is matched before anything else. Any other string is decoded
+    /// and read as a name, a list of names or an integer, with the same errors as before.
+    /// </remarks>
     public override T Read(ref FormatReader reader, Type typeToConvert, FormatOptions options)
     {
         if (reader.TokenType == FormatToken.String)
         {
+#if BENCODE
+            if (_names.TryParseWireName(reader.ValueSpan, out T matched))
+                return matched;
+#else
+            if (reader.TryGetUnescapedString(out ReadOnlySpan<byte> utf8Text) && _names.TryParseWireName(utf8Text, out T matched))
+                return matched;
+#endif
+
             string text = reader.GetString();
             if (_names.TryParse(text, out T named))
                 return named;
@@ -117,6 +132,24 @@ internal sealed class EnumConverter<T>
     /// <inheritdoc />
     public override void Write(FormatWriter writer, T value, FormatOptions options)
     {
+#if BENCODE
+        // A member is written from the UTF-8 encoding of its wire name, made once, which is the byte string the writer
+        // would encode the name as.
+        if (_names.TryGetUtf8WireName(value, out byte[]? utf8WireName))
+        {
+            writer.WriteByteString(utf8WireName);
+            return;
+        }
+#elif TOML
+        // A member is written from the basic string its wire name encodes to, made once, which is the text the writer
+        // would encode the name as.
+        if (_names.TryGetEncodedWireName(value, out string? wireName, out byte[]? encoded))
+        {
+            writer.WriteEncodedString(wireName, encoded);
+            return;
+        }
+#endif
+
         // A value that is neither a member nor a combination of defined flags has only its decimal text, which this
         // converter would reject on read when it does not allow integer values.
         if (!_names.TryFormat(value, out string text) && !_allowIntegerValues)

@@ -42,4 +42,33 @@ public partial class YamlNodeTests
         Assert.IsTrue(parsed.TryGetValue("a", out YamlNode? value));
         Assert.IsNull(value);
     }
+
+    /// <summary>
+    /// Verifies that writing a mapping whose string value holds an unpaired surrogate throws
+    /// <see cref="ArgumentException" />, because the string has no UTF-8 encoding.
+    /// </summary>
+    [TestMethod]
+    public void ToYamlString_WhenStringValueHoldsUnpairedSurrogate_ShouldThrowArgumentException()
+    {
+        var obj = new YamlObject { ["a"] = YamlValue.Create("a\uD800") };
+
+        _ = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            _ = obj.ToYamlString();
+        });
+    }
+
+    /// <summary>
+    /// Verifies that writing a mapping whose key holds an unpaired surrogate throws <see cref="ArgumentException" />.
+    /// </summary>
+    [TestMethod]
+    public void ToYamlString_WhenKeyHoldsUnpairedSurrogate_ShouldThrowArgumentException()
+    {
+        var obj = new YamlObject { ["k\uDC00"] = YamlValue.Create("v") };
+
+        _ = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            _ = obj.ToYamlString();
+        });
+    }
 }

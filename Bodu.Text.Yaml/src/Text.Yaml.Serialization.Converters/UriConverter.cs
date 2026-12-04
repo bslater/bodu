@@ -39,4 +39,7 @@ internal sealed class UriConverter
         ThrowHelper.ThrowIfNull(value);
         writer.WriteString(value.OriginalString);
     }
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => true;
 }

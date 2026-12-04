@@ -284,6 +284,30 @@ public partial class TomlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a scalar root is rejected with <see cref="TomlSerializationException" /> each time it follows a
+    /// table root written with the same options, and that the table root is written again after it, so the root type
+    /// last found to map to a table answers only for itself.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenRootTypesAlternateOnOneOptionsInstance_ShouldRejectEachScalarRoot()
+    {
+        var options = new TomlSerializerOptions();
+        var table = new Dictionary<string, int> { ["a"] = 1 };
+
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.AreEqual("a = 1\n", TomlSerializer.Serialize(table, options));
+
+            TomlSerializationException ex = Assert.ThrowsExactly<TomlSerializationException>(() =>
+            {
+                _ = TomlSerializer.Serialize(42, options);
+            });
+
+            Assert.AreEqual("The root value of a TOML document must map to a table, but type 'System.Int32' does not.", ex.Message);
+        }
+    }
+
+    /// <summary>
     /// Verifies that serializing a boxed scalar typed as <see cref="object" /> at the document root throws
     /// <see cref="InvalidOperationException" /> from the writer's root state machine, because a TOML document root must
     /// be a table.
@@ -687,5 +711,51 @@ public partial class TomlSerializerTests
         string text = TomlSerializer.Serialize(model);
 
         Assert.AreEqual("Value = 5\n", text);
+    }
+
+    /// <summary>
+    /// Verifies that serializing a string member that holds an unpaired surrogate throws
+    /// <see cref="ArgumentException" />, because the string has no UTF-8 encoding.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenStringValueHoldsUnpairedSurrogate_ShouldThrowArgumentException()
+    {
+        var model = new StreamModel { Id = 1, Label = "a\uD800" };
+
+        _ = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            _ = TomlSerializer.Serialize(model);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that serializing a dictionary whose key holds an unpaired surrogate throws
+    /// <see cref="ArgumentException" />, because the key has no UTF-8 encoding.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenDictionaryKeyHoldsUnpairedSurrogate_ShouldThrowArgumentException()
+    {
+        var model = new Dictionary<string, int> { ["k\uDC00"] = 1 };
+
+        _ = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            _ = TomlSerializer.Serialize(model);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that serializing a string member that holds an unpaired surrogate to a buffer writer throws
+    /// <see cref="ArgumentException" />, as the overload that returns a string does.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenStringValueHoldsUnpairedSurrogate_ForBufferWriter_ShouldThrowArgumentException()
+    {
+        var model = new StreamModel { Id = 1, Label = "\uDFFFa" };
+        var destination = new ArrayBufferWriter<byte>();
+
+        _ = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            TomlSerializer.Serialize(destination, model);
+        });
     }
 }

@@ -83,6 +83,20 @@ public partial class BigDecimalTests
     }
 
     /// <summary>
+    /// Verifies that a value of the largest scale, 1,000,000, writes every fraction digit and parses back to itself.
+    /// </summary>
+    [TestMethod]
+    public void ToString_WhenScaleIsMaximum_ShouldWriteEveryFractionDigitAndRoundTrip()
+    {
+        BigDecimal value = BD(-1, 1_000_000);
+
+        string text = value.ToString();
+
+        Assert.AreEqual("-0." + new string('0', 999_999) + "1", text);
+        Assert.AreEqual(value, BigDecimal.Parse(text, CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
     /// Verifies that a value round-trips through its own text representation.
     /// </summary>
     [TestMethod]

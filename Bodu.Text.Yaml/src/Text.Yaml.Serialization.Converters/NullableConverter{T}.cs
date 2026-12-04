@@ -17,11 +17,11 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// </summary>
 /// <typeparam name="T">The underlying value type.</typeparam>
 internal sealed class NullableConverter<T>
-    : YamlConverter<T?>
+    : YamlConverter<T?>, IUnderlyingConverter
     where T : struct
 {
     /// <summary>The converter for the underlying type.</summary>
-    private readonly YamlConverter _inner;
+    private readonly TypedConverter<T> _inner;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="NullableConverter{T}" /> class.
@@ -33,19 +33,29 @@ internal sealed class NullableConverter<T>
     public NullableConverter(YamlConverter inner)
     {
         ThrowHelper.ThrowIfNull(inner);
-        _inner = inner;
+        _inner = new TypedConverter<T>(inner);
     }
 
     /// <inheritdoc />
     public override T? Read(ref Utf8YamlReader reader, Type typeToConvert, YamlSerializerOptions options) =>
         reader.TokenType == YamlTokenType.Null
             ? null
-            : (T)_inner.ReadAsObject(ref reader, typeof(T), options)!;
+            : _inner.Read(ref reader, options);
 
     /// <inheritdoc />
     public override void Write(Utf8YamlWriter writer, T? value, YamlSerializerOptions options) =>
 
         // A null value never reaches this converter - the dispatch seam writes the null scalar - so the value always
         // carries the underlying type here.
-        _inner.WriteAsObject(writer, value!.Value, options);
+        _inner.Write(writer, value!.Value, options);
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => _inner.Converter.WritesScalar;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A member of the nullable type consults it to write a value that is not <see langword="null" /> as this converter
+    /// writes it.
+    /// </remarks>
+    YamlConverter IUnderlyingConverter.UnderlyingConverter => _inner.Converter;
 }

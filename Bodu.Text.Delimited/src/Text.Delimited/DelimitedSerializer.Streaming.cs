@@ -282,6 +282,78 @@ public static partial class DelimitedSerializer
     }
 
     /// <summary>
+    /// Encodes one POCO record - preceded by the header row when it is still pending - into the batch buffer, quoting
+    /// each field as a per-record writer would, and formatting each scalar member through its typed accessor.
+    /// </summary>
+    /// <param name="destination">The batch buffer.</param>
+    /// <param name="record">The record instance.</param>
+    /// <param name="members">The mapped members of the record type.</param>
+    /// <param name="writerOptions">The writer options, with the header row suppressed.</param>
+    /// <param name="headerPending">Whether the header row has not yet been emitted.</param>
+    /// <param name="documentStarted">Whether an earlier record has already been written to the document.</param>
+    /// <exception cref="DelimitedSerializationException">
+    /// Thrown when a member declared as <see cref="object" /> holds a value that is not a scalar.
+    /// </exception>
+    /// <remarks>
+    /// The header row and the record are positional rows, as a per-record writer writes them, so a field begins the
+    /// document only when no earlier record has been written and, for the record's own row, no header row precedes it.
+    /// The record is written to the batch buffer once it is encoded whole.
+    /// </remarks>
+    [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(RequiresDynamicCodeMessage)]
+    private static void WriteStreamingPoco(
+        IBufferWriter<byte> destination,
+        object record,
+        FlatMemberDescriptor[] members,
+        DelimitedWriterOptions writerOptions,
+        bool headerPending,
+        bool documentStarted)
+    {
+        int readable = 0;
+        foreach (FlatMemberDescriptor member in members)
+        {
+            if (member.CanRead)
+                readable++;
+        }
+
+        bool isOnly = readable == 1;
+        bool rowWritten = documentStarted;
+        Span<byte> utf8 = stackalloc byte[FlatMemberAccessor.Utf8BufferLength];
+        var encoder = new DelimitedRowEncoder(writerOptions);
+        try
+        {
+            if (headerPending)
+            {
+                foreach (FlatMemberDescriptor member in members)
+                {
+                    if (member.CanRead)
+                        encoder.WriteField(member.Name, isOnly, rowWritten);
+                }
+
+                encoder.EndRow();
+                rowWritten = true;
+            }
+
+            (record as IOnSerializing)?.OnSerializing();
+
+            foreach (FlatMemberDescriptor member in members)
+            {
+                if (member.CanRead)
+                    EncodeField(ref encoder, record, member, isOnly, rowWritten, utf8);
+            }
+
+            encoder.EndRow();
+            destination.Write(encoder.Written);
+
+            (record as IOnSerialized)?.OnSerialized();
+        }
+        finally
+        {
+            encoder.Dispose();
+        }
+    }
+
+    /// <summary>
     /// Encodes one record - preceded by the header row when it is still pending - into the batch buffer using a fresh
     /// per-record writer over the shared field lists, which is safe because delimited rows are self-contained.
     /// </summary>
@@ -294,6 +366,8 @@ public static partial class DelimitedSerializer
     /// <param name="documentStarted">Whether an earlier record has already been written to the document.</param>
     /// <param name="fieldLists">The field lists every record's writer shares.</param>
     /// <returns>The new header-pending state.</returns>
+    [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(RequiresDynamicCodeMessage)]
     private static bool WriteStreamingRecord(
         IBufferWriter<byte> destination,
         object record,
@@ -304,6 +378,12 @@ public static partial class DelimitedSerializer
         bool documentStarted,
         StreamingFieldLists fieldLists)
     {
+        if (!isStringArray)
+        {
+            WriteStreamingPoco(destination, record, members, writerOptions, headerPending, documentStarted);
+            return false;
+        }
+
         // Header emission is handled here, so the per-record writer must never emit its own. A later record's writer
         // continues the document, so it quotes a leading U+FEFF only where the buffered serializer's single writer does.
         var writer = new Utf8DelimitedWriter(

@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Globalization;
 
 #if BENCODE
@@ -41,6 +42,9 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// </remarks>
 internal static class EnumIntegerConversion
 {
+    /// <summary>The decimal digits, searched for anything else: a search of a range of characters boxes its bounds, about 96 bytes a call, until the framework compiles it again.</summary>
+    internal static readonly SearchValues<char> DecimalDigits = SearchValues.Create("0123456789");
+
     /// <summary>
     /// Reads the integer token under the reader as a value of the enumeration <typeparamref name="T" />.
     /// </summary>
@@ -229,7 +233,7 @@ internal static class EnumIntegerConversion
         if (!text.IsEmpty && text[0] is '+' or '-')
             text = text[1..];
 
-        return !text.IsEmpty && !text.ContainsAnyExceptInRange('0', '9');
+        return !text.IsEmpty && !text.ContainsAnyExcept(DecimalDigits);
     }
 
     /// <summary>

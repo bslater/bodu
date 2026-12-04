@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace Bodu.Text.Yaml.Serialization.Converters;
 
 /// <summary>
@@ -32,6 +34,8 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// <see cref="Uri" /> writes its original string and reads an absolute or a relative URI.
 /// </para>
 /// </remarks>
+[RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
 internal static class DefaultConverters
 {
     /// <summary>The built-in converters, in resolution order.</summary>

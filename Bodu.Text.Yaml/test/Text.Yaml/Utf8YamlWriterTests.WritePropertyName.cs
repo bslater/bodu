@@ -30,6 +30,36 @@ public partial class Utf8YamlWriterTests
     }
 
     /// <summary>
+    /// Verifies that writing a key whose unpaired surrogate follows printable ASCII, a colon or a number sign throws
+    /// <see cref="ArgumentException" /> naming the <c>name</c> parameter, and writes nothing.
+    /// </summary>
+    /// <param name="before">The printable text before the surrogate.</param>
+    /// <param name="surrogate">The unpaired surrogate.</param>
+    /// <param name="after">The text after the surrogate.</param>
+    [TestMethod]
+    [DataRow("ab", 0xD800, "")]
+    [DataRow("a:", 0xD800, "")]
+    [DataRow("a: ", 0xDC00, "b")]
+    [DataRow("a#", 0xD800, "")]
+    [DataRow("a #b", 0xDFFF, "")]
+    [DataRow("\u00E9:", 0xD800, "")]
+    public void WritePropertyName_WhenUnpairedSurrogateFollowsPrintableAscii_ShouldThrowArgumentException(string before, int surrogate, string after)
+    {
+        string key = before + (char)surrogate + after;
+        var buffer = new ArrayBufferWriter<byte>();
+
+        ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            var writer = new Utf8YamlWriter(buffer);
+            writer.WriteStartMapping();
+            writer.WritePropertyName(key);
+        });
+
+        Assert.AreEqual("name", exception.ParamName);
+        Assert.AreEqual(0, buffer.WrittenCount);
+    }
+
+    /// <summary>
     /// Verifies that a key whose written form is longer than the 1024 characters an implicit key may hold is written as
     /// an explicit key, with the value indicator on the next line.
     /// </summary>
@@ -157,5 +187,71 @@ public partial class Utf8YamlWriterTests
         });
 
         Assert.AreEqual("\"<<\": []\n", yaml);
+    }
+
+    /// <summary>
+    /// Verifies that a key formatted once, written before a scalar, a mapping, a sequence and an empty container, under
+    /// either line break and several indentations, writes the lines writing its text does - plain, quoted, and an
+    /// explicit key longer than an implicit key may be.
+    /// </summary>
+    /// <param name="key">The key text.</param>
+    [TestMethod]
+    [DataRow("a")]
+    [DataRow("")]
+    [DataRow("yes")]
+    [DataRow("a: b")]
+    [DataRow("line\nbreak")]
+    [DataRow("\U0001F600")]
+    [DataRow("long")]
+    public void WritePropertyName_WhenEncodedKey_ShouldWriteSameLinesAsText(string key)
+    {
+        string text = key == "long" ? new string('k', 1030) : key;
+        YamlEncodedKey encoded = YamlEncodedKey.TryCreate(text)!;
+
+        foreach (YamlWriterOptions options in new[] { default, new YamlWriterOptions { NewLine = "\r\n", IndentSize = 3 }, new YamlWriterOptions { IndentSize = 1 } })
+        {
+            Assert.AreEqual(WriteEveryKeyPosition(options, w => w.WritePropertyName(text)), WriteEveryKeyPosition(options, w => w.WritePropertyName(encoded)), key);
+        }
+    }
+
+    /// <summary>
+    /// Writes a key, through the supplied callback, before a scalar, a nested mapping, a nested sequence, an empty
+    /// mapping and an empty sequence, inside a mapping held by a sequence.
+    /// </summary>
+    /// <param name="options">The writer options.</param>
+    /// <param name="writeKey">Writes the key.</param>
+    /// <returns>The written YAML text.</returns>
+    private static string WriteEveryKeyPosition(YamlWriterOptions options, WriterAction writeKey)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new Utf8YamlWriter(buffer, options);
+        writer.WriteStartSequence();
+        writer.WriteStartMapping();
+        writeKey(writer);
+        writer.WriteInteger(1);
+        writeKey(writer);
+        writer.WriteStartMapping();
+        writeKey(writer);
+        writer.WriteString("v");
+        writer.WriteEndMapping();
+        writer.WriteEndMapping();
+        writer.WriteStartMapping();
+        writeKey(writer);
+        writer.WriteStartSequence();
+        writer.WriteBoolean(true);
+        writer.WriteEndSequence();
+        writer.WriteEndMapping();
+        writer.WriteStartMapping();
+        writeKey(writer);
+        writer.WriteStartMapping();
+        writer.WriteEndMapping();
+        writer.WriteEndMapping();
+        writer.WriteStartMapping();
+        writeKey(writer);
+        writer.WriteStartSequence();
+        writer.WriteEndSequence();
+        writer.WriteEndMapping();
+        writer.WriteEndSequence();
+        return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 }

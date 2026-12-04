@@ -963,6 +963,96 @@ public partial class TomlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a member's name binds that member in every form of TOML string, with escapes or without, the
+    /// newline that opens a multi-line string trimmed.
+    /// </summary>
+    /// <param name="value">The TOML text of the string.</param>
+    [TestMethod]
+    [DataRow("\"Active\"", DisplayName = "a basic string")]
+    [DataRow("'Active'", DisplayName = "a literal string")]
+    [DataRow("\"\"\"Active\"\"\"", DisplayName = "a multi-line basic string")]
+    [DataRow("\"\"\"\nActive\"\"\"", DisplayName = "a multi-line basic string after a trimmed newline")]
+    [DataRow("'''Active'''", DisplayName = "a multi-line literal string")]
+    [DataRow("'''\r\nActive'''", DisplayName = "a multi-line literal string after a trimmed CRLF")]
+    [DataRow("\"\\u0041ctive\"", DisplayName = "a basic string whose first character is escaped")]
+    [DataRow("\"Act\\u0069ve\"", DisplayName = "a basic string with an escape inside")]
+    [DataRow("\"\"\"Act\\\n    ive\"\"\"", DisplayName = "a multi-line basic string with a line-ending backslash")]
+    public void Deserialize_WhenNameIsWrittenInAnyStringForm_ShouldBindTheMember(string value)
+    {
+        StatusModel model = TomlSerializer.Deserialize<StatusModel>($"Status = {value}\n");
+
+        Assert.AreEqual(Status.Active, model.Status);
+    }
+
+    /// <summary>
+    /// Verifies that a basic string with an escape binds the member its decoded text names, even when its source text,
+    /// the escape unresolved, is another member's name, which a literal string of that text binds.
+    /// </summary>
+    /// <param name="value">The TOML text of the string.</param>
+    /// <param name="expected">The expected underlying value.</param>
+    [TestMethod]
+    [DataRow("\"a\\u0062\"", 2, DisplayName = "a basic string, whose escape decodes to ab")]
+    [DataRow("'a\\u0062'", 1, DisplayName = "a literal string, which holds no escapes")]
+    public void Deserialize_WhenSourceTextOfEscapedStringIsAnotherName_ShouldBindTheDecodedText(string value, int expected)
+    {
+        WireNameModel<EscapedName> model = TomlSerializer.Deserialize<WireNameModel<EscapedName>>($"Value = {value}\n");
+
+        Assert.AreEqual((EscapedName)expected, model.Value);
+    }
+
+    /// <summary>
+    /// Verifies that a name that is one member's configured name and another member's CLR name in another case binds
+    /// the member it is the configured name of, while the CLR name binds its own member in any other case, as
+    /// <c>JsonStringEnumConverter</c> matches a whole name before a CLR name.
+    /// </summary>
+    /// <param name="text">The string's text.</param>
+    /// <param name="expected">The expected underlying value.</param>
+    [TestMethod]
+    [DataRow("open", 1, DisplayName = "the configured name")]
+    [DataRow("Open", 0, DisplayName = "the CLR name as declared")]
+    [DataRow("OPEN", 0, DisplayName = "the CLR name in upper case")]
+    public void Deserialize_WhenWireNameIsAnotherMembersClrNameInAnotherCase_ShouldBindTheWireNamesMember(string text, int expected)
+    {
+        WireNameModel<ShadowedStatus> model = TomlSerializer.Deserialize<WireNameModel<ShadowedStatus>>($"Value = \"{text}\"\n");
+
+        Assert.AreEqual((ShadowedStatus)expected, model.Value);
+    }
+
+    /// <summary>
+    /// Verifies that a name a naming policy ends with a lone surrogate does not bind the string its UTF-8 encoding
+    /// writes, which holds U+FFFD in place of the surrogate.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenPolicyNameHoldsLoneSurrogate_ShouldNotBindTheTextItEncodesTo()
+    {
+        var options = new TomlSerializerOptions();
+        options.Converters.Add(new TomlStringEnumConverter(new LoneSurrogateSuffixPolicy(), allowIntegerValues: true));
+
+        TomlSerializationException ex = Assert.ThrowsExactly<TomlSerializationException>(() =>
+        {
+            _ = TomlSerializer.Deserialize<StatusModel>("Status = \"Active\uFFFD\"\n", options);
+        });
+
+        StringAssert.Contains(ex.Message, "'Active\uFFFD'");
+        Assert.AreEqual("Status", ex.Path, "Path");
+    }
+
+    /// <summary>
+    /// Verifies that when a naming policy ends one member's name with a lone surrogate and another member is configured
+    /// with that name ending in U+FFFD, the string of the latter binds its member.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenLoneSurrogateNameEncodesAsAnotherName_ShouldBindTheOtherName()
+    {
+        var options = new TomlSerializerOptions();
+        options.Converters.Add(new TomlStringEnumConverter(new LoneSurrogateSuffixPolicy(), allowIntegerValues: true));
+
+        WireNameModel<ReplacementNamed> model = TomlSerializer.Deserialize<WireNameModel<ReplacementNamed>>("Value = \"Alpha\uFFFD\"\n", options);
+
+        Assert.AreEqual(ReplacementNamed.Beta, model.Value);
+    }
+
+    /// <summary>
     /// Creates options that convert enumerations by name through a <see cref="TomlStringEnumConverter" /> with the lower snake-case
     /// naming policy.
     /// </summary>
@@ -1660,5 +1750,85 @@ public partial class TomlSerializerTests
         /// </summary>
         /// <value>The flags.</value>
         public UInt64Flags UInt64 { get; set; }
+    }
+
+    /// <summary>
+    /// An enumeration one of whose members is configured with the CLR name of another in lower case.
+    /// </summary>
+    private enum ShadowedStatus
+    {
+        /// <summary>
+        /// The open state, which binds by its CLR name in any case other than the configured name of
+        /// <see cref="Closed" />.
+        /// </summary>
+        Open = 0,
+
+        /// <summary>
+        /// The closed state, written under the name <c>open</c>.
+        /// </summary>
+        [StringEnumMemberName("open")]
+        Closed = 1,
+    }
+
+    /// <summary>
+    /// An enumeration one of whose members is configured with the source text of a TOML escape, and another with the
+    /// text that escape decodes to.
+    /// </summary>
+    private enum EscapedName
+    {
+        /// <summary>
+        /// The member written under the name <c>ab</c>, the backslash included.
+        /// </summary>
+        [StringEnumMemberName("a\\u0062")]
+        Raw = 1,
+
+        /// <summary>
+        /// The member written under the name <c>ab</c>.
+        /// </summary>
+        [StringEnumMemberName("ab")]
+        Decoded = 2,
+    }
+
+    /// <summary>
+    /// An enumeration one of whose configured names holds U+FFFD, the character an encoder writes in place of a lone
+    /// surrogate.
+    /// </summary>
+    private enum ReplacementNamed
+    {
+        /// <summary>
+        /// The alpha member, named by the naming policy or by its CLR name.
+        /// </summary>
+        Alpha = 1,
+
+        /// <summary>
+        /// The beta member, written under the name <c>Alpha</c> followed by U+FFFD.
+        /// </summary>
+        [StringEnumMemberName("Alpha�")]
+        Beta = 2,
+    }
+
+    /// <summary>
+    /// A model carrying one value of an enumeration under the key <c>Value</c>.
+    /// </summary>
+    /// <typeparam name="TEnum">The enumeration type.</typeparam>
+    private sealed class WireNameModel<TEnum>
+        where TEnum : struct, Enum
+    {
+        /// <summary>
+        /// Gets or sets the value.
+        /// </summary>
+        /// <value>The value.</value>
+        public TEnum Value { get; set; }
+    }
+
+    /// <summary>
+    /// A naming policy that ends each name with a lone high surrogate, which no UTF-8 encoding carries: an encoder
+    /// writes U+FFFD in its place.
+    /// </summary>
+    private sealed class LoneSurrogateSuffixPolicy : NamingPolicy
+    {
+        /// <inheritdoc />
+        public override string ConvertName(string name) =>
+            name + "\uD800";
     }
 }

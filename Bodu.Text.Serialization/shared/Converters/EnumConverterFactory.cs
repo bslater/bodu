@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
+
 #if BENCODE
 namespace Bodu.Text.Bencode.Serialization.Converters;
 #elif TOML
@@ -14,6 +16,8 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// Produces an <see cref="EnumConverter{T}" /> for any enumeration type, configured with the built-in default behavior:
 /// no naming policy and integers accepted on read.
 /// </summary>
+[RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
 internal sealed class EnumConverterFactory
     : FormatConverterFactory
 {

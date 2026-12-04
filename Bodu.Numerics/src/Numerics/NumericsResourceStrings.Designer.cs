@@ -79,7 +79,7 @@ namespace Bodu.Numerics {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to The scale magnitude is too large to represent; a negative scale may not exceed {0} in magnitude..
+        ///   Looks up a localized string similar to The scale is too large to represent; a canonical scale may not exceed {0}, nor a negative scale be less than -{0}..
         /// </summary>
         internal static string Arg_OutOfRange_BigDecimalScale {
             get {

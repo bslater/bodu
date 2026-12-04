@@ -33,6 +33,12 @@ internal sealed class CharConverter
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The character is written as the one-character string it makes, without the string.
+    /// </remarks>
     public override void Write(Utf8YamlWriter writer, char value, YamlSerializerOptions options) =>
-        writer.WriteString(value.ToString());
+        writer.WriteStringValue(new ReadOnlySpan<char>(in value));
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => true;
 }

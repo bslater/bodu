@@ -7,13 +7,16 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Bodu.Test.Kat;
+using Bodu.Text.Bencode.Serialization;
+using Bodu.Text.Serialization;
 
 namespace Bodu.Text.Bencode;
 
 /// <summary>
-/// Verifies that every public <see cref="BencodeSerializer" /> entry point that reflects over the type it maps declares
-/// <see cref="RequiresUnreferencedCodeAttribute" /> and <see cref="RequiresDynamicCodeAttribute" />, so an application
-/// that trims or compiles ahead of time is warned where it calls the serializer.
+/// Verifies that the assembly declares itself trimmable, that every public <see cref="BencodeSerializer" /> entry point
+/// that reflects over the type it maps declares <see cref="RequiresUnreferencedCodeAttribute" /> and
+/// <see cref="RequiresDynamicCodeAttribute" />, and that the string enumeration converters carry the annotations
+/// trimming and native AOT need, so an application that trims or compiles ahead of time is warned where it calls them.
 /// </summary>
 public partial class BencodeSerializerTests
 {
@@ -44,6 +47,58 @@ public partial class BencodeSerializerTests
 
         Assert.AreEqual(kat.Expected, kat.Input.IsDefined(typeof(RequiresDynamicCodeAttribute), inherit: false));
     }
+
+    /// <summary>
+    /// Verifies that the assembly declares itself trimmable, as a project that sets <c>IsAotCompatible</c> does, so the
+    /// trimming and native AOT analyzers check its code on every build.
+    /// </summary>
+    [TestMethod]
+    public void Assembly_WhenBuilt_ShouldDeclareItselfTrimmable()
+    {
+        AssemblyMetadataAttribute? trimmable = typeof(BencodeSerializer).Assembly
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .SingleOrDefault(attribute => attribute.Key == "IsTrimmable");
+
+        Assert.AreEqual("True", trimmable?.Value);
+    }
+
+    /// <summary>
+    /// Verifies that the non-generic <see cref="BencodeStringEnumConverter" />, which reads each enumeration's members at
+    /// run time, declares <see cref="RequiresUnreferencedCodeAttribute" />, so trimming analysis warns where an
+    /// application creates it.
+    /// </summary>
+    [TestMethod]
+    public void StringEnumConverter_WhenTrimmed_ShouldRequireUnreferencedCode() =>
+        Assert.IsTrue(typeof(BencodeStringEnumConverter).IsDefined(typeof(RequiresUnreferencedCodeAttribute), inherit: false));
+
+    /// <summary>
+    /// Verifies that the non-generic <see cref="BencodeStringEnumConverter" />, which creates each enumeration's converter
+    /// at run time, declares <see cref="RequiresDynamicCodeAttribute" />, so native AOT analysis warns where an
+    /// application creates it.
+    /// </summary>
+    [TestMethod]
+    public void StringEnumConverter_WhenCompiledAheadOfTime_ShouldRequireDynamicCode() =>
+        Assert.IsTrue(typeof(BencodeStringEnumConverter).IsDefined(typeof(RequiresDynamicCodeAttribute), inherit: false));
+
+    /// <summary>
+    /// Verifies that the generic <see cref="BencodeStringEnumConverter{TEnum}" /> asks trimming to keep the public fields of
+    /// its enumeration, which hold the members and their <see cref="StringEnumMemberNameAttribute" /> names.
+    /// </summary>
+    [TestMethod]
+    public void GenericStringEnumConverter_WhenTrimmed_ShouldKeepTheEnumerationsPublicFields()
+    {
+        Type parameter = typeof(BencodeStringEnumConverter<>).GetGenericArguments()[0];
+
+        Assert.AreEqual(DynamicallyAccessedMemberTypes.PublicFields, parameter.GetCustomAttribute<DynamicallyAccessedMembersAttribute>()?.MemberTypes);
+    }
+
+    /// <summary>
+    /// Verifies that the generic <see cref="BencodeStringEnumConverter{TEnum}" />, whose enumeration is named at compile
+    /// time, does not declare <see cref="RequiresDynamicCodeAttribute" />, so a native AOT application can register it.
+    /// </summary>
+    [TestMethod]
+    public void GenericStringEnumConverter_WhenCompiledAheadOfTime_ShouldNotRequireDynamicCode() =>
+        Assert.IsFalse(typeof(BencodeStringEnumConverter<>).IsDefined(typeof(RequiresDynamicCodeAttribute), inherit: false));
 
     /// <summary>
     /// Supplies one row for each public <see cref="BencodeSerializer" /> entry point that reflects over the type it

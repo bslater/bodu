@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace Bodu.Text.Yaml.Reader;
 
@@ -14,34 +15,49 @@ namespace Bodu.Text.Yaml.Reader;
 /// block structure, and handles flow collections, all scalar presentation styles, comments, anchors, tags, and aliases.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The parser materializes one document. Stream-level concerns (multiple documents separated by <c>---</c>, alias
 /// resolution across the whole document, and merge-key expansion) are layered on top of the rows it produces.
+/// </para>
+/// <para>
+/// The parser writes into a <see cref="YamlReaderStore" />, and decodes no text it does not have to: a scalar or key
+/// whose text is its source as written is recorded as a span of the source, and only one whose escapes, folds or line
+/// joins change it is decoded, into the store's decoded-text buffer. A parser holds nothing between parses but its
+/// emptied scratch structures, so each thread reuses one.
+/// </para>
 /// </remarks>
 internal sealed partial class YamlParser
 {
+    /// <summary>The number of entries up to which a mapping's keys are compared with a new key one by one; a mapping with more is indexed.</summary>
+    internal const int LinearKeyScanLimit = 12;
+
+    /// <summary>The parser this thread reuses, or <see langword="null" /> while a parse on this thread holds it.</summary>
+    [ThreadStatic]
+    private static YamlParser? s_cached;
+
+    /// <summary>The store being populated, with the document root at row zero.</summary>
+    private YamlReaderStore _store = null!;
+
     /// <summary>The UTF-8 source buffer being parsed.</summary>
-    private readonly byte[] _source;
+    private byte[] _source = [];
 
     /// <summary>The number of valid bytes in <see cref="_source" />.</summary>
-    private readonly int _length;
+    private int _length;
 
     /// <summary>The specification version requested through the options.</summary>
-    private readonly YamlSpecVersion _optionVersion;
+    private YamlSpecVersion _optionVersion;
 
     /// <summary>The maximum container nesting depth permitted.</summary>
-    private readonly int _maxDepth;
+    private int _maxDepth;
 
     /// <summary>The policy applied to duplicate mapping keys.</summary>
-    private readonly YamlDuplicateKeyBehavior _duplicateKeyBehavior;
+    private YamlDuplicateKeyBehavior _duplicateKeyBehavior;
 
     /// <summary>The policy applied to the merge key (<c>&lt;&lt;</c>).</summary>
-    private readonly YamlMergeKeyBehavior _mergeKeyBehavior;
+    private YamlMergeKeyBehavior _mergeKeyBehavior;
 
     /// <summary>The specification version in effect, after any <c>%YAML</c> directive.</summary>
     private YamlSpecVersion _version;
-
-    /// <summary>The row store being populated, with the document root at index zero.</summary>
-    private List<YamlReaderRow> _rows = [];
 
     /// <summary>The byte offset of the cursor within <see cref="_source" />.</summary>
     private int _pos;
@@ -67,47 +83,253 @@ internal sealed partial class YamlParser
     /// <summary>The anchor names the current document has defined, or <see langword="null" /> until a document defines one.</summary>
     private HashSet<string>? _anchorNames;
 
+    /// <summary>The index of the keys of mappings too large to scan, and of the keys a merge has seen; <see langword="null" /> until a parse first needs it.</summary>
+    private KeyIndex? _keyIndex;
+
     /// <summary>Indicates whether a leading <c>---</c> document-start marker has already been consumed.</summary>
     private bool _documentStartConsumed;
 
+    /// <summary>Indicates whether the current document has an alias, which the composition passes resolve.</summary>
+    private bool _documentHasAliases;
+
+    /// <summary>Indicates whether a node of the current document has a tag, which the composition passes apply.</summary>
+    private bool _documentHasTags;
+
+    /// <summary>Indicates whether a mapping of the current document has a merge key, which the composition passes expand.</summary>
+    private bool _documentHasMergeKeys;
+
     /// <summary>
-    /// Initializes a new instance of the <see cref="YamlParser" /> class over the specified source.
+    /// Initializes a new instance of the <see cref="YamlParser" /> class, which holds nothing until a parse begins.
     /// </summary>
-    /// <param name="source">The UTF-8 source buffer. The parser reads but does not modify it.</param>
-    /// <param name="length">The number of valid bytes in <paramref name="source" />.</param>
+    private YamlParser()
+    {
+    }
+
+    /// <summary>
+    /// Parses the first document of a store's source into the store's rows, with the root at row zero.
+    /// </summary>
+    /// <param name="store">
+    /// The store whose source is parsed and into which the rows and decoded text are written.
+    /// </param>
     /// <param name="version">The specification version whose resolution rules apply.</param>
     /// <param name="maxDepth">The maximum container nesting depth permitted.</param>
     /// <param name="duplicateKeyBehavior">The policy applied to duplicate mapping keys.</param>
     /// <param name="mergeKeyBehavior">The policy applied to the merge key.</param>
-    internal YamlParser(
-        byte[] source,
-        int length,
+    /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
+    /// <remarks>
+    /// A document in the simple block form is read in one pass over its lines (see <see cref="TryParseSimpleBlock" />);
+    /// any other document, including every document that is not valid YAML, is read by the general parse.
+    /// </remarks>
+    internal static void ParseDocument(
+        YamlReaderStore store,
         YamlSpecVersion version,
         int maxDepth,
-        YamlDuplicateKeyBehavior duplicateKeyBehavior = YamlDuplicateKeyBehavior.Throw,
-        YamlMergeKeyBehavior mergeKeyBehavior = YamlMergeKeyBehavior.Expand)
+        YamlDuplicateKeyBehavior duplicateKeyBehavior,
+        YamlMergeKeyBehavior mergeKeyBehavior)
     {
-        _source = source;
-        _length = length;
+        YamlParser parser = Rent();
+        try
+        {
+            parser.Begin(store, version, maxDepth, duplicateKeyBehavior, mergeKeyBehavior);
+            if (!parser.TryParseSimpleBlock())
+                parser.Parse();
+        }
+        finally
+        {
+            parser.End();
+            s_cached = parser;
+        }
+    }
+
+    /// <summary>
+    /// Parses the first document of a store's source by the general parse alone, as <see cref="ParseDocument" /> parses
+    /// a document that is not in the simple block form, so that the reading of that form can be held to it.
+    /// </summary>
+    /// <param name="store">
+    /// The store whose source is parsed and into which the rows and decoded text are written.
+    /// </param>
+    /// <param name="version">The specification version whose resolution rules apply.</param>
+    /// <param name="maxDepth">The maximum container nesting depth permitted.</param>
+    /// <param name="duplicateKeyBehavior">The policy applied to duplicate mapping keys.</param>
+    /// <param name="mergeKeyBehavior">The policy applied to the merge key.</param>
+    /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
+    internal static void ParseGeneralDocument(
+        YamlReaderStore store,
+        YamlSpecVersion version,
+        int maxDepth,
+        YamlDuplicateKeyBehavior duplicateKeyBehavior,
+        YamlMergeKeyBehavior mergeKeyBehavior)
+    {
+        YamlParser parser = Rent();
+        try
+        {
+            parser.Begin(store, version, maxDepth, duplicateKeyBehavior, mergeKeyBehavior);
+            parser.Parse();
+        }
+        finally
+        {
+            parser.End();
+            s_cached = parser;
+        }
+    }
+
+    /// <summary>
+    /// Reads the first document of a store's source in one pass when it is in the simple block form, as
+    /// <see cref="ParseDocument" /> reads it, and leaves it unread otherwise, so that the reading of that form can be
+    /// held to the general parse.
+    /// </summary>
+    /// <param name="store">The store whose source is read and into which the rows are written.</param>
+    /// <param name="version">The specification version whose resolution rules apply.</param>
+    /// <param name="maxDepth">The maximum container nesting depth permitted.</param>
+    /// <param name="duplicateKeyBehavior">The policy applied to duplicate mapping keys.</param>
+    /// <param name="mergeKeyBehavior">The policy applied to the merge key.</param>
+    /// <returns>
+    /// <see langword="true" /> when the document was read; <see langword="false" /> when it is not in the simple block
+    /// form, with the store's rows emptied.
+    /// </returns>
+    /// <exception cref="YamlFormatException">
+    /// The composition of a document read in the simple block form fails, as it fails for the general parse.
+    /// </exception>
+    internal static bool TryParseSimpleBlockDocument(
+        YamlReaderStore store,
+        YamlSpecVersion version,
+        int maxDepth,
+        YamlDuplicateKeyBehavior duplicateKeyBehavior,
+        YamlMergeKeyBehavior mergeKeyBehavior)
+    {
+        YamlParser parser = Rent();
+        try
+        {
+            parser.Begin(store, version, maxDepth, duplicateKeyBehavior, mergeKeyBehavior);
+            return parser.TryParseSimpleBlock();
+        }
+        finally
+        {
+            parser.End();
+            s_cached = parser;
+        }
+    }
+
+    /// <summary>
+    /// Parses every document in a multi-document stream, returning each document's store over its own rows and the
+    /// parse store's source, decoded text and names.
+    /// </summary>
+    /// <param name="store">
+    /// An unpooled store whose source is parsed; its row buffer serves each document in turn.
+    /// </param>
+    /// <param name="version">The specification version whose resolution rules apply.</param>
+    /// <param name="maxDepth">The maximum container nesting depth permitted.</param>
+    /// <param name="duplicateKeyBehavior">The policy applied to duplicate mapping keys.</param>
+    /// <param name="mergeKeyBehavior">The policy applied to the merge key.</param>
+    /// <returns>The parsed documents' stores, in stream order. An empty stream yields a single null document.</returns>
+    /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
+    internal static List<YamlReaderStore> ParseStream(
+        YamlReaderStore store,
+        YamlSpecVersion version,
+        int maxDepth,
+        YamlDuplicateKeyBehavior duplicateKeyBehavior,
+        YamlMergeKeyBehavior mergeKeyBehavior)
+    {
+        YamlParser parser = Rent();
+        List<YamlReaderRow[]> documents;
+        try
+        {
+            parser.Begin(store, version, maxDepth, duplicateKeyBehavior, mergeKeyBehavior);
+            documents = parser.ParseStreamCore();
+        }
+        finally
+        {
+            parser.End();
+            s_cached = parser;
+        }
+
+        // Each document's store is made once the whole stream is parsed, so that it reads the decoded text and the names
+        // as the last document left them, never a buffer that a later document outgrew.
+        var stores = new List<YamlReaderStore>(documents.Count);
+        foreach (YamlReaderRow[] rows in documents)
+            stores.Add(store.CreateDocumentStore(rows));
+
+        return stores;
+    }
+
+    /// <summary>
+    /// Throws the exception a list's indexer throws for an index outside the list, which is what an access outside a
+    /// document's row store threw while the rows were held in a list.
+    /// </summary>
+    /// <param name="index">The index outside the store.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Always.</exception>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowRowIndexOutOfRange(int index) =>
+        _ = new List<YamlReaderRow>(0)[index];
+
+    /// <summary>
+    /// Takes the parser this thread reuses, or a new one when a parse on this thread already holds it.
+    /// </summary>
+    /// <returns>A parser that holds nothing.</returns>
+    private static YamlParser Rent()
+    {
+        YamlParser? parser = s_cached;
+        if (parser is null)
+            return new YamlParser();
+
+        s_cached = null;
+        return parser;
+    }
+
+    /// <summary>
+    /// Prepares the parser to parse a store's source under the supplied options.
+    /// </summary>
+    /// <param name="store">The store to populate.</param>
+    /// <param name="version">The specification version whose resolution rules apply.</param>
+    /// <param name="maxDepth">The maximum container nesting depth permitted.</param>
+    /// <param name="duplicateKeyBehavior">The policy applied to duplicate mapping keys.</param>
+    /// <param name="mergeKeyBehavior">The policy applied to the merge key.</param>
+    private void Begin(
+        YamlReaderStore store,
+        YamlSpecVersion version,
+        int maxDepth,
+        YamlDuplicateKeyBehavior duplicateKeyBehavior,
+        YamlMergeKeyBehavior mergeKeyBehavior)
+    {
+        _store = store;
+        _source = store.Source;
+        _length = store.SourceLength;
         _optionVersion = version;
         _version = version;
         _maxDepth = maxDepth;
         _duplicateKeyBehavior = duplicateKeyBehavior;
         _mergeKeyBehavior = mergeKeyBehavior;
+        _pos = 0;
+        _line = 0;
+        _lineStart = 0;
+        _depth = 0;
+        _tagHandles = null;
+        _flowIndent = -1;
+        _lastPropertyLine = -1;
+        _documentStartConsumed = false;
+        _plainCommentTerminated = false;
     }
 
     /// <summary>
-    /// Gets the row store after a successful parse.
+    /// Ends a parse, whether it completed or failed: empties the scratch structures, returning the key index's table to
+    /// its pool, and lets go of the store and its source.
     /// </summary>
-    /// <value>The list of parsed rows, with the document root at index zero.</value>
-    internal List<YamlReaderRow> Rows => _rows;
+    private void End()
+    {
+        _store = null!;
+        _source = [];
+        _length = 0;
+        _tagHandles = null;
+        _anchorNames?.Clear();
+        _keyIndex?.Release();
+        ReleaseComposeScratch();
+    }
 
     /// <summary>
-    /// Parses the first document in the source and returns the row store with the root at index zero.
+    /// Parses the first document in the source into the store, with the root at row zero.
     /// </summary>
-    /// <returns>The parsed row store.</returns>
     /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
-    internal List<YamlReaderRow> Parse()
+    private void Parse()
     {
         ValidateSource();
         SkipDocumentPrefix();
@@ -119,18 +341,17 @@ internal sealed partial class YamlParser
         ParseDocumentEnd();
 
         Compose();
-        return _rows;
     }
 
     /// <summary>
-    /// Parses every document in a multi-document stream, returning each document's independent row store and
-    /// decoded-string table.
+    /// Parses every document in the stream into the store's row buffer, copying each document's rows out as it
+    /// completes.
     /// </summary>
-    /// <returns>The parsed documents, in stream order. An empty stream yields a single null document.</returns>
+    /// <returns>Each document's rows, in stream order.</returns>
     /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
-    internal List<(List<YamlReaderRow> Rows, string[] Strings)> ParseStream()
+    private List<YamlReaderRow[]> ParseStreamCore()
     {
-        var documents = new List<(List<YamlReaderRow>, string[])>();
+        var documents = new List<YamlReaderRow[]>();
         ValidateSource();
 
         while (true)
@@ -153,15 +374,14 @@ internal sealed partial class YamlParser
                 continue;
             }
 
-            _rows = [];
-            _strings = [];
+            _store.ClearRows();
 
             // Each document obeys the rules Parse applies to the first: it ends at a document boundary or the end
             // of the stream, so content after its root node cannot begin another document without a marker.
             ParseDocumentBody();
             ParseDocumentEnd();
             Compose();
-            documents.Add((_rows, _strings.ToArray()));
+            documents.Add(_store.CopyRows());
 
             SkipBlankCommentLines();
             if (AtStreamEnd())
@@ -178,8 +398,13 @@ internal sealed partial class YamlParser
     {
         _depth = 0;
 
-        // An anchor is scoped to its document, so a later document may define a name an earlier one did.
+        // An anchor is scoped to its document, so a later document may define a name an earlier one did; and each
+        // document numbers its rows from zero, so the key index of an earlier one would name rows of this one.
         _anchorNames?.Clear();
+        _keyIndex?.Clear();
+        _documentHasAliases = false;
+        _documentHasTags = false;
+        _documentHasMergeKeys = false;
 
         if (AtStreamEnd() || AtDocumentBoundary())
         {
@@ -296,7 +521,7 @@ internal sealed partial class YamlParser
             // which the profile rejects, at the alias, as it does a sequence or mapping key.
             SkipSpaces();
             if (Peek() == (byte)':' && IsBlankOrBreakOrEnd(PeekAt(1)))
-                throw ErrorAt(_rows[alias].Offset, YamlResourceStrings.Format_Invalid_YamlComplexKeyUnsupported);
+                throw ErrorAt(_store[alias].Offset, YamlResourceStrings.Format_Invalid_YamlComplexKeyUnsupported);
 
             SkipLineTrailing();
             return Finish(alias, anchor);
@@ -326,24 +551,25 @@ internal sealed partial class YamlParser
     }
 
     /// <summary>
-    /// Applies a captured anchor flag to a freshly parsed row and returns it.
+    /// Applies a captured anchor to a freshly parsed row and returns it.
     /// </summary>
     /// <param name="row">The row index to finalize.</param>
     /// <param name="anchor">The anchor name captured for the node, or <see langword="null" />.</param>
     /// <returns>The same row index, for fluent use.</returns>
+    /// <exception cref="YamlFormatException">The node already carries a different anchor.</exception>
     private int Finish(int row, string? anchor)
     {
         if (anchor is not null)
         {
-            YamlReaderRow r = _rows[row];
+            ref YamlReaderRow r = ref _store[row];
+            int current = _store.AnchorOf(ref r);
 
             // A node already carrying a different anchor would mean two anchors were written for one node.
-            if (r.Anchor is not null && !string.Equals(r.Anchor, anchor, StringComparison.Ordinal))
+            if (current != 0 && !string.Equals(_store.NameAt(current), anchor, StringComparison.Ordinal))
                 throw Error(YamlResourceStrings.Format_Invalid_YamlMultipleAnchors);
 
-            r.Anchor = anchor;
-            r.Flags |= YamlReaderRowFlags.Anchored;
-            _rows[row] = r;
+            if (current == 0)
+                _store.SetAnchor(ref r, _store.AddName(anchor));
         }
 
         return row;
@@ -357,17 +583,14 @@ internal sealed partial class YamlParser
     /// <param name="tag">The tag, or <see langword="null" />.</param>
     private void ApplyProperties(int row, string? anchor, string? tag)
     {
-        YamlReaderRow r = _rows[row];
         if (anchor is not null)
-        {
-            r.Anchor = anchor;
-            r.Flags |= YamlReaderRowFlags.Anchored;
-        }
+            _store.SetAnchor(ref _store[row], _store.AddName(anchor));
 
         if (tag is not null)
-            r.Tag = tag;
-
-        _rows[row] = r;
+        {
+            _store.SetTag(ref _store[row], _store.AddName(tag));
+            _documentHasTags = true;
+        }
     }
 
     /// <summary>
@@ -401,7 +624,6 @@ internal sealed partial class YamlParser
     private int ParseBlockMappingCore(int indent, string? anchor, string? tag)
     {
         int mapping = NewContainer(YamlReaderNodeKind.Mapping, _pos, anchor, tag);
-        var keyIndex = new Dictionary<string, int>(StringComparer.Ordinal);
 
         while (true)
         {
@@ -412,9 +634,13 @@ internal sealed partial class YamlParser
             if (CurrentColumn() != indent)
                 break;
 
+            // Most entries are a plain key and a plain value on one line, which are read in one pass.
+            if (TryReadPlainEntry(mapping, indent))
+                continue;
+
             // An implicit key is always followed by its ':' value indicator; the ': value' line of an explicit '? key'
             // is optional.
-            int keyRow = ParseMappingKey(indent, out string? keyText, out int keyOffset, out bool mergeKey);
+            int keyRow = ParseMappingKey(indent, out YamlText key, out int keyOffset, out bool mergeKey);
 
             int valueRow;
             if (keyRow >= 0)
@@ -427,7 +653,7 @@ internal sealed partial class YamlParser
                 valueRow = ParseMappingValue(indent);
             }
 
-            AddMappingChild(mapping, valueRow, keyText, keyOffset, mergeKey, keyIndex);
+            AddMappingChild(mapping, valueRow, key, keyOffset, mergeKey);
         }
 
         return mapping;
@@ -438,7 +664,7 @@ internal sealed partial class YamlParser
     /// <c>?</c> key indicator.
     /// </summary>
     /// <param name="indent">The mapping indentation, used for explicit keys that span the value indicator.</param>
-    /// <param name="keyText">When the method returns, the decoded key text.</param>
+    /// <param name="key">When the method returns, the key's text.</param>
     /// <param name="keyOffset">
     /// When the method returns, the byte offset at which the key, or its first node property, begins.
     /// </param>
@@ -448,7 +674,7 @@ internal sealed partial class YamlParser
     /// <returns>
     /// The row index of an explicit key's node, or <c>-1</c> for a simple key, which decodes to text only.
     /// </returns>
-    private int ParseMappingKey(int indent, out string keyText, out int keyOffset, out bool mergeKey)
+    private int ParseMappingKey(int indent, out YamlText key, out int keyOffset, out bool mergeKey)
     {
         if (Peek() == (byte)'?' && IsBlankOrBreakOrEnd(PeekAt(1)))
         {
@@ -460,14 +686,14 @@ internal sealed partial class YamlParser
             SkipBlankCommentLines();
             keyOffset = _pos;
             int keyNode = ParseBlockNode(indent + 1);
-            keyText = KeyTextOf(keyNode, keyOffset);
+            key = KeyTextOf(keyNode, keyOffset);
             mergeKey = IsMergeKeyNode(keyNode);
             SkipBlankCommentLines();
             return keyNode;
         }
 
         keyOffset = _pos;
-        keyText = ReadSimpleKey(out mergeKey);
+        key = ReadSimpleKey(out mergeKey);
         return -1;
     }
 
@@ -662,6 +888,10 @@ internal sealed partial class YamlParser
 
             Advance(); // consume '-'
 
+            // Most entries are a plain scalar on the dash's line, which is read in one pass.
+            if (TryReadPlainItem(sequence, indent))
+                continue;
+
             bool separationHasTab = false;
             while (Peek() is (byte)' ' or (byte)'\t')
             {
@@ -706,19 +936,20 @@ internal sealed partial class YamlParser
     /// <param name="row">The row index of the key node.</param>
     /// <param name="keyOffset">The byte offset at which the key, or its first node property, begins.</param>
     /// <returns>
-    /// The scalar's text as written, after quoting and escapes are processed, as an implicit block key is named.
+    /// The scalar's text as written, after quoting and escapes are processed, as an implicit block key is named: the
+    /// decoded text of a string scalar, and the source text of a scalar that resolved to another value.
     /// </returns>
     /// <exception cref="YamlFormatException">
     /// The key is a sequence, a mapping, or an alias; the error is reported where the key begins.
     /// </exception>
-    private string KeyTextOf(int row, int keyOffset)
+    private YamlText KeyTextOf(int row, int keyOffset)
     {
-        YamlReaderRow r = _rows[row];
+        ref YamlReaderRow r = ref _store[row];
 
         // A key is named by its text, never by the value the schema resolves the text to, so that 0x10 and 16, or y and
         // yes under YAML 1.1, stay distinct keys in every key form.
         if (r.Kind == YamlReaderNodeKind.Scalar)
-            return ScalarText(r);
+            return r.ValueKind == YamlValueKind.String ? r.GetText() : new YamlText(r.Offset, r.SourceLength, decoded: false);
 
         // A sequence, mapping, or alias used as a key cannot be represented in the JSON-compatible tree profile. The
         // cursor has moved past the key by now, so the error is placed where the key begins.
@@ -730,44 +961,41 @@ internal sealed partial class YamlParser
     /// </summary>
     /// <param name="mapping">The mapping row index.</param>
     /// <param name="valueRow">The row index of the entry's value node.</param>
-    /// <param name="keyText">The decoded key text.</param>
+    /// <param name="key">The key's text.</param>
     /// <param name="keyOffset">The byte offset at which the key begins, where a duplicate key is reported.</param>
     /// <param name="mergeKey">Whether the key is the plain, untagged scalar <c>&lt;&lt;</c>.</param>
-    /// <param name="index">The key-to-child index tracking the mapping's existing keys.</param>
     /// <exception cref="YamlFormatException">
     /// The key duplicates an existing key and the policy is <see cref="YamlDuplicateKeyBehavior.Throw" />, or, while
     /// merge keys are expanded, the key is a second merge key in the mapping, whatever the policy.
     /// </exception>
-    private void AddMappingChild(
-        int mapping,
-        int valueRow,
-        string keyText,
-        int keyOffset,
-        bool mergeKey,
-        Dictionary<string, int> index)
+    /// <remarks>
+    /// A key duplicates another exactly when their texts' bytes are equal, since every text is valid UTF-8. The keys of
+    /// a mapping of up to <see cref="LinearKeyScanLimit" /> entries are compared with the new key one by one; a larger
+    /// mapping's keys are also held in the parse's key index, which finds the same key.
+    /// </remarks>
+    private void AddMappingChild(int mapping, int valueRow, YamlText key, int keyOffset, bool mergeKey)
     {
-        YamlReaderRow v = _rows[valueRow];
-        v.Key = keyText;
+        _store[valueRow].SetKey(key);
 
         // While merge keys are expanded, the merge key is not the string "<<": it never collides with a quoted "<<",
         // and a mapping holds at most one, whatever the duplicate-key policy, since several merges are written as one
         // merge key whose value is a sequence.
         if (mergeKey && _mergeKeyBehavior == YamlMergeKeyBehavior.Expand)
         {
-            YamlReaderRow m = _rows[mapping];
+            ref YamlReaderRow m = ref _store[mapping];
             if ((m.Flags & YamlReaderRowFlags.HasMergeKey) != 0)
                 throw ErrorAt(keyOffset, YamlResourceStrings.Format_Invalid_YamlDuplicateMergeKey);
 
             m.Flags |= YamlReaderRowFlags.HasMergeKey;
-            _rows[mapping] = m;
-            v.Flags |= YamlReaderRowFlags.MergeKey;
-            _rows[valueRow] = v;
+            _store[valueRow].Flags |= YamlReaderRowFlags.MergeKey;
+            _documentHasMergeKeys = true;
             AppendChild(mapping, valueRow);
             return;
         }
 
-        _rows[valueRow] = v;
-        if (index.TryGetValue(keyText, out int existing))
+        bool indexed = (_store[mapping].Flags & YamlReaderRowFlags.KeyIndexed) != 0;
+        int existing = indexed ? KeyIndexFor().Find(mapping, key) : FindKeyByScan(mapping, key);
+        if (existing >= 0)
         {
             switch (_duplicateKeyBehavior)
             {
@@ -776,7 +1004,11 @@ internal sealed partial class YamlParser
 
                 case YamlDuplicateKeyBehavior.UseLast:
                     RemoveChild(mapping, existing);
-                    break;
+                    AppendChild(mapping, valueRow);
+                    if (indexed)
+                        _keyIndex!.Replace(mapping, key, valueRow);
+
+                    return;
 
                 default:
                     throw ErrorAt(keyOffset, YamlResourceStrings.Format_Invalid_YamlDuplicateKey);
@@ -784,7 +1016,64 @@ internal sealed partial class YamlParser
         }
 
         AppendChild(mapping, valueRow);
-        index[keyText] = valueRow;
+        if (indexed)
+            _keyIndex!.Add(mapping, key, valueRow);
+        else if (_store[mapping].ChildCount > LinearKeyScanLimit)
+            IndexMappingKeys(mapping);
+    }
+
+    /// <summary>
+    /// Finds the entry of a mapping whose key equals the supplied key by comparing the key with each entry's.
+    /// </summary>
+    /// <param name="mapping">The mapping row index.</param>
+    /// <param name="key">The key to find.</param>
+    /// <returns>The row index of the entry's value, or <c>-1</c> when no entry has the key.</returns>
+    /// <remarks>
+    /// The value of an expanded merge key is not named by its key, so it is passed over.
+    /// </remarks>
+    private int FindKeyByScan(int mapping, YamlText key)
+    {
+        ReadOnlySpan<byte> text = _store.GetSpan(key);
+        for (int child = _store[mapping].FirstChild; child >= 0; child = _store[child].NextSibling)
+        {
+            ref YamlReaderRow r = ref _store[child];
+            if (r.KeyLength == text.Length && (r.Flags & YamlReaderRowFlags.MergeKey) == 0
+                && _store.GetSpan(r.GetKey()).SequenceEqual(text))
+            {
+                return child;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// Enters every key of a mapping that has outgrown the scan in the parse's key index, and marks the mapping as
+    /// indexed.
+    /// </summary>
+    /// <param name="mapping">The mapping row index.</param>
+    private void IndexMappingKeys(int mapping)
+    {
+        KeyIndex index = KeyIndexFor();
+        for (int child = _store[mapping].FirstChild; child >= 0; child = _store[child].NextSibling)
+        {
+            ref YamlReaderRow r = ref _store[child];
+            if ((r.Flags & YamlReaderRowFlags.MergeKey) == 0)
+                index.Add(mapping, r.GetKey(), child);
+        }
+
+        _store[mapping].Flags |= YamlReaderRowFlags.KeyIndexed;
+    }
+
+    /// <summary>
+    /// Gets the parse's key index, creating it on first use, over the store being populated.
+    /// </summary>
+    /// <returns>The key index.</returns>
+    private KeyIndex KeyIndexFor()
+    {
+        KeyIndex index = _keyIndex ??= new KeyIndex();
+        index.Attach(_store);
+        return index;
     }
 
     /// <summary>
@@ -797,9 +1086,9 @@ internal sealed partial class YamlParser
     /// </returns>
     private bool IsMergeKeyNode(int row)
     {
-        YamlReaderRow r = _rows[row];
-        return r.Kind == YamlReaderNodeKind.Scalar && r.ScalarStyle == YamlScalarStyle.Plain && r.Tag is null
-            && r.ValueKind == YamlValueKind.String && _strings[(int)r.ScalarBits] == "<<";
+        ref YamlReaderRow r = ref _store[row];
+        return r.Kind == YamlReaderNodeKind.Scalar && r.ScalarStyle == YamlScalarStyle.Plain && _store.TagOf(ref r) == 0
+            && r.ValueKind == YamlValueKind.String && _store.GetSpan(r.GetText()).SequenceEqual("<<"u8);
     }
 
     /// <summary>
@@ -809,7 +1098,7 @@ internal sealed partial class YamlParser
     /// <param name="child">The child row index to remove.</param>
     private void RemoveChild(int parent, int child)
     {
-        int first = _rows[parent].FirstChild;
+        int first = _store[parent].FirstChild;
         if (first == child)
         {
             UnlinkChild(parent, child, -1);
@@ -817,8 +1106,8 @@ internal sealed partial class YamlParser
         }
 
         int previous = first;
-        while (previous >= 0 && _rows[previous].NextSibling != child)
-            previous = _rows[previous].NextSibling;
+        while (previous >= 0 && _store[previous].NextSibling != child)
+            previous = _store[previous].NextSibling;
 
         if (previous >= 0)
             UnlinkChild(parent, child, previous);

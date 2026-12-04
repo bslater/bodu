@@ -45,6 +45,25 @@ public sealed class MoneyOfTCurrencyJsonConverter<TCurrency>
     : JsonConverter<Money<TCurrency>>
     where TCurrency : ICurrency
 {
+    /// <summary>The index of <c>"amount"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int AmountProperty = 0;
+
+    /// <summary>The index of <c>"currency"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int CurrencyProperty = 1;
+
+    /// <summary>The property names of the object form, written as they are and read ignoring case, indexed by the constants above.</summary>
+    /// <remarks>
+    /// The names are written from this array rather than from static <see cref="JsonEncodedText" /> fields, as the
+    /// other converters write theirs, because the JIT does not inline a method that loads a static field of a value
+    /// type. Inlining <see cref="Write" /> into the serializer's loop pays most for this converter: its currency tag
+    /// types are classes, so all of its instantiations share one compiled copy of its code.
+    /// </remarks>
+    private static readonly JsonEncodedText[] s_propertyNames =
+    [
+        JsonEncodedText.Encode("amount"),
+        JsonEncodedText.Encode("currency"),
+    ];
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;
 
@@ -84,13 +103,15 @@ public sealed class MoneyOfTCurrencyJsonConverter<TCurrency>
 
         if (_policy == FinancialJsonPolicy.Compact)
         {
-            writer.WriteStringValue(FormatCompact(value));
+            // The amount is rendered with no grouping, padded to the currency's minor units.
+            CurrencyMetadataDescriptor metadata = CurrencyMetadata<TCurrency>.Value;
+            FinancialJsonWriter.WriteCompactAmount(writer, value.Amount, metadata.MinorUnits, metadata.IsoCode);
             return;
         }
 
         writer.WriteStartObject();
-        writer.WriteNumber("amount", value.Amount);
-        writer.WriteString("currency", CurrencyMetadata<TCurrency>.Value.IsoCode);
+        writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_propertyNames[AmountProperty]), value.Amount);
+        writer.WriteString(JsonTokenWriter.EncodedFor(writer, s_propertyNames[CurrencyProperty]), CurrencyMetadata<TCurrency>.Value.IsoCode);
         writer.WriteEndObject();
     }
 
@@ -114,15 +135,14 @@ public sealed class MoneyOfTCurrencyJsonConverter<TCurrency>
                     typeof(TCurrency).Name));
         }
 
-        string text = reader.GetString()!;
-        return !Money<TCurrency>.TryParse(text.AsSpan(), CultureInfo.InvariantCulture, out Money<TCurrency> result)
-            ? throw new JsonException(
+        return JsonTokenReader.TryParseString(ref reader, out Money<TCurrency> result)
+            ? result
+            : throw new JsonException(
                 string.Format(
                     CultureInfo.CurrentCulture,
                     FinancialJsonResourceStrings.Json_Invalid_CompactMoneyOfTCurrencyForm,
-                    text,
-                    typeof(TCurrency).Name))
-            : result;
+                    reader.GetString(),
+                    typeof(TCurrency).Name));
     }
 
     /// <summary>
@@ -144,55 +164,34 @@ public sealed class MoneyOfTCurrencyJsonConverter<TCurrency>
         bool amountSeen = false;
         bool currencySeen = false;
 
-        while (reader.Read())
+        while (JsonTokenReader.TryReadProperty(ref reader, s_propertyNames, out int property))
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                break;
-
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedPropertyName);
-
-            string propertyName = reader.GetString()!;
-            if (!reader.Read())
-                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_UnexpectedEnd);
-
-            if (string.Equals(propertyName, "amount", StringComparison.OrdinalIgnoreCase))
+            switch (property)
             {
-                if (amountSeen)
-                    throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_DuplicateAmount);
-                amountSeen = true;
+                case AmountProperty:
+                    if (amountSeen)
+                        throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_DuplicateAmount);
+                    amountSeen = true;
 
-                if (reader.TokenType == JsonTokenType.String)
-                {
-                    string? text = reader.GetString();
-                    if (text is null || !decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal parsed))
-                        throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_AmountMustBeNumber);
+                    amount = FinancialJsonReader.TryReadDecimal(ref reader, out decimal parsed)
+                        ? parsed
+                        : throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_AmountMustBeNumber);
+                    break;
 
-                    amount = parsed;
-                }
-                else if (reader.TokenType == JsonTokenType.Number)
-                {
-                    amount = reader.GetDecimal();
-                }
-                else
-                {
-                    throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_AmountMustBeNumber);
-                }
-            }
-            else if (string.Equals(propertyName, "currency", StringComparison.OrdinalIgnoreCase))
-            {
-                if (currencySeen)
-                    throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_DuplicateCurrency);
-                currencySeen = true;
+                case CurrencyProperty:
+                    if (currencySeen)
+                        throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_DuplicateCurrency);
+                    currencySeen = true;
 
-                if (reader.TokenType != JsonTokenType.String)
-                    throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_CurrencyMustBeString);
+                    if (reader.TokenType != JsonTokenType.String)
+                        throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_CurrencyMustBeString);
 
-                currency = reader.GetString();
-            }
-            else
-            {
-                reader.Skip();
+                    currency = FinancialJsonReader.ReadIsoCode(ref reader, _policy == FinancialJsonPolicy.Lenient, out _);
+                    break;
+
+                default:
+                    reader.Skip();
+                    break;
             }
         }
 
@@ -201,9 +200,6 @@ public sealed class MoneyOfTCurrencyJsonConverter<TCurrency>
 
         if (currency is null)
             throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_MissingCurrency);
-
-        if (_policy == FinancialJsonPolicy.Lenient)
-            currency = currency.Trim().ToUpperInvariant();
 
         string expectedIso = CurrencyMetadata<TCurrency>.Value.IsoCode;
         return !string.Equals(currency, expectedIso, StringComparison.Ordinal)
@@ -214,21 +210,5 @@ public sealed class MoneyOfTCurrencyJsonConverter<TCurrency>
                     currency,
                     expectedIso))
             : new Money<TCurrency>(amount.Value);
-    }
-
-    /// <summary>
-    /// Formats a monetary value for the compact JSON shape: the amount rendered in the invariant culture with no
-    /// grouping, then a single space, then the ISO code.
-    /// </summary>
-    /// <param name="value">The value to format.</param>
-    /// <returns>The compact textual representation.</returns>
-    private static string FormatCompact(Money<TCurrency> value)
-    {
-        CurrencyMetadataDescriptor metadata = CurrencyMetadata<TCurrency>.Value;
-        string numericFormat = "F" + metadata.MinorUnits.ToString(CultureInfo.InvariantCulture);
-        return string.Concat(
-            value.Amount.ToString(numericFormat, CultureInfo.InvariantCulture),
-            " ",
-            metadata.IsoCode);
     }
 }

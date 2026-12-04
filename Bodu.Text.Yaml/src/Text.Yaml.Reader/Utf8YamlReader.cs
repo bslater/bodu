@@ -4,7 +4,9 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Unicode;
 
 namespace Bodu.Text.Yaml.Reader;
 
@@ -30,22 +32,22 @@ namespace Bodu.Text.Yaml.Reader;
 /// <para>
 /// The reader is a <see langword="ref struct" /> and cannot be boxed, stored on the heap, or captured by a lambda.
 /// </para>
+/// <para>
+/// A copy of the reader, as an assignment makes, reads independently of the reader it was copied from, as a copy of
+/// <see cref="System.Text.Json.Utf8JsonReader" /> does: the copy goes on from the token the reader stood at, and
+/// reading either leaves the other where it was. A converter can therefore look ahead on a copy and go on reading the
+/// original. The copies share the parsed document, which none of them changes.
+/// </para>
 /// </remarks>
-public ref struct Utf8YamlReader
+public ref partial struct Utf8YamlReader
 {
-    /// <summary>The flat node store produced by the parser, with the root at index zero.</summary>
-    private readonly List<YamlReaderRow> _rows;
+    /// <summary>The number of enclosing containers whose current child the reader holds inline.</summary>
+    private const int InlineEnclosingDepth = YamlLimits.AbsoluteMaxDepth;
 
-    /// <summary>The decoded-string side table referenced by string scalar rows.</summary>
-    private readonly string[] _strings;
+    /// <summary>The parse store: the rows, the source their offsets and texts refer to, and the decoded text.</summary>
+    private readonly YamlReaderStore _store;
 
-    /// <summary>The UTF-8 source the rows were parsed from, whose offsets give a binding failure its position.</summary>
-    private readonly byte[] _source;
-
-    /// <summary>The container traversal stack; one frame per open mapping or sequence.</summary>
-    private Frame[] _stack;
-
-    /// <summary>The number of frames currently on <see cref="_stack" />.</summary>
+    /// <summary>The number of open mappings and sequences.</summary>
     private int _depth;
 
     /// <summary>Indicates whether <see cref="Read" /> has been called at least once.</summary>
@@ -57,8 +59,23 @@ public ref struct Utf8YamlReader
     /// <summary>The row index of the node the cursor is positioned on, or <c>-1</c> when none.</summary>
     private int _currentRow;
 
-    /// <summary>The key of the current token when it is a mapping key, otherwise <see langword="null" />.</summary>
-    private string? _key;
+    /// <summary>The row of the innermost open container.</summary>
+    private int _container;
+
+    /// <summary>The row of the innermost open container's current child, or <c>-1</c> before its first child.</summary>
+    private int _current;
+
+    /// <summary>Whether the innermost open container is a mapping.</summary>
+    private bool _isMapping;
+
+    /// <summary>For a mapping, whether the value of the current entry is still to be read.</summary>
+    private bool _awaitingValue;
+
+    /// <summary>The current child of each open container beneath the innermost one, for the first <see cref="InlineEnclosingDepth" /> depths.</summary>
+    private EnclosingChildren _enclosing;
+
+    /// <summary>The current children of the open containers beneath the innermost one deeper than <see cref="_enclosing" /> holds, the deepest first; <see langword="null" /> when there are none.</summary>
+    private EnclosingChildNode? _deepEnclosing;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Utf8YamlReader" /> struct over UTF-8 source.
@@ -76,19 +93,43 @@ public ref struct Utf8YamlReader
     /// <param name="utf8Yaml">The UTF-8 encoded YAML source.</param>
     /// <param name="options">The reader options.</param>
     /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
+    /// <remarks>
+    /// The reader parses a copy of the source into a store it owns, which the garbage collector reclaims with it, so
+    /// the reader needs no disposal. A large document's row buffer may pass to the next reader made on the same thread;
+    /// should this reader be read after that, it reads its copy of the source again (see
+    /// <see cref="YamlReaderStore.ReaderRows" />).
+    /// </remarks>
     public Utf8YamlReader(ReadOnlySpan<byte> utf8Yaml, YamlReaderOptions options)
     {
-        byte[] buffer = utf8Yaml.ToArray();
-        var parser = new YamlParser(buffer, buffer.Length, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
-        _rows = parser.Parse();
-        _strings = parser.Strings.ToArray();
-        _source = buffer;
-        _stack = new Frame[8];
+        YamlReaderStore store = YamlReaderStore.CreateForReader(utf8Yaml);
+        YamlParser.ParseDocument(store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
+        store.TrimToSize();
+        YamlReaderStore.KeepReaderRows(store, options);
+        _store = store;
         _depth = 0;
         _started = false;
         _tokenType = YamlTokenType.None;
         _currentRow = -1;
-        _key = null;
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Utf8YamlReader" /> struct over the source a store already holds,
+    /// parsing it into that store.
+    /// </summary>
+    /// <param name="store">
+    /// The store holding the source, into which the rows are parsed; the caller owns it and releases it once the
+    /// reader, and every copy of it, is no longer used.
+    /// </param>
+    /// <param name="options">The reader options.</param>
+    /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
+    internal Utf8YamlReader(YamlReaderStore store, YamlReaderOptions options)
+    {
+        YamlParser.ParseDocument(store, options.SpecVersion, options.EffectiveMaxDepth, options.DuplicateKeyBehavior, options.MergeKeyBehavior);
+        _store = store;
+        _depth = 0;
+        _started = false;
+        _tokenType = YamlTokenType.None;
+        _currentRow = -1;
     }
 
     /// <summary>
@@ -104,16 +145,26 @@ public ref struct Utf8YamlReader
     public readonly int CurrentDepth => _depth;
 
     /// <summary>
-    /// Gets the parsed row store backing this reader, shared with any subtree document view created over it.
+    /// Gets the parse store backing this reader, shared with any subtree document view created over it.
     /// </summary>
-    /// <value>The flat node store, with the document root at index zero.</value>
-    internal readonly List<YamlReaderRow> Rows => _rows;
+    /// <value>The store holding the rows, with the document root at index zero, and the text they refer to.</value>
+    internal readonly YamlReaderStore Store => _store;
 
     /// <summary>
-    /// Gets the decoded-string side table referenced by string scalar rows.
+    /// Gets the row buffer backing this reader, of which the first <see cref="YamlReaderStore.RowCount" /> rows are the
+    /// document's.
     /// </summary>
-    /// <value>The string side table.</value>
-    internal readonly string[] Strings => _strings;
+    /// <value>
+    /// The flat node store, with the document root at index zero; the buffer may be longer than the rows.
+    /// </value>
+    internal readonly YamlReaderRow[] Rows => _store.ReaderRows;
+
+    /// <summary>
+    /// Gets the number of entries of the mapping or elements of the sequence whose start token the cursor is on, so
+    /// that a node built from it can be given room for them.
+    /// </summary>
+    /// <value>The container's child count; zero for a scalar.</value>
+    internal readonly int CurrentChildCount => _store.ReaderRows[_currentRow].ChildCount;
 
     /// <summary>
     /// Gets the row index of the node the cursor is positioned on.
@@ -131,7 +182,8 @@ public ref struct Utf8YamlReader
     /// </value>
     internal readonly bool IsPlainUntaggedScalar =>
         _currentRow >= 0
-        && _rows[_currentRow] is { Kind: YamlReaderNodeKind.Scalar, ScalarStyle: YamlScalarStyle.Plain, Tag: null };
+        && _store.ReaderRows[_currentRow] is { Kind: YamlReaderNodeKind.Scalar, ScalarStyle: YamlScalarStyle.Plain }
+        && _store.TagOf(ref _store.ReaderRows[_currentRow]) == 0;
 
     /// <summary>
     /// Records the source position of the current token on a binding failure that carries none.
@@ -144,11 +196,11 @@ public ref struct Utf8YamlReader
     /// </remarks>
     internal readonly void StampPosition(YamlSerializationException exception)
     {
-        if (exception.Offset is not null || _source is null || _currentRow < 0)
+        if (exception.Offset is not null || _store is null || _currentRow < 0)
             return;
 
-        int offset = _rows[_currentRow].Offset;
-        (int line, int column) = YamlParser.GetLineAndColumn(_source, _source.Length, offset);
+        int offset = _store.ReaderRows[_currentRow].Offset;
+        (int line, int column) = YamlParser.GetLineAndColumn(_store.Source, _store.SourceLength, offset);
         exception.Offset = offset;
         exception.LineNumber = line;
         exception.ColumnNumber = column;
@@ -165,54 +217,56 @@ public ref struct Utf8YamlReader
         if (!_started)
         {
             _started = true;
-            return BeginNode(0);
+            return BeginNode(_store.ReaderRows, 0);
         }
 
-        while (_depth > 0)
+        if (_depth == 0)
         {
-            ref Frame frame = ref _stack[_depth - 1];
-            if (frame.IsMapping)
+            // The document is read to its end, so its store may give its rows to the next reader on the thread.
+            _store.MarkReadToEnd();
+            _tokenType = YamlTokenType.None;
+            return false;
+        }
+
+        // The rows are fetched once for the read, which touches no row after another reader could take them.
+        YamlReaderRow[] rows = _store.ReaderRows;
+        if (_isMapping)
+        {
+            if (_awaitingValue)
             {
-                if (frame.AwaitingValue)
-                {
-                    frame.AwaitingValue = false;
-                    return BeginNode(frame.Current);
-                }
+                _awaitingValue = false;
+                return BeginNode(rows, _current);
+            }
 
-                int next = frame.Current < 0 ? FirstChild(frame.Container) : NextSibling(frame.Current);
-                if (next < 0)
-                {
-                    _tokenType = YamlTokenType.EndMapping;
-                    _currentRow = frame.Container;
-                    _depth--;
-                    return true;
-                }
-
-                frame.Current = next;
-                frame.AwaitingValue = true;
-                _tokenType = YamlTokenType.PropertyName;
-                _currentRow = next;
-                _key = _rows[next].Key;
+            int next = _current < 0 ? rows[_container].FirstChild : rows[_current].NextSibling;
+            if (next < 0)
+            {
+                _tokenType = YamlTokenType.EndMapping;
+                _currentRow = _container;
+                ExitContainer(rows);
                 return true;
             }
-            else
-            {
-                int next = frame.Current < 0 ? FirstChild(frame.Container) : NextSibling(frame.Current);
-                if (next < 0)
-                {
-                    _tokenType = YamlTokenType.EndSequence;
-                    _currentRow = frame.Container;
-                    _depth--;
-                    return true;
-                }
 
-                frame.Current = next;
-                return BeginNode(next);
-            }
+            _current = next;
+            _awaitingValue = true;
+            _tokenType = YamlTokenType.PropertyName;
+            _currentRow = next;
+            return true;
         }
+        else
+        {
+            int next = _current < 0 ? rows[_container].FirstChild : rows[_current].NextSibling;
+            if (next < 0)
+            {
+                _tokenType = YamlTokenType.EndSequence;
+                _currentRow = _container;
+                ExitContainer(rows);
+                return true;
+            }
 
-        _tokenType = YamlTokenType.None;
-        return false;
+            _current = next;
+            return BeginNode(rows, next);
+        }
     }
 
     /// <summary>
@@ -240,19 +294,84 @@ public ref struct Utf8YamlReader
     }
 
     /// <summary>
+    /// Gets a value indicating whether the token after the current one is a property name or the end of a mapping: the
+    /// innermost open container is a mapping whose last property, if it has one, has been read to its value's end.
+    /// </summary>
+    /// <value>
+    /// <see langword="true" /> when <see cref="ReadPropertyValue" /> may be called; otherwise <see langword="false" />.
+    /// </value>
+    internal readonly bool IsBetweenMappingEntries =>
+        _depth > 0 && _isMapping && !_awaitingValue;
+
+    /// <summary>
+    /// Advances the reader past the next property name of the innermost open mapping to that property's value, as two
+    /// calls of <see cref="Read" /> would, and gives the name; or, when the mapping has no more properties, to its end
+    /// token, as one call would.
+    /// </summary>
+    /// <param name="utf8Name">
+    /// When the method returns <see langword="true" />, the property name's UTF-8 bytes, those
+    /// <see cref="TryGetPropertyNameUtf8" /> gives on the name's token; otherwise empty.
+    /// </param>
+    /// <param name="nameRow">
+    /// When the method returns <see langword="true" />, the row of the property name, whose name
+    /// <see cref="GetPropertyName" /> decodes; otherwise <c>-1</c>.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when the reader is on the property's value; <see langword="false" /> when it is on the
+    /// mapping's end token.
+    /// </returns>
+    /// <remarks>
+    /// The caller checks <see cref="IsBetweenMappingEntries" /> first. The reader ends in the state the two calls leave
+    /// it in, and the name token between them, which the calls would make current, is passed over: nothing is read from
+    /// the reader at it but its name, which the name row gives afterwards.
+    /// </remarks>
+    internal bool ReadPropertyValue(out ReadOnlySpan<byte> utf8Name, out int nameRow)
+    {
+        YamlReaderRow[] rows = _store.ReaderRows;
+        int next = _current < 0 ? rows[_container].FirstChild : rows[_current].NextSibling;
+        if (next < 0)
+        {
+            _tokenType = YamlTokenType.EndMapping;
+            _currentRow = _container;
+            ExitContainer(rows);
+            utf8Name = default;
+            nameRow = -1;
+            return false;
+        }
+
+        _current = next;
+        utf8Name = _store.GetSpan(rows[next].GetKey());
+        nameRow = next;
+        return BeginNode(rows, next);
+    }
+
+    /// <summary>
+    /// Returns the name of the property whose name row <see cref="ReadPropertyValue" /> gave, as
+    /// <see cref="GetString" /> returns it on the name's token.
+    /// </summary>
+    /// <param name="nameRow">The row of the property name.</param>
+    /// <returns>The decoded name, through the reader's key cache.</returns>
+    internal readonly string GetPropertyName(int nameRow) =>
+        _store.GetKeyString(_store.ReaderRows[nameRow].GetKey());
+
+    /// <summary>
     /// Returns the string value of the current property name or string scalar token.
     /// </summary>
     /// <returns>The decoded string.</returns>
     /// <exception cref="InvalidOperationException">
     /// The current token is not a property name or string scalar.
     /// </exception>
+    /// <remarks>
+    /// A scalar's text is decoded when it is asked for, so each call returns a new string. A property name is decoded
+    /// through the reader's key cache, so a key the document repeats is read as one string.
+    /// </remarks>
     public readonly string GetString()
     {
         if (_tokenType == YamlTokenType.PropertyName)
-            return _key ?? string.Empty;
+            return _store.GetKeyString(_store.ReaderRows[_currentRow].GetKey());
 
         if (_tokenType == YamlTokenType.String)
-            return _strings[(int)_rows[_currentRow].ScalarBits];
+            return _store.GetString(_store.ReaderRows[_currentRow].GetText());
 
         throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_YamlReaderValueType);
     }
@@ -267,7 +386,7 @@ public ref struct Utf8YamlReader
         if (_tokenType != YamlTokenType.Integer)
             throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_YamlReaderValueType);
 
-        return _rows[_currentRow].AsInt64();
+        return _store.ReaderRows[_currentRow].AsInt64();
     }
 
     /// <summary>
@@ -277,7 +396,12 @@ public ref struct Utf8YamlReader
     /// <exception cref="InvalidOperationException">The current token is not a numeric scalar.</exception>
     public readonly double GetDouble()
     {
-        YamlReaderRow r = _rows[_currentRow];
+        // Before the first token there is no current row: the read fails as the row list it replaced failed.
+        YamlReaderRow[] rows = _store.ReaderRows;
+        if ((uint)_currentRow >= (uint)_store.RowCount)
+            YamlParser.ThrowRowIndexOutOfRange(_currentRow);
+
+        ref readonly YamlReaderRow r = ref rows[_currentRow];
         return _tokenType switch
         {
             YamlTokenType.Float => r.AsDouble(),
@@ -296,7 +420,7 @@ public ref struct Utf8YamlReader
         if (_tokenType != YamlTokenType.Boolean)
             throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_YamlReaderValueType);
 
-        return _rows[_currentRow].AsBoolean();
+        return _store.ReaderRows[_currentRow].AsBoolean();
     }
 
     /// <summary>
@@ -306,106 +430,235 @@ public ref struct Utf8YamlReader
     /// <returns><see langword="true" /> when the current property name matches.</returns>
     public readonly bool ValueTextEquals(ReadOnlySpan<byte> utf8Text)
     {
-        if (_tokenType != YamlTokenType.PropertyName || _key is null)
+        if (_tokenType != YamlTokenType.PropertyName || !_store.ReaderRows[_currentRow].HasKey)
+            return false;
+
+        // The key's bytes are valid UTF-8, so text that is valid UTF-8 decodes to the key exactly when its bytes are the
+        // key's. Only text that is not valid UTF-8, whose invalid sequences decode to replacement characters, is compared
+        // as decoded characters.
+        YamlText key = _store.ReaderRows[_currentRow].GetKey();
+        if (_store.GetSpan(key).SequenceEqual(utf8Text))
+            return true;
+
+        if (Utf8.IsValid(utf8Text))
             return false;
 
         // The decoded UTF-16 length never exceeds the UTF-8 byte length, so a property name of typical size is compared
         // without allocating; only an unusually long key falls back to the heap.
         Span<char> chars = utf8Text.Length <= 256 ? stackalloc char[256] : new char[utf8Text.Length];
         int written = Encoding.UTF8.GetChars(utf8Text, chars);
-        return _key.AsSpan().SequenceEqual(chars[..written]);
+        return _store.GetKeyString(key).AsSpan().SequenceEqual(chars[..written]);
+    }
+
+    /// <summary>
+    /// Gets the UTF-8 text of the current property name without decoding it to a string, so that the serializer can
+    /// match a member's name against it.
+    /// </summary>
+    /// <param name="utf8">
+    /// When the method returns <see langword="true" />, the property name's UTF-8 bytes, which <see cref="GetString" />
+    /// decodes to the name: the source as written, or, for a key whose escapes or folds had to be decoded, its decoded
+    /// text. The bytes are valid until the reader's store is released.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when the current token is a property name; otherwise <see langword="false" />, and
+    /// <paramref name="utf8" /> is empty.
+    /// </returns>
+    /// <remarks>
+    /// The bytes are valid UTF-8, so two names are equal as strings exactly when their bytes are equal. A caller that
+    /// matches members ordinally compares the bytes with each member's UTF-8 name; a case-insensitive match, a
+    /// dictionary key or a failure's path still needs <see cref="GetString" />.
+    /// </remarks>
+    internal readonly bool TryGetPropertyNameUtf8(out ReadOnlySpan<byte> utf8)
+    {
+        if (_tokenType != YamlTokenType.PropertyName)
+        {
+            utf8 = default;
+            return false;
+        }
+
+        utf8 = _store.GetSpan(_store.ReaderRows[_currentRow].GetKey());
+        return true;
+    }
+
+    /// <summary>
+    /// Determines whether the current property name is exactly the supplied UTF-8 text, without decoding it to a
+    /// string.
+    /// </summary>
+    /// <param name="utf8">The UTF-8 text of a member's name.</param>
+    /// <returns>
+    /// <see langword="true" /> when the current token is a property name whose UTF-8 bytes equal
+    /// <paramref name="utf8" />; otherwise <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// Unlike <see cref="ValueTextEquals" />, the comparison is of bytes alone: text that is not valid UTF-8 never
+    /// matches, since no property name is invalid UTF-8.
+    /// </remarks>
+    internal readonly bool PropertyNameEquals(ReadOnlySpan<byte> utf8) =>
+        TryGetPropertyNameUtf8(out ReadOnlySpan<byte> name) && name.SequenceEqual(utf8);
+
+    /// <summary>
+    /// Gets the UTF-8 text of the current string scalar without decoding it to a string.
+    /// </summary>
+    /// <param name="utf8">
+    /// When the method returns <see langword="true" />, the scalar's UTF-8 bytes, which <see cref="GetString" />
+    /// decodes to its value; valid until the reader's store is released.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when the current token is a string scalar; otherwise <see langword="false" />, and
+    /// <paramref name="utf8" /> is empty.
+    /// </returns>
+    internal readonly bool TryGetStringUtf8(out ReadOnlySpan<byte> utf8)
+    {
+        if (_tokenType != YamlTokenType.String)
+        {
+            utf8 = default;
+            return false;
+        }
+
+        utf8 = _store.GetSpan(_store.ReaderRows[_currentRow].GetText());
+        return true;
     }
 
     /// <summary>
     /// Begins emitting a node, producing a scalar token directly or a container-start token with a pushed frame.
     /// </summary>
+    /// <param name="rows">The store's rows.</param>
     /// <param name="row">The row index of the node to begin.</param>
     /// <returns>Always <see langword="true" />.</returns>
-    private bool BeginNode(int row)
+    private bool BeginNode(YamlReaderRow[] rows, int row)
     {
-        int index = Resolve(row);
-        YamlReaderRow r = _rows[index];
-        _currentRow = index;
-
-        switch (r.Kind)
+        // An alias that has been resolved is read as its target, which is never itself followed further; the row is
+        // looked up once when it is not such an alias. ResolveAlias resolves a row as this does.
+        ref readonly YamlReaderRow r = ref rows[row];
+        if (r.Kind == YamlReaderNodeKind.Alias && r.AliasTarget >= 0)
         {
-            case YamlReaderNodeKind.Mapping:
-                _tokenType = YamlTokenType.StartMapping;
-                Push(index, isMapping: true);
-                return true;
-
-            case YamlReaderNodeKind.Sequence:
-                _tokenType = YamlTokenType.StartSequence;
-                Push(index, isMapping: false);
-                return true;
-
-            default:
-                _tokenType = r.ValueKind switch
-                {
-                    YamlValueKind.String => YamlTokenType.String,
-                    YamlValueKind.Integer => YamlTokenType.Integer,
-                    YamlValueKind.Float => YamlTokenType.Float,
-                    YamlValueKind.Boolean => YamlTokenType.Boolean,
-                    _ => YamlTokenType.Null,
-                };
-                return true;
+            row = r.AliasTarget;
+            r = ref rows[row];
         }
+
+        _currentRow = row;
+        if (r.Kind == YamlReaderNodeKind.Mapping)
+        {
+            _tokenType = YamlTokenType.StartMapping;
+            EnterContainer(row, isMapping: true);
+            return true;
+        }
+
+        if (r.Kind == YamlReaderNodeKind.Sequence)
+        {
+            _tokenType = YamlTokenType.StartSequence;
+            EnterContainer(row, isMapping: false);
+            return true;
+        }
+
+        // The token of any other node is its value kind's, looked up rather than branched on, since the kinds of the
+        // scalars a document holds follow no pattern a branch could learn.
+        uint valueKind = (uint)r.ValueKind;
+        ReadOnlySpan<byte> scalarTokenTypes = ScalarTokenTypes;
+        _tokenType = valueKind < (uint)scalarTokenTypes.Length ? (YamlTokenType)scalarTokenTypes[(int)valueKind] : YamlTokenType.Null;
+        return true;
     }
 
     /// <summary>
-    /// Resolves an alias row to its target when available.
+    /// Gets the token type of a node that is neither a mapping nor a sequence, by its value kind: a string, integer,
+    /// float or Boolean scalar's own token, and a null token for every other kind.
     /// </summary>
-    /// <param name="index">The row index.</param>
-    /// <returns>The resolved row index.</returns>
-    private readonly int Resolve(int index)
+    /// <value>The token types, indexed by <see cref="YamlValueKind" />.</value>
+    private static ReadOnlySpan<byte> ScalarTokenTypes =>
+    [
+        (byte)YamlTokenType.Null, // YamlValueKind.None
+        (byte)YamlTokenType.Null, // YamlValueKind.Null
+        (byte)YamlTokenType.Boolean, // YamlValueKind.Boolean
+        (byte)YamlTokenType.Integer, // YamlValueKind.Integer
+        (byte)YamlTokenType.Float, // YamlValueKind.Float
+        (byte)YamlTokenType.String, // YamlValueKind.String
+        (byte)YamlTokenType.Null, // YamlValueKind.Sequence
+        (byte)YamlTokenType.Null, // YamlValueKind.Mapping
+    ];
+
+    /// <summary>
+    /// Returns the row a node is read from: an alias that has been resolved is read as its target, as
+    /// <see cref="BeginNode" /> reads it.
+    /// </summary>
+    /// <param name="rows">The store's rows.</param>
+    /// <param name="row">The node's row.</param>
+    /// <returns>The alias's target for a resolved alias; otherwise <paramref name="row" />.</returns>
+    private static int ResolveAlias(YamlReaderRow[] rows, int row)
     {
-        YamlReaderRow r = _rows[index];
-        return r.Kind == YamlReaderNodeKind.Alias && r.AliasTarget >= 0 ? r.AliasTarget : index;
+        ref readonly YamlReaderRow r = ref rows[row];
+        return r.Kind == YamlReaderNodeKind.Alias && r.AliasTarget >= 0 ? r.AliasTarget : row;
     }
 
     /// <summary>
-    /// Gets the first child row index of a container.
-    /// </summary>
-    /// <param name="index">The container row index.</param>
-    /// <returns>The first child row index, or <c>-1</c>.</returns>
-    private readonly int FirstChild(int index) => _rows[index].FirstChild;
-
-    /// <summary>
-    /// Gets the next sibling row index of a node.
-    /// </summary>
-    /// <param name="index">The node row index.</param>
-    /// <returns>The next sibling row index, or <c>-1</c>.</returns>
-    private readonly int NextSibling(int index) => _rows[index].NextSibling;
-
-    /// <summary>
-    /// Pushes a traversal frame for a container, growing the stack as needed.
+    /// Opens a container, keeping the current child of the container that holds it beneath it.
     /// </summary>
     /// <param name="container">The container row index.</param>
     /// <param name="isMapping">Whether the container is a mapping.</param>
-    private void Push(int container, bool isMapping)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void EnterContainer(int container, bool isMapping)
     {
-        if (_depth == _stack.Length)
-            Array.Resize(ref _stack, _stack.Length * 2);
+        int depth = _depth;
+        if (depth > 0)
+        {
+            int level = depth - 1;
+            if ((uint)level < InlineEnclosingDepth)
+                _enclosing[level] = _current;
+            else
+                KeepDeepEnclosingChild();
+        }
 
-        _stack[_depth] = new Frame { Container = container, Current = -1, IsMapping = isMapping, AwaitingValue = false };
-        _depth++;
+        _container = container;
+        _current = -1;
+        _isMapping = isMapping;
+        _awaitingValue = false;
+        _depth = depth + 1;
     }
 
     /// <summary>
-    /// A traversal frame describing progress through a container node.
+    /// Keeps the innermost container's current child in the list of the children deeper than the reader holds inline,
+    /// which only aliases that nest the walk past the parser's maximum depth reach.
     /// </summary>
-    private struct Frame
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void KeepDeepEnclosingChild() =>
+        _deepEnclosing = new EnclosingChildNode(_current, _deepEnclosing);
+
+    /// <summary>
+    /// Closes the innermost container, making the container that holds it the innermost again, positioned on the child
+    /// the closed container was read from.
+    /// </summary>
+    /// <param name="rows">The store's rows.</param>
+    /// <remarks>
+    /// Only the current child of a container beneath the innermost one is kept: the container itself is the node its
+    /// own holder's current child is read as, the document's root for the outermost, and the value of a mapping's
+    /// current entry has always been begun once a container opened inside the mapping.
+    /// </remarks>
+    private void ExitContainer(YamlReaderRow[] rows)
     {
-        /// <summary>The container row index.</summary>
-        public int Container;
+        int depth = _depth - 1;
+        _depth = depth;
+        if (depth == 0)
+            return;
 
-        /// <summary>The current child row index, or <c>-1</c> before the first child.</summary>
-        public int Current;
+        int level = depth - 1;
+        int current;
+        int holder;
+        if (level < InlineEnclosingDepth)
+        {
+            current = _enclosing[level];
+            holder = level == 0 ? 0 : _enclosing[level - 1];
+        }
+        else
+        {
+            EnclosingChildNode node = _deepEnclosing!;
+            _deepEnclosing = node.Outer;
+            current = node.Current;
+            holder = level - 1 < InlineEnclosingDepth ? _enclosing[level - 1] : _deepEnclosing!.Current;
+        }
 
-        /// <summary>Whether the container is a mapping.</summary>
-        public bool IsMapping;
-
-        /// <summary>For mappings, whether the value of the current property is pending emission.</summary>
-        public bool AwaitingValue;
+        int container = ResolveAlias(rows, holder);
+        _container = container;
+        _current = current;
+        _isMapping = rows[container].Kind == YamlReaderNodeKind.Mapping;
+        _awaitingValue = false;
     }
 }

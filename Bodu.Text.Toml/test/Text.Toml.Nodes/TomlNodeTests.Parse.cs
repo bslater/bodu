@@ -4,8 +4,10 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using System.Text;
 using Bodu.Test.Kat;
+using Bodu.Text.Toml.Reader;
 
 namespace Bodu.Text.Toml.Nodes;
 
@@ -143,6 +145,34 @@ public partial class TomlNodeTests
     }
 
     /// <summary>
+    /// Verifies that a parsed array holds its elements in document order, each with the array as its parent, whatever
+    /// its length, and still takes an element added after the parse.
+    /// </summary>
+    /// <param name="toml">The document, whose array <c>a</c> holds the integers from one up.</param>
+    /// <param name="length">The number of elements in the array.</param>
+    [TestMethod]
+    [DataRow("a = []\n", 0, DisplayName = "empty")]
+    [DataRow("a = [1]\n", 1, DisplayName = "one element")]
+    [DataRow("a = [1, 2, 3, 4]\n", 4, DisplayName = "four elements")]
+    [DataRow("a = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]\n", 17, DisplayName = "seventeen elements")]
+    public void Parse_WhenArrayLengthVaries_ShouldHoldTheElementsInOrder(string toml, int length)
+    {
+        var root = TomlNode.Parse(Encoding.UTF8.GetBytes(toml));
+        TomlArray array = root!.AsObject()["a"]!.AsArray();
+
+        Assert.AreEqual(length, array.Count);
+        for (int i = 0; i < length; i++)
+        {
+            TomlNode element = array[i]!;
+            Assert.AreEqual((long)(i + 1), (long)element, $"The element at {i}.");
+            Assert.AreSame(array, element.Parent, $"The parent of the element at {i}.");
+        }
+
+        array.Add(TomlValue.Create(0L));
+        Assert.AreEqual(length + 1, array.Count);
+    }
+
+    /// <summary>
     /// Verifies that an array of tables parses into a <see cref="TomlArray" /> of <see cref="TomlObject" /> elements
     /// in document order.
     /// </summary>
@@ -240,6 +270,144 @@ public partial class TomlNodeTests
         Assert.AreEqual(line, ex.LineNumber, "The line of the second key.");
         Assert.AreEqual(column, ex.ColumnNumber, "The column of the second key.");
         Assert.AreEqual(offset, ex.Offset, "The offset of the second key.");
+    }
+
+    /// <summary>
+    /// Verifies that a parse builds, for every valid v1.0.0 document of the toml-test corpus and for documents of every
+    /// value kind and of keys that collide ignoring case, the tree that reading the document's token stream builds: the
+    /// same kinds, values, names in order, parents and name comparison, or the same exception at the same position, with
+    /// ordinal and with case-insensitive names.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void Parse_WhenAnyDocumentIsParsed_ShouldBuildTheTreeTheTokenStreamBuilds()
+    {
+        string corpus = Path.Combine(AppContext.BaseDirectory, "TomlTestCorpus");
+        var documents = new List<(string Name, byte[] Toml)>();
+        foreach (string line in File.ReadLines(Path.Combine(corpus, "files-toml-1.0.0")))
+        {
+            if (line.StartsWith("valid/", StringComparison.Ordinal) && line.EndsWith(".toml", StringComparison.Ordinal))
+                documents.Add((line, File.ReadAllBytes(Path.Combine(corpus, line))));
+        }
+
+        string[] extra =
+        [
+            "a = 1\nA = 2\n",
+            "[t]\na = 1\nA = 2\n",
+            "[a]\nx = 1\n[A]\ny = 2\n",
+            "[a]\n[A.b]\n",
+            "[[a]]\n[[A]]\n",
+            "a.x = 1\nA.y = 2\n",
+            "t = { a = 1, A = 2 }\n",
+            "x = { b = 1, c = [{ d = 1, D = 2 }] }\n[y]\nB = 1\nb = 2\n",
+            "s = 'x'\nb = \"e\\u00e9\\n\"\ni = -42\nf = 1.5e-3\nn = nan\nt = true\nodt = 1979-05-27T07:32:00.999999-07:00\nldt = 1979-05-27T07:32:00.5\nld = 1979-05-27\nlt = 07:32:00.25\n",
+            "a = [[1, 2], [{ x = 1 }, { y = [true] }], []]\n[t.u]\nv = []\n[[aot]]\n[[aot]]\nz = {}\n",
+            "\"k\\u00e9y\" = 1\n'lit' = 2\n\"a.b\" = 3\n\"\" = 4\n",
+        ];
+        foreach (string toml in extra)
+            documents.Add((toml, Encoding.UTF8.GetBytes(toml)));
+
+        foreach ((string name, byte[] toml) in documents)
+        {
+            foreach (bool caseInsensitive in (bool[])[false, true])
+            {
+                var options = new TomlNodeOptions { PropertyNameCaseInsensitive = caseInsensitive };
+                string expected = DescribeOutcome(() => ReadThroughTheTokenStream(toml, options));
+                string actual = DescribeOutcome(() => TomlNode.Parse(toml, options));
+
+                Assert.AreEqual(expected, actual, $"{name}, case-insensitive {caseInsensitive}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Builds a document's tree from the reader's token stream, as a parse built it before it read the rows directly.
+    /// </summary>
+    /// <param name="toml">The UTF-8 TOML bytes.</param>
+    /// <param name="options">The node options controlling property-name case sensitivity.</param>
+    /// <returns>The root node.</returns>
+    private static TomlNode ReadThroughTheTokenStream(byte[] toml, TomlNodeOptions options)
+    {
+        var reader = new TomlDocumentReader(toml, default, recordKeyOffsets: options.PropertyNameCaseInsensitive, pooled: false);
+        Assert.IsTrue(reader.Read());
+        return TomlNode.ReadFrom(ref reader, options);
+    }
+
+    /// <summary>
+    /// Builds a tree and describes it, or describes the exception building it throws.
+    /// </summary>
+    /// <param name="build">The function that builds the tree.</param>
+    /// <returns>The description of the tree, or of the exception: its type, message and position.</returns>
+    private static string DescribeOutcome(Func<TomlNode?> build)
+    {
+        try
+        {
+            var text = new StringBuilder();
+            DescribeNode(build(), null, text);
+            return text.ToString();
+        }
+        catch (TomlFormatException ex)
+        {
+            return $"!{ex.GetType().Name}: {ex.Message} at {ex.LineNumber}:{ex.ColumnNumber}:{ex.Offset}";
+        }
+    }
+
+    /// <summary>
+    /// Describes a node exactly: its kind and value, or its members in order, each with whether its parent is the node
+    /// that holds it and whether the table finds its name in upper case.
+    /// </summary>
+    /// <param name="node">The node.</param>
+    /// <param name="parent">The node expected to hold it, or <see langword="null" /> for the root.</param>
+    /// <param name="text">The description so far.</param>
+    private static void DescribeNode(TomlNode? node, TomlNode? parent, StringBuilder text)
+    {
+        if (node is null)
+        {
+            text.Append("null");
+            return;
+        }
+
+        text.Append(ReferenceEquals(node.Parent, parent) ? string.Empty : "(orphan)");
+        switch (node)
+        {
+            case TomlObject table:
+                text.Append('{');
+                foreach (KeyValuePair<string, TomlNode?> member in table)
+                {
+                    text.Append(member.Key).Append(table.ContainsKey(member.Key.ToUpperInvariant()) ? "^" : string.Empty).Append('=');
+                    DescribeNode(member.Value, table, text);
+                    text.Append(';');
+                }
+
+                text.Append('}');
+                break;
+
+            case TomlArray array:
+                text.Append('[');
+                foreach (TomlNode? element in array)
+                {
+                    DescribeNode(element, array, text);
+                    text.Append(',');
+                }
+
+                text.Append(']');
+                break;
+
+            default:
+                TomlValue value = node.AsValue();
+                text.Append(value.GetValueKind()).Append(':').Append(value.GetValueKind() switch
+                {
+                    TomlValueKind.String => value.GetValue<string>(),
+                    TomlValueKind.Integer => value.GetValue<long>().ToString(CultureInfo.InvariantCulture),
+                    TomlValueKind.Float => BitConverter.DoubleToInt64Bits(value.GetValue<double>()).ToString(CultureInfo.InvariantCulture),
+                    TomlValueKind.Boolean => value.GetValue<bool>() ? "true" : "false",
+                    TomlValueKind.OffsetDateTime => value.GetValue<DateTimeOffset>().Ticks.ToString(CultureInfo.InvariantCulture) + "/" + value.GetValue<DateTimeOffset>().Offset.Ticks.ToString(CultureInfo.InvariantCulture),
+                    TomlValueKind.LocalDateTime => value.GetValue<DateTime>().Ticks.ToString(CultureInfo.InvariantCulture) + "/" + value.GetValue<DateTime>().Kind.ToString(),
+                    TomlValueKind.LocalDate => value.GetValue<DateOnly>().DayNumber.ToString(CultureInfo.InvariantCulture),
+                    _ => value.GetValue<TimeOnly>().Ticks.ToString(CultureInfo.InvariantCulture),
+                });
+                break;
+        }
     }
 
     /// <summary>

@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Serialization;
 using Bodu.Text.Toml.Nodes;
@@ -23,54 +24,22 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// TOML has no null, so a member whose value is <see langword="null" /> is omitted from the output rather than written
 /// with a placeholder.
 /// </remarks>
+[RequiresUnreferencedCode(TomlTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(TomlTrimming.RequiresDynamicCodeMessage)]
 internal sealed partial class ObjectConverter<T>
     : TomlConverter<T>, IPopulatingConverter
 {
-    /// <inheritdoc />
-    public override T Read(ref TomlDocumentReader reader, Type typeToConvert, TomlSerializerOptions options)
-    {
-        ThrowHelper.ThrowIfNull(options);
-
-        TypeMetadata metadata = ReadMembers(ref reader, options, out object?[] values, out bool[] present, out Dictionary<string, TomlNode?>? extensionEntries);
-
-        // Keep the constructed instance boxed through every mutation. For a value type, unboxing to a local T and
-        // then passing it to the reflection-based assignment helpers re-boxes a throwaway copy, so all settable-member
-        // and extension-data writes (and any mutating deserialization callback) would be silently lost. Threading the
-        // single box through and unboxing only at the return preserves those writes.
-        object boxed = ObjectBinder.Construct(metadata, values, present);
-        Bind(metadata, values, present, extensionEntries, boxed, options);
-        return (T)boxed;
-    }
-
-    /// <inheritdoc />
-    ObjectPopulation IPopulatingConverter.ReadPopulation(ref TomlDocumentReader reader, TomlSerializerOptions options)
-    {
-        TypeMetadata metadata = ReadMembers(ref reader, options, out object?[] values, out bool[] present, out Dictionary<string, TomlNode?>? extensionEntries);
-        return new Population(metadata, values, present, extensionEntries, options);
-    }
-
     /// <summary>
-    /// Reads the members of the table at the reader's position into slot-indexed buffers, without constructing an
-    /// instance.
+    /// Checks that the reader is on a table that can be read as a <typeparamref name="T" />, before its members are
+    /// read.
     /// </summary>
     /// <param name="reader">The reader, positioned on the table's start token.</param>
     /// <param name="options">The serializer options.</param>
-    /// <param name="values">When this method returns, each member's read value at its metadata slot.</param>
-    /// <param name="present">When this method returns, whether each member slot was read from the input.</param>
-    /// <param name="extensionEntries">
-    /// When this method returns, the entries no member matched, or <see langword="null" /> when there are none.
-    /// </param>
     /// <returns>The metadata of <typeparamref name="T" />.</returns>
     /// <exception cref="TomlSerializationException">
-    /// The reader is not on a table, <typeparamref name="T" /> cannot be constructed, a member's value cannot be read,
-    /// a key repeats, a key maps to no member while unmapped members are disallowed, or a required member is missing.
+    /// The reader is not on a table, or <typeparamref name="T" /> cannot be constructed.
     /// </exception>
-    private static TypeMetadata ReadMembers(
-        ref TomlDocumentReader reader,
-        TomlSerializerOptions options,
-        out object?[] values,
-        out bool[] present,
-        out Dictionary<string, TomlNode?>? extensionEntries)
+    private TypeMetadata StartMembers(ref TomlDocumentReader reader, TomlSerializerOptions options)
     {
         if (reader.TokenType != TomlTokenType.StartTable)
         {
@@ -78,56 +47,87 @@ internal sealed partial class ObjectConverter<T>
                 string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_ExpectedTable, reader.TokenType));
         }
 
-        TypeMetadata metadata = options.GetTypeMetadata(typeof(T));
+        TypeMetadata metadata = GetReadMetadata(options);
         if (!metadata.CanConstruct)
             throw new TomlSerializationException(string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_NotSupported_Deserialize, typeof(T)));
 
-        // Slot-indexed flat buffers replace a per-object Dictionary<PropertyMetadata, object?>: values holds each
-        // member's read value at its metadata slot, and present distinguishes an absent member from a read null.
-        values = new object?[metadata.PropertyCount];
-        present = new bool[metadata.PropertyCount];
+        return metadata;
+    }
+
+    /// <summary>
+    /// Reads the members of the table at the reader's position into a member buffer, without constructing an instance.
+    /// </summary>
+    /// <param name="reader">The reader, positioned on the table's start token.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <param name="metadata">The metadata of <typeparamref name="T" />.</param>
+    /// <param name="buffer">The buffer that receives each member's read value, and records that it was read.</param>
+    /// <param name="extensionEntries">
+    /// When this method returns, the entries no member matched, or <see langword="null" /> when there are none.
+    /// </param>
+    /// <exception cref="TomlSerializationException">
+    /// A member's value cannot be read, a key repeats, a key maps to no member while unmapped members are disallowed,
+    /// or a required member is missing.
+    /// </exception>
+    private static void ReadMembers(
+        ref TomlDocumentReader reader,
+        TomlSerializerOptions options,
+        TypeMetadata metadata,
+        MemberBuffer buffer,
+        out Dictionary<string, TomlNode?>? extensionEntries)
+    {
         extensionEntries = null;
+        int cursor = 0;
         while (reader.Read() && reader.TokenType != TomlTokenType.EndTable)
         {
-            string name = reader.GetString();
+            // A key that matches the member expected next is matched on its UTF-8 bytes and not decoded; any other key
+            // is decoded and looked up by name, so the name is known in every branch below but the first. The first
+            // decodes it, from the row the key names, only for a failure's path or message.
+            int nameRow = reader.CurrentRowIndex;
+            string? name = null;
+            if (!reader.TryGetPropertyNameUtf8(out ReadOnlySpan<byte> utf8Name) || !metadata.TryGetProperty(utf8Name, ref cursor, out PropertyMetadata? property))
+            {
+                name = reader.GetString();
+                _ = metadata.TryGetProperty(name, ref cursor, out property);
+            }
+
             reader.Read();
 
-            if (metadata.TryGetProperty(name, out PropertyMetadata? property) && property is not null)
+            if (property is not null)
             {
-                object? converted;
                 try
                 {
                     // A member populated under ObjectCreationHandling.Populate is read without being constructed,
                     // because the instance it holds can be reached only once this object exists.
-                    converted = reader.TokenType == TomlTokenType.StartTable && ObjectBinder.PopulatesObject(metadata, property, options)
-                        ? ((IPopulatingConverter)property.Converter).ReadPopulation(ref reader, options)
-                        : property.Converter.ReadAsObject(ref reader, property.PropertyType, options);
+                    if (reader.TokenType == TomlTokenType.StartTable && ObjectBinder.PopulatesObject(metadata, property, options))
+                        buffer.SetReference(property.SlotIndex, ((IPopulatingConverter)property.Converter).ReadPopulation(ref reader, options));
+                    else
+                        property.ReadValue(ref reader, options, buffer);
                 }
                 catch (TomlSerializationException ex)
                 {
-                    ex.Path = TomlSerializationException.CombinePath(name, ex.Path);
+                    ex.Path = TomlSerializationException.CombinePath(name ?? reader.GetKeyString(nameRow), ex.Path);
                     reader.StampPosition(ex);
                     throw;
                 }
 
-                if (present[property.SlotIndex])
+                // A repeated key is refused once its value has been read, so a malformed value is reported first.
+                if (buffer.IsPresent(property.SlotIndex))
                 {
                     throw new TomlSerializationException(
-                        string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_DuplicateProperty, name));
+                        string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_DuplicateProperty, name ?? reader.GetKeyString(nameRow)));
                 }
 
-                values[property.SlotIndex] = converted;
-                present[property.SlotIndex] = true;
+                buffer.SetPresent(property.SlotIndex);
             }
             else if (metadata.ExtensionData is not null)
             {
                 extensionEntries ??= new Dictionary<string, TomlNode?>(StringComparer.Ordinal);
-                extensionEntries[name] = TomlNode.ReadFrom(ref reader);
+                extensionEntries[name!] = TomlNode.ReadFrom(ref reader);
             }
             else if ((metadata.UnmappedMemberHandling ?? options.UnmappedMemberHandling) == UnmappedMemberHandling.Disallow)
             {
                 throw new TomlSerializationException(
-                    string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_UnmappedMember, name, typeof(T)));
+                    string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_UnmappedMember, name!, typeof(T)));
             }
             else
             {
@@ -135,10 +135,10 @@ internal sealed partial class ObjectConverter<T>
             }
         }
 
-        foreach (PropertyMetadata property in metadata.Properties)
+        foreach (PropertyMetadata property in metadata.RequiredProperties)
         {
             // The missing member's name starts the path, so each enclosing member's converter prepends its own.
-            if (property.IsRequired && !present[property.SlotIndex])
+            if (!buffer.IsPresent(property.SlotIndex))
             {
                 throw new TomlSerializationException(
                     string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_MissingRequiredMember, property.WireName, typeof(T)))
@@ -147,34 +147,6 @@ internal sealed partial class ObjectConverter<T>
                 };
             }
         }
-
-        return metadata;
-    }
-
-    /// <summary>
-    /// Binds read members to an instance: runs its <see cref="IOnDeserializing" /> callback, assigns the members, adds
-    /// the unmatched entries to its extension data, and runs its <see cref="IOnDeserialized" /> callback.
-    /// </summary>
-    /// <param name="metadata">The type metadata.</param>
-    /// <param name="values">The read member values, indexed by member slot.</param>
-    /// <param name="present">Whether each member slot was read from the input.</param>
-    /// <param name="extensionEntries">The entries no member matched, or <see langword="null" />.</param>
-    /// <param name="instance">
-    /// The instance to bind to, boxed when its type is a value type: a new one, or the one a populated member holds.
-    /// </param>
-    /// <param name="options">The serializer options.</param>
-    private static void Bind(
-        TypeMetadata metadata,
-        object?[] values,
-        bool[] present,
-        Dictionary<string, TomlNode?>? extensionEntries,
-        object instance,
-        TomlSerializerOptions options)
-    {
-        (instance as IOnDeserializing)?.OnDeserializing();
-        ObjectBinder.AssignMembers(metadata, values, present, instance, options.PreferredObjectCreationHandling);
-        PopulateExtensionData(metadata, instance, extensionEntries);
-        (instance as IOnDeserialized)?.OnDeserialized();
     }
 
     /// <inheritdoc />
@@ -197,15 +169,21 @@ internal sealed partial class ObjectConverter<T>
             return;
         }
 
+        HashSet<string>? emittedKeys = null;
         try
         {
-            (value as IOnSerializing)?.OnSerializing();
+            // An instance of a sealed type that does not implement a callback's interface cannot, so it is not tested.
+            if (_maySerializing)
+                (value as IOnSerializing)?.OnSerializing();
 
-            TypeMetadata metadata = options.GetTypeMetadata(typeof(T));
+            WriteCache cache = GetWriteCache(options);
+            TypeMetadata metadata = cache.Metadata;
 
             // Track emitted keys only when extension data may follow, so a colliding overflow entry is rejected as a
-            // serialization error rather than surfacing as a writer-level duplicate-key failure.
-            HashSet<string>? emittedKeys = metadata.ExtensionData is null ? null : new HashSet<string>(StringComparer.Ordinal);
+            // serialization error rather than surfacing as a writer-level duplicate-key failure. Under the serializer
+            // the set is one an earlier object of the same write returned.
+            if (metadata.ExtensionData is not null)
+                emittedKeys = state is not null ? state.RentKeySet() : new HashSet<string>(StringComparer.Ordinal);
 
             // Refuse to descend past the ceiling before opening the table, so the failure is recorded cooperatively and
             // the recursion unwinds through returns rather than throwing from the deepest writer frame.
@@ -216,19 +194,17 @@ internal sealed partial class ObjectConverter<T>
             }
 
             writer.WriteStartTable();
+
+            // Each member's key was encoded once, when the converter first wrote with these options, so the writer
+            // writes it to this table without checking or encoding it again.
+            writer.UsePropertyKeys(cache.Keys);
             foreach (PropertyMetadata property in metadata.Properties)
             {
-                object? memberValue = property.GetValue(value);
-                if (ShouldSkip(property, memberValue, options))
+                if (!property.WriteMember(writer, value!, options))
                     continue;
 
-                writer.WritePropertyName(property.WireName);
-
-                state?.PushPath(property.WireName);
-                property.Converter.WriteAsObject(writer, memberValue, options);
                 if (state is { HasFailure: true })
                     return;
-                state?.PopPath();
 
                 _ = emittedKeys?.Add(property.WireName);
             }
@@ -237,10 +213,14 @@ internal sealed partial class ObjectConverter<T>
 
             writer.WriteEndTable();
 
-            (value as IOnSerialized)?.OnSerialized();
+            if (_maySerialized)
+                (value as IOnSerialized)?.OnSerialized();
         }
         finally
         {
+            if (emittedKeys is not null && state is not null)
+                state.ReturnKeySet(emittedKeys);
+
             if (tracked && state is not null)
                 state.ExitReference(value!);
         }
@@ -263,75 +243,47 @@ internal sealed partial class ObjectConverter<T>
         if (metadata.ExtensionData is not { } member)
             return;
 
-        if (member.GetValue(value!) is not IEnumerable<KeyValuePair<string, TomlNode?>> entries)
+        object? data = member.GetValue(value!);
+
+        // A dictionary of exactly the usual type is enumerated through its own enumerator, which yields the entries the
+        // interface does in the same order, rather than through an enumerator boxed per object.
+        if (data is not null && data.GetType() == typeof(Dictionary<string, TomlNode>))
+        {
+            foreach (KeyValuePair<string, TomlNode?> entry in (Dictionary<string, TomlNode?>)data)
+                WriteExtensionEntry(writer, entry, emittedKeys);
+
+            return;
+        }
+
+        if (data is not IEnumerable<KeyValuePair<string, TomlNode?>> entries)
             return;
 
         foreach (KeyValuePair<string, TomlNode?> entry in entries)
-        {
-            if (entry.Value is null)
-                continue;
-
-            if (emittedKeys is not null && !emittedKeys.Add(entry.Key))
-            {
-                throw new TomlSerializationException(
-                    string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_ExtensionDataKeyCollision, entry.Key, typeof(T)));
-            }
-
-            writer.WritePropertyName(entry.Key);
-            entry.Value.WriteTo(writer);
-        }
+            WriteExtensionEntry(writer, entry, emittedKeys);
     }
 
     /// <summary>
-    /// Assigns the captured unmatched entries to the type's extension-data member, materializing the member's declared
-    /// type or adding into a pre-initialized instance when the member is get-only.
+    /// Writes one entry held by the type's extension-data member, skipping an entry whose value is
+    /// <see langword="null" />.
     /// </summary>
-    /// <param name="metadata">The type metadata.</param>
-    /// <param name="instance">The constructed instance.</param>
-    /// <param name="entries">The captured unmatched entries, or <see langword="null" /> when none were read.</param>
-    private static void PopulateExtensionData(TypeMetadata metadata, object instance, Dictionary<string, TomlNode?>? entries)
+    /// <param name="writer">The destination writer, positioned inside the open table.</param>
+    /// <param name="entry">The entry.</param>
+    /// <param name="emittedKeys">The keys already written to the table, or <see langword="null" />.</param>
+    /// <exception cref="TomlSerializationException">
+    /// Thrown when the entry's key collides with a key already written to the table.
+    /// </exception>
+    private static void WriteExtensionEntry(Utf8TomlWriter writer, KeyValuePair<string, TomlNode?> entry, HashSet<string>? emittedKeys)
     {
-        if (entries is null || entries.Count == 0 || metadata.ExtensionData is not { } member)
+        if (entry.Value is null)
             return;
 
-        if (member.CanSet)
+        if (emittedKeys is not null && !emittedKeys.Add(entry.Key))
         {
-            object materialized = member.PropertyType == typeof(TomlObject)
-                ? new TomlObject(entries)
-                : entries;
-            member.SetValue(instance, materialized);
-            return;
+            throw new TomlSerializationException(
+                string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_ExtensionDataKeyCollision, entry.Key, typeof(T)));
         }
 
-        if (member.GetValue(instance) is IDictionary<string, TomlNode?> existing)
-        {
-            foreach (KeyValuePair<string, TomlNode?> entry in entries)
-                existing[entry.Key] = entry.Value;
-        }
-    }
-
-    /// <summary>
-    /// Determines whether a member is omitted from the output for the supplied value, applying the member's own ignore
-    /// condition when present and otherwise the serializer-wide default.
-    /// </summary>
-    /// <param name="property">The member metadata.</param>
-    /// <param name="value">The member value.</param>
-    /// <param name="options">The serializer options that supply the default ignore condition.</param>
-    /// <returns>
-    /// <see langword="true" /> when the member should be skipped; otherwise <see langword="false" />.
-    /// </returns>
-    /// <remarks>
-    /// A <see langword="null" /> value is always skipped because TOML cannot represent it. For a non-null value, the
-    /// effective condition is the member's <see cref="PropertyMetadata.ConditionalIgnore" /> when set, otherwise
-    /// <see cref="TomlSerializerOptions.DefaultIgnoreCondition" />: a value is skipped when the effective condition is
-    /// <see cref="IgnoreCondition.WhenWritingDefault" /> and the value equals the member's default-type value.
-    /// </remarks>
-    private static bool ShouldSkip(PropertyMetadata property, object? value, TomlSerializerOptions options)
-    {
-        if (value is null)
-            return true;
-
-        IgnoreCondition effective = property.ConditionalIgnore ?? options.DefaultIgnoreCondition;
-        return effective == IgnoreCondition.WhenWritingDefault && Equals(value, property.DefaultTypeValue);
+        writer.WritePropertyName(entry.Key);
+        entry.Value.WriteTo(writer);
     }
 }

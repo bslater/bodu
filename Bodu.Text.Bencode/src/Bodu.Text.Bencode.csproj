@@ -3,6 +3,7 @@
     <!-- Build configuration and NuGet package metadata. -->
     <PropertyGroup>
         <TargetFrameworks>$(BoduNetTargets)</TargetFrameworks>
+        <IsAotCompatible Condition="'$(BoduTfmIsNetCore)' == 'true'">true</IsAotCompatible>
         <RootNamespace>Bodu</RootNamespace>
         <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
         <Title>Bodu - Bencode</Title>
@@ -16,10 +17,12 @@
     </PropertyGroup>
 
     <!-- Shared serializer source, compiled into this assembly with format aliases (net8.0 ref-struct
-       converters cannot live in a shared generic assembly). -->
+       converters cannot live in a shared generic assembly). The excluded files are the serialization exception and the
+       write stack, which Bencode keeps local: its exception reports a byte offset rather than a member path, so its
+       write stack carries only the recorded failure. -->
     <ItemGroup>
         <Compile Include="..\..\Bodu.Text.Serialization\shared\**\*.cs"
-                 Exclude="..\..\Bodu.Text.Serialization\shared\SerializationException.cs"
+                 Exclude="..\..\Bodu.Text.Serialization\shared\SerializationException.cs;..\..\Bodu.Text.Serialization\shared\WriteStack.cs"
                  Link="shared\%(RecursiveDir)%(Filename)%(Extension)" />
     </ItemGroup>
 

@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Toml.Reader;
 using Bodu.Text.Toml.Writer;
@@ -30,31 +31,10 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// in either direction.
 /// </para>
 /// </remarks>
-internal sealed class CollectionConverter<TCollection, TElement>
+internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TCollection, TElement>
     : TomlConverter<TCollection>
     where TCollection : class
 {
-    /// <summary>The converter for the element type.</summary>
-    private readonly TomlConverter _elementConverter;
-
-    /// <summary>The strategy used to materialize the collection when reading.</summary>
-    private readonly CollectionStrategy _strategy;
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="CollectionConverter{TCollection, TElement}" /> class.
-    /// </summary>
-    /// <param name="elementConverter">The converter for the element type.</param>
-    /// <param name="strategy">The strategy used to materialize the collection.</param>
-    /// <exception cref="ArgumentNullException">
-    /// Thrown when <paramref name="elementConverter" /> is <see langword="null" />.
-    /// </exception>
-    public CollectionConverter(TomlConverter elementConverter, CollectionStrategy strategy)
-    {
-        ThrowHelper.ThrowIfNull(elementConverter);
-        _elementConverter = elementConverter;
-        _strategy = strategy;
-    }
-
     /// <inheritdoc />
     public override TCollection Read(ref TomlDocumentReader reader, Type typeToConvert, TomlSerializerOptions options)
     {
@@ -64,13 +44,20 @@ internal sealed class CollectionConverter<TCollection, TElement>
                 string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_ExpectedArray, reader.TokenType));
         }
 
-        List<TElement> items = [];
+        // The array's element count sizes an array the elements are read into, or a list the converter returns; an
+        // element converter that reads more or fewer tokens than its element's can make the count differ from the
+        // number of elements read, which then materialize as they always did.
+        int count = reader.ChildCount;
+        if (ReadsIntoArray(count))
+            return ReadArray(ref reader, options, count);
+
+        List<TElement> items = RentItems(count);
         int index = 0;
         while (reader.Read() && reader.TokenType != TomlTokenType.EndArray)
         {
             try
             {
-                items.Add((TElement)_elementConverter.ReadAsObject(ref reader, typeof(TElement), options)!);
+                items.Add(_elementConverter.Read(ref reader, options));
             }
             catch (TomlSerializationException ex)
             {
@@ -82,7 +69,46 @@ internal sealed class CollectionConverter<TCollection, TElement>
             index++;
         }
 
-        return Materialize(items);
+        return CompleteCounted(items);
+    }
+
+    /// <summary>
+    /// Reads the elements of an array counted to hold at least one into an array of their number, as the declared array
+    /// type, moving them to a list should more of them be read.
+    /// </summary>
+    /// <param name="reader">The reader, positioned on the array's start token.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <param name="count">The number of elements the array is counted to hold.</param>
+    /// <returns>The materialized array.</returns>
+    /// <exception cref="TomlSerializationException">An element cannot be bound to the element type.</exception>
+    private TCollection ReadArray(ref TomlDocumentReader reader, TomlSerializerOptions options, int count)
+    {
+        var array = new TElement[count];
+        List<TElement>? spilled = null;
+        int index = 0;
+        while (reader.Read() && reader.TokenType != TomlTokenType.EndArray)
+        {
+            TElement element;
+            try
+            {
+                element = _elementConverter.Read(ref reader, options);
+            }
+            catch (TomlSerializationException ex)
+            {
+                ex.Path = TomlSerializationException.CombinePath("[" + index.ToString(CultureInfo.InvariantCulture) + "]", ex.Path);
+                reader.StampPosition(ex);
+                throw;
+            }
+
+            if (spilled is null && index < array.Length)
+                array[index] = element;
+            else
+                (spilled ??= SpillArray(array)).Add(element);
+
+            index++;
+        }
+
+        return CompleteArray(array, index, spilled);
     }
 
     /// <inheritdoc />
@@ -108,18 +134,27 @@ internal sealed class CollectionConverter<TCollection, TElement>
                 return;
             }
 
-            writer.WriteStartArray();
+            // An array of elements the element converter writes as tables is an array of tables when it is a table
+            // member, which the writer can then write section by section as the elements arrive.
+            if (ElementsAreTables)
+                writer.WriteStartArrayOfTables();
+            else
+                writer.WriteStartArray();
+
             int index = 0;
-            foreach (TElement element in (IEnumerable<TElement>)value)
+            foreach (TElement element in ElementEnumerator<TElement>.Create(value))
             {
                 if (element is null)
                     throw new TomlSerializationException(TomlResourceStrings.Op_NotSupported_NullCollectionElement);
 
-                state?.PushPath("[" + index.ToString(CultureInfo.InvariantCulture) + "]");
-                _elementConverter.WriteAsObject(writer, element, options);
+                // A failure recorded while the element was written takes the element's index onto its path as the
+                // write unwinds.
+                _elementConverter.Write(writer, element, options);
                 if (state is { HasFailure: true })
+                {
+                    state.PrependPath(index);
                     return;
-                state?.PopPath();
+                }
 
                 index++;
             }
@@ -131,117 +166,5 @@ internal sealed class CollectionConverter<TCollection, TElement>
             if (state is not null)
                 state.ExitReference(value);
         }
-    }
-
-    /// <summary>
-    /// Materializes the declared collection type from the read elements.
-    /// </summary>
-    /// <param name="items">The read elements.</param>
-    /// <returns>The materialized collection.</returns>
-    private TCollection Materialize(List<TElement> items) =>
-        _strategy switch
-        {
-            CollectionStrategy.Array => (TCollection)(object)items.ToArray(),
-            CollectionStrategy.ListAssignable => (TCollection)(object)items,
-            CollectionStrategy.Queue => MaterializeQueue(items),
-            CollectionStrategy.Stack => MaterializeStack(items),
-            CollectionStrategy.ConcurrentQueue => MaterializeConcurrentQueue(items),
-            CollectionStrategy.ConcurrentStack => MaterializeConcurrentStack(items),
-            CollectionStrategy.ConcurrentBag => MaterializeConcurrentBag(items),
-            _ => MaterializeConcrete(items),
-        };
-
-    /// <summary>
-    /// Materializes a concrete collection by creating an instance and adding each element.
-    /// </summary>
-    /// <param name="items">The read elements.</param>
-    /// <returns>The materialized collection.</returns>
-    private static TCollection MaterializeConcrete(List<TElement> items)
-    {
-        TCollection instance = Activator.CreateInstance<TCollection>()!;
-        var collection = (ICollection<TElement>)instance;
-        foreach (TElement element in items)
-            collection.Add(element);
-
-        return instance;
-    }
-
-    /// <summary>
-    /// Materializes a <see cref="Queue{T}" /> (or subclass) by enqueuing each element in document order.
-    /// </summary>
-    /// <param name="items">The read elements.</param>
-    /// <returns>The materialized queue.</returns>
-    private static TCollection MaterializeQueue(List<TElement> items)
-    {
-        TCollection instance = Activator.CreateInstance<TCollection>()!;
-        var queue = (Queue<TElement>)(object)instance;
-        foreach (TElement element in items)
-            queue.Enqueue(element);
-
-        return instance;
-    }
-
-    /// <summary>
-    /// Materializes a <see cref="Stack{T}" /> (or subclass) by pushing each element in document order, so enumeration
-    /// yields the elements in reverse document order.
-    /// </summary>
-    /// <param name="items">The read elements.</param>
-    /// <returns>The materialized stack.</returns>
-    private static TCollection MaterializeStack(List<TElement> items)
-    {
-        TCollection instance = Activator.CreateInstance<TCollection>()!;
-        var stack = (Stack<TElement>)(object)instance;
-        foreach (TElement element in items)
-            stack.Push(element);
-
-        return instance;
-    }
-
-    /// <summary>
-    /// Materializes a <see cref="System.Collections.Concurrent.ConcurrentQueue{T}" /> (or subclass) by enqueuing each
-    /// element in document order.
-    /// </summary>
-    /// <param name="items">The read elements.</param>
-    /// <returns>The materialized queue.</returns>
-    private static TCollection MaterializeConcurrentQueue(List<TElement> items)
-    {
-        TCollection instance = Activator.CreateInstance<TCollection>()!;
-        var queue = (System.Collections.Concurrent.ConcurrentQueue<TElement>)(object)instance;
-        foreach (TElement element in items)
-            queue.Enqueue(element);
-
-        return instance;
-    }
-
-    /// <summary>
-    /// Materializes a <see cref="System.Collections.Concurrent.ConcurrentStack{T}" /> (or subclass) by pushing each
-    /// element in document order, so enumeration yields the elements in reverse document order.
-    /// </summary>
-    /// <param name="items">The read elements.</param>
-    /// <returns>The materialized stack.</returns>
-    private static TCollection MaterializeConcurrentStack(List<TElement> items)
-    {
-        TCollection instance = Activator.CreateInstance<TCollection>()!;
-        var stack = (System.Collections.Concurrent.ConcurrentStack<TElement>)(object)instance;
-        foreach (TElement element in items)
-            stack.Push(element);
-
-        return instance;
-    }
-
-    /// <summary>
-    /// Materializes a <see cref="System.Collections.Concurrent.ConcurrentBag{T}" /> (or subclass) by adding each
-    /// element.
-    /// </summary>
-    /// <param name="items">The read elements.</param>
-    /// <returns>The materialized bag.</returns>
-    private static TCollection MaterializeConcurrentBag(List<TElement> items)
-    {
-        TCollection instance = Activator.CreateInstance<TCollection>()!;
-        var bag = (System.Collections.Concurrent.ConcurrentBag<TElement>)(object)instance;
-        foreach (TElement element in items)
-            bag.Add(element);
-
-        return instance;
     }
 }

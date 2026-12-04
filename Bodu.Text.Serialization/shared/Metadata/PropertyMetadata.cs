@@ -4,8 +4,10 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Text;
 using Bodu.Text.Serialization;
 
 #if BENCODE
@@ -25,7 +27,9 @@ namespace Bodu.Text.Yaml.Serialization.Metadata;
 /// Instances are produced by <see cref="MetadataResolver" /> and cached on the serializer options, so the reflection
 /// cost is paid once per type.
 /// </remarks>
-internal sealed class PropertyMetadata
+[RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
+internal sealed partial class PropertyMetadata
 {
     /// <summary>The reflected property used to read and write the member value, or <see langword="null" /> when the member is a field.</summary>
     private readonly PropertyInfo? _property;
@@ -33,14 +37,8 @@ internal sealed class PropertyMetadata
     /// <summary>The reflected field used to read and write the member value, or <see langword="null" /> when the member is a property.</summary>
     private readonly FieldInfo? _field;
 
-    /// <summary>Whether the member is opted into binding through non-public accessors by <see cref="IncludeAttribute" />.</summary>
-    private readonly bool _included;
-
-    /// <summary>The compiled member reader, replacing per-call reflection invoke on the deserialization and serialization hot paths.</summary>
-    private readonly Func<object, object?> _getter;
-
-    /// <summary>The compiled member writer, or <see langword="null" /> when the member cannot be assigned.</summary>
-    private readonly Action<object, object?>? _setter;
+    /// <summary>The member reader and writer, typed as the member's type, built on a compiled reader that replaces per-call reflection invoke on the serialization hot paths.</summary>
+    private readonly Accessor _accessor;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PropertyMetadata" /> class.
@@ -75,8 +73,13 @@ internal sealed class PropertyMetadata
     {
         _property = member as PropertyInfo;
         _field = member as FieldInfo;
-        _included = included;
         WireName = wireName;
+        byte[] utf8WireName = Encoding.UTF8.GetBytes(wireName);
+        Utf8WireName = Encoding.UTF8.GetString(utf8WireName) == wireName ? utf8WireName : null;
+        PropertyType = _property?.PropertyType ?? _field!.FieldType;
+        CanSet = _property is not null
+            ? _property.SetMethod is not null && (_property.SetMethod.IsPublic || included)
+            : !_field!.IsInitOnly;
         Converter = converter;
         ConditionalIgnore = conditionalIgnore;
         Order = order;
@@ -84,8 +87,8 @@ internal sealed class PropertyMetadata
         IsRequired = isRequired;
         DefaultValue = defaultValue;
         DefaultTypeValue = PropertyType.IsValueType ? Activator.CreateInstance(PropertyType) : null;
-        _getter = BuildGetter();
-        _setter = CanSet ? BuildSetter() : null;
+        _accessor = CreateAccessor();
+        _binder = CreateBinder();
     }
 
     /// <summary>
@@ -98,7 +101,7 @@ internal sealed class PropertyMetadata
     /// Gets the declared type of the member.
     /// </summary>
     /// <value>The member type.</value>
-    internal Type PropertyType => _property?.PropertyType ?? _field!.FieldType;
+    internal Type PropertyType { get; }
 
     /// <summary>
     /// Gets the name used for the member in serialized output.
@@ -107,12 +110,43 @@ internal sealed class PropertyMetadata
     internal string WireName { get; }
 
     /// <summary>
+    /// Gets the UTF-8 encoding of <see cref="WireName" />, against which a key's bytes are matched without decoding
+    /// them, or <see langword="null" /> for a wire name that does not survive UTF-8 encoding (one holding a lone
+    /// surrogate), which is matched only as text.
+    /// </summary>
+    /// <value>The UTF-8 wire name, or <see langword="null" />.</value>
+    internal byte[]? Utf8WireName { get; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a lookup of <see cref="WireName" /> returns this member, which is not
+    /// the case for a member another member's wire name shadows under a case-insensitive lookup; assigned by
+    /// <see cref="TypeMetadata" />.
+    /// </summary>
+    /// <value><see langword="true" /> when the lookup of the wire name returns this member.</value>
+    internal bool IsLookupTarget { get; set; }
+
+    /// <summary>
     /// Gets or sets the member's position within its type's ordered member list, assigned by
     /// <see cref="TypeMetadata" />, so per-object read buffers can be flat arrays indexed by slot instead of
     /// dictionaries keyed by metadata.
     /// </summary>
     /// <value>The zero-based slot index.</value>
     internal int SlotIndex { get; set; } = -1;
+
+    /// <summary>
+    /// Gets or sets the metadata of the type the member belongs to, assigned by <see cref="TypeMetadata" /> together
+    /// with <see cref="SlotIndex" />.
+    /// </summary>
+    /// <value>
+    /// The metadata of the member's type, or <see langword="null" /> for an extension-data member, which is not among
+    /// the members the type's metadata lists.
+    /// </value>
+    /// <remarks>
+    /// A converter with no typed form can return a value of another type than the member's, and where that value is
+    /// passed, to a constructor parameter, the setter, or a populated value, depends on the type's metadata, so it is
+    /// consulted then, and only then.
+    /// </remarks>
+    internal TypeMetadata? Owner { get; set; }
 
     /// <summary>
     /// Gets the converter that handles the member value.
@@ -174,10 +208,7 @@ internal sealed class PropertyMetadata
     /// setter is therefore not assigned on read unless it carries that attribute. For a field, <see langword="true" />
     /// unless the field is <see langword="readonly" />.
     /// </value>
-    internal bool CanSet =>
-        _property is not null
-            ? _property.SetMethod is not null && (_property.SetMethod.IsPublic || _included)
-            : !_field!.IsInitOnly;
+    internal bool CanSet { get; }
 
     /// <summary>
     /// Reads the member value from the specified target.
@@ -185,7 +216,25 @@ internal sealed class PropertyMetadata
     /// <param name="target">The object to read from.</param>
     /// <returns>The member value.</returns>
     internal object? GetValue(object target) =>
-        _getter(target);
+        _accessor.GetValue(target);
+
+    /// <summary>
+    /// Writes the member of an instance as a key and its value, unless the format omits the value, passing a value-type
+    /// value to its converter without boxing it.
+    /// </summary>
+    /// <param name="writer">The destination writer, positioned inside the open keyed container.</param>
+    /// <param name="owner">The instance being written, boxed when its type is a value type.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <returns>
+    /// <see langword="true" /> when the member was written; <see langword="false" /> when it was omitted.
+    /// </returns>
+    /// <remarks>
+    /// YAML pushes the member's wire name onto the write path while its value is written, and leaves it there when the
+    /// value records a failure; TOML prepends the wire name to the path of a failure the value records, once the value
+    /// returns. Either way the caller then stops the write.
+    /// </remarks>
+    internal bool WriteMember(FormatWriter writer, object owner, FormatOptions options) =>
+        _accessor.WriteMember(this, writer, owner, options);
 
     /// <summary>
     /// Assigns the member value on the specified target.
@@ -193,51 +242,26 @@ internal sealed class PropertyMetadata
     /// <param name="target">The object to assign on.</param>
     /// <param name="value">The value to assign.</param>
     internal void SetValue(object target, object? value) =>
-        _setter!(target, value);
+        _binder.SetValue(target, value);
 
     /// <summary>
-    /// Compiles the member reader.
+    /// Compiles the member reader, typed as the member's type, and wraps it in the accessor of that type.
     /// </summary>
-    /// <returns>A delegate that reads the member from a boxed target.</returns>
+    /// <returns>The accessor that reads and writes the member.</returns>
     /// <remarks>
     /// Compiled expression trees access non-public accessors (the <see cref="IncludeAttribute" /> opt-in) without
     /// visibility checks, matching reflection invoke, and fall back to the expression interpreter where runtime code
     /// generation is unavailable.
     /// </remarks>
-    private Func<object, object?> BuildGetter()
+    private Accessor CreateAccessor()
     {
         ParameterExpression target = Expression.Parameter(typeof(object), "target");
         MemberExpression member = _property is not null
             ? Expression.Property(TypedTarget(target), _property)
             : Expression.Field(TypedTarget(target), _field!);
 
-        return Expression.Lambda<Func<object, object?>>(Expression.Convert(member, typeof(object)), target).Compile();
-    }
-
-    /// <summary>
-    /// Compiles the member writer.
-    /// </summary>
-    /// <returns>A delegate that assigns the member on a boxed target.</returns>
-    /// <remarks>
-    /// A <see langword="null" /> value assigns the member type's default when the member is a non-nullable value type,
-    /// matching the documented coercion of <see cref="PropertyInfo.SetValue(object, object)" />.
-    /// </remarks>
-    private Action<object, object?> BuildSetter()
-    {
-        ParameterExpression target = Expression.Parameter(typeof(object), "target");
-        ParameterExpression value = Expression.Parameter(typeof(object), "value");
-        MemberExpression member = _property is not null
-            ? Expression.Property(TypedTarget(target), _property)
-            : Expression.Field(TypedTarget(target), _field!);
-
-        Expression converted = PropertyType.IsValueType && Nullable.GetUnderlyingType(PropertyType) is null
-            ? Expression.Condition(
-                Expression.ReferenceEqual(value, Expression.Constant(null)),
-                Expression.Default(PropertyType),
-                Expression.Convert(value, PropertyType))
-            : Expression.Convert(value, PropertyType);
-
-        return Expression.Lambda<Action<object, object?>>(Expression.Assign(member, converted), target, value).Compile();
+        Delegate getter = Expression.Lambda(typeof(Func<,>).MakeGenericType(typeof(object), PropertyType), member, target).Compile();
+        return (Accessor)Activator.CreateInstance(typeof(Accessor<>).MakeGenericType(PropertyType), getter, Converter)!;
     }
 
     /// <summary>

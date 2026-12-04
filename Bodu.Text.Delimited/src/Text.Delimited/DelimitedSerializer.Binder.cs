@@ -4,12 +4,15 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
+using System.Text;
 
+using Bodu.Text.Delimited.Reader;
 using Bodu.Text.Delimited.Writer;
 using Bodu.Text.Serialization;
 
@@ -29,31 +32,315 @@ public static partial class DelimitedSerializer
     private static readonly ConcurrentDictionary<Type, ConstructorInfo> s_keyValuePairConstructors = new();
 
     /// <summary>
-    /// Writes a single POCO record as a delimited object.
+    /// Writes the POCO records of a collection, each as a delimited object, preceded on the first by the header row
+    /// unless the options suppress it.
     /// </summary>
     /// <param name="writer">The writer.</param>
-    /// <param name="record">The record instance.</param>
-    /// <param name="members">The mapped members.</param>
+    /// <param name="records">The records; a <see langword="null" /> record is left out.</param>
+    /// <param name="members">The mapped members of the record type.</param>
+    /// <param name="options">The writer options, which the writer has checked.</param>
+    /// <returns><see langword="true" /> when a record was written.</returns>
     /// <exception cref="DelimitedSerializationException">
     /// Thrown when a member declared as <see cref="object" /> holds a value that is not a scalar.
     /// </exception>
-    private static void WriteRecord(ref Utf8DelimitedWriter writer, object record, FlatMemberDescriptor[] members)
+    /// <remarks>
+    /// Each record is encoded whole, header row first on the first record, and then written, so that a record whose
+    /// member throws writes nothing, as when the writer held its fields until the record's end; each field is quoted as
+    /// the writer quotes it, a scalar member formatted through its typed accessor without boxing or a string.
+    /// </remarks>
+    [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(RequiresDynamicCodeMessage)]
+    private static bool WriteRecords(ref Utf8DelimitedWriter writer, IEnumerable records, FlatMemberDescriptor[] members, DelimitedWriterOptions options)
     {
-        (record as IOnSerializing)?.OnSerializing();
-
-        writer.WriteStartObject();
+        int readable = 0;
         foreach (FlatMemberDescriptor member in members)
         {
-            if (!member.CanRead)
-                continue;
-
-            writer.WritePropertyName(member.Name);
-            writer.WriteString(MemberValueToString(record, member));
+            if (member.CanRead)
+                readable++;
         }
 
-        writer.WriteEndObject();
+        bool isOnly = readable == 1;
+        bool wroteRecord = false;
+        Span<byte> utf8 = stackalloc byte[FlatMemberAccessor.Utf8BufferLength];
+        var encoder = new DelimitedRowEncoder(options);
+        try
+        {
+            foreach (object? record in records)
+            {
+                if (record is null)
+                    continue;
 
-        (record as IOnSerialized)?.OnSerialized();
+                (record as IOnSerializing)?.OnSerializing();
+
+                encoder.Clear();
+                bool header = writer.HeaderPending;
+                bool rowWritten = writer.RowWritten;
+                if (header)
+                {
+                    foreach (FlatMemberDescriptor member in members)
+                    {
+                        if (member.CanRead)
+                            encoder.WriteField(member.Name, isOnly, rowWritten);
+                    }
+
+                    encoder.EndRow();
+                    rowWritten = true;
+                }
+
+                foreach (FlatMemberDescriptor member in members)
+                {
+                    if (member.CanRead)
+                        EncodeField(ref encoder, record, member, isOnly, rowWritten, utf8);
+                }
+
+                encoder.EndRow();
+                writer.WriteEncodedRows(encoder.Written, header);
+
+                (record as IOnSerialized)?.OnSerialized();
+                wroteRecord = true;
+            }
+        }
+        finally
+        {
+            encoder.Dispose();
+        }
+
+        return wroteRecord;
+    }
+
+    /// <summary>
+    /// Encodes one member's value as a field of a record's row.
+    /// </summary>
+    /// <param name="encoder">The row encoder.</param>
+    /// <param name="record">The record instance.</param>
+    /// <param name="member">The readable member.</param>
+    /// <param name="isOnly">Whether the member is the record type's only readable member.</param>
+    /// <param name="rowWritten">Whether a row precedes the record's in the document.</param>
+    /// <param name="utf8">
+    /// A buffer of <see cref="FlatMemberAccessor.Utf8BufferLength" /> bytes for the value's text.
+    /// </param>
+    /// <exception cref="DelimitedSerializationException">
+    /// Thrown when the member is declared as <see cref="object" /> and holds a value that is not a scalar.
+    /// </exception>
+    [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(RequiresDynamicCodeMessage)]
+    private static void EncodeField(scoped ref DelimitedRowEncoder encoder, object record, FlatMemberDescriptor member, bool isOnly, bool rowWritten, scoped Span<byte> utf8)
+    {
+        if (member.GetAccessor() is not { } accessor)
+        {
+            encoder.WriteField(MemberValueToString(record, member), isOnly, rowWritten);
+            return;
+        }
+
+        if (accessor.Format(record, IgnoreCondition.Never, InvariantScalarCodec.Policy.Delimited, utf8, out int length, out string? text) == FlatFormatResult.Utf8)
+            encoder.WriteField(utf8[..length], isOnly);
+        else
+            encoder.WriteField(text, isOnly, rowWritten);
+    }
+
+    /// <summary>
+    /// Writes the positional <see cref="string" /> array records of a collection.
+    /// </summary>
+    /// <param name="writer">The writer.</param>
+    /// <param name="records">The records; a <see langword="null" /> record is left out.</param>
+    /// <returns><see langword="true" /> when a record was written.</returns>
+    private static bool WriteStringArrayRecords(ref Utf8DelimitedWriter writer, IEnumerable records)
+    {
+        bool wroteRecord = false;
+        foreach (object? record in records)
+        {
+            if (record is null)
+                continue;
+
+            WriteStringArrayRecord(ref writer, (string[])record);
+            wroteRecord = true;
+        }
+
+        return wroteRecord;
+    }
+
+    /// <summary>
+    /// Reads every record of a document into a list of POCO records, binding each from its fields' ranges once the
+    /// whole document has been read.
+    /// </summary>
+    /// <typeparam name="TRecord">The record type.</typeparam>
+    /// <param name="utf8Delimited">The delimited source bytes.</param>
+    /// <param name="options">The read-only serializer options.</param>
+    /// <param name="members">The mapped members of the record type.</param>
+    /// <returns>The list of records, with as much capacity as it has records.</returns>
+    /// <exception cref="DelimitedFormatException">Thrown when the bytes are not valid delimited data.</exception>
+    /// <exception cref="DelimitedSerializationException">Thrown when a record cannot be mapped.</exception>
+    /// <exception cref="ArgumentException">Thrown when the options name an unusable dialect.</exception>
+    /// <remarks>
+    /// The records are read whole, as ranges of the source, before any is bound, so a malformed document is reported
+    /// before any constructor, callback or setter runs, as when every record's fields were decoded first. No field is
+    /// decoded but those bound to string members, and no record keeps an array of its own.
+    /// </remarks>
+    [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(RequiresDynamicCodeMessage)]
+    private static List<TRecord> ReadRecords<TRecord>(ReadOnlySpan<byte> utf8Delimited, DelimitedSerializerOptions options, FlatMemberDescriptor[] members)
+    {
+        DelimitedReaderOptions readerOptions = options.ToReaderOptions();
+        var table = new FieldTable(utf8Delimited.Length);
+        try
+        {
+            var reader = new Utf8DelimitedReader(utf8Delimited, readerOptions);
+            reader.StartRangeReading();
+            while (reader.ReadRecordRanges())
+                table.AddRecord(reader.RecordRanges, reader.EscapedFields);
+
+            var result = new List<TRecord>(table.RecordCount);
+            int[]? columns = CreateColumnMap(reader.Headers, members, typeof(TRecord), options);
+            byte quote = (byte)readerOptions.EffectiveQuote;
+            for (int record = 0; record < table.RecordCount; record++)
+                result.Add((TRecord)BindRecord(utf8Delimited, table.GetRecord(record), quote, columns, members, typeof(TRecord)));
+
+            return result;
+        }
+        finally
+        {
+            table.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Binds a single record, given by its fields' ranges, to a new record instance of the target type, as
+    /// <see cref="BindRecord(string[], int[], FlatMemberDescriptor[], Type)" /> binds the same fields decoded.
+    /// </summary>
+    /// <param name="source">The delimited source bytes the ranges index.</param>
+    /// <param name="fields">The record's fields, two integers each, as <see cref="FieldTable" /> keeps them.</param>
+    /// <param name="quote">The quote byte, whose doubled pairs an escaped field's text collapses.</param>
+    /// <param name="columns">
+    /// The column of each member, from <see cref="CreateColumnMap" />, or <see langword="null" /> for a headerless
+    /// document.
+    /// </param>
+    /// <param name="members">The mapped members.</param>
+    /// <param name="recordType">The record type.</param>
+    /// <returns>The bound record.</returns>
+    /// <exception cref="DelimitedSerializationException">Thrown when a field cannot be converted.</exception>
+    [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(RequiresDynamicCodeMessage)]
+    private static object BindRecord(ReadOnlySpan<byte> source, ReadOnlySpan<int> fields, byte quote, int[]? columns, FlatMemberDescriptor[] members, Type recordType)
+    {
+        recordType = StructTypeOf(recordType);
+        int fieldCount = fields.Length / 2;
+        if (IsKeyValuePair(recordType))
+        {
+            string[] decoded = new string[fieldCount];
+            for (int i = 0; i < decoded.Length; i++)
+                decoded[i] = DecodeField(source, fields, i, quote);
+
+            return BindKeyValuePair(decoded, columns, members, recordType);
+        }
+
+        object instance = Activator.CreateInstance(recordType)!;
+        (instance as IOnDeserializing)?.OnDeserializing();
+
+        if (columns is null)
+        {
+            // Without a header, the fields bind by position, each to the readable member written in its column.
+            int column = 0;
+            foreach (FlatMemberDescriptor member in members)
+            {
+                if (!member.CanRead)
+                    continue;
+
+                if (column >= fieldCount)
+                    break;
+
+                if (member.CanWrite)
+                    SetField(instance, member, source, fields, column, quote);
+
+                column++;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < members.Length; i++)
+            {
+                int column = columns[i];
+                if (column >= 0 && column < fieldCount)
+                    SetField(instance, members[i], source, fields, column, quote);
+            }
+        }
+
+        (instance as IOnDeserialized)?.OnDeserialized();
+
+        return instance;
+    }
+
+    /// <summary>
+    /// Sets a member from one field of a record, through its typed accessor when the accessor reads the field's text,
+    /// and otherwise as the string-based conversion sets it.
+    /// </summary>
+    /// <param name="instance">The record instance.</param>
+    /// <param name="member">The member to set.</param>
+    /// <param name="source">The delimited source bytes the ranges index.</param>
+    /// <param name="fields">The record's fields, two integers each.</param>
+    /// <param name="field">The index of the field.</param>
+    /// <param name="quote">The quote byte.</param>
+    /// <exception cref="DelimitedSerializationException">Thrown when the field cannot be converted.</exception>
+    [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(RequiresDynamicCodeMessage)]
+    private static void SetField(object instance, FlatMemberDescriptor member, ReadOnlySpan<byte> source, ReadOnlySpan<int> fields, int field, byte quote)
+    {
+        int length = fields[(field * 2) + 1];
+        if (length >= 0)
+        {
+            ReadOnlySpan<byte> utf8 = source.Slice(fields[field * 2], length);
+            if (member.GetAccessor() is { } accessor && accessor.TrySetUtf8(instance, utf8, InvariantScalarCodec.Policy.Delimited))
+                return;
+
+            member.SetValue(instance, ConvertFromString(Encoding.UTF8.GetString(utf8), member));
+            return;
+        }
+
+        SetFieldText(instance, member, DecodeField(source, fields, field, quote));
+    }
+
+    /// <summary>
+    /// Sets a member from the decoded text of a field, through its typed accessor when the accessor reads the text, and
+    /// otherwise as the string-based conversion sets it.
+    /// </summary>
+    /// <param name="instance">The record instance.</param>
+    /// <param name="member">The member to set.</param>
+    /// <param name="text">The field's text.</param>
+    /// <exception cref="DelimitedSerializationException">Thrown when the field cannot be converted.</exception>
+    [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(RequiresDynamicCodeMessage)]
+    private static void SetFieldText(object instance, FlatMemberDescriptor member, string text)
+    {
+        if (member.GetAccessor() is { } accessor && accessor.TrySetString(instance, text, InvariantScalarCodec.Policy.Delimited))
+            return;
+
+        member.SetValue(instance, ConvertFromString(text, member));
+    }
+
+    /// <summary>
+    /// Decodes one field of a record, as the reader decodes it.
+    /// </summary>
+    /// <param name="source">The delimited source bytes the ranges index.</param>
+    /// <param name="fields">The record's fields, two integers each.</param>
+    /// <param name="field">The index of the field.</param>
+    /// <param name="quote">The quote byte.</param>
+    /// <returns>The field's text: its bytes decoded, with an escaped field's doubled quotes collapsed.</returns>
+    private static string DecodeField(ReadOnlySpan<byte> source, ReadOnlySpan<int> fields, int field, byte quote)
+    {
+        int start = fields[field * 2];
+        int length = fields[(field * 2) + 1];
+        if (length >= 0)
+            return Encoding.UTF8.GetString(source.Slice(start, length));
+
+        ReadOnlySpan<byte> raw = source.Slice(start, ~length);
+        char[] rented = ArrayPool<char>.Shared.Rent(raw.Length);
+        try
+        {
+            return new string(rented, 0, Utf8DelimitedReader.DecodeEscapedQuotes(raw, quote, rented));
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(rented);
+        }
     }
 
     /// <summary>
@@ -107,7 +394,7 @@ public static partial class DelimitedSerializer
     /// A writable member is bound, and so are both members of a <see cref="KeyValuePair{TKey, TValue}" /> record, which
     /// are get-only but are set through its constructor.
     /// </remarks>
-    private static int[]? CreateColumnMap(List<string> headers, FlatMemberDescriptor[] members, Type recordType, DelimitedSerializerOptions options)
+    private static int[]? CreateColumnMap(IReadOnlyList<string> headers, FlatMemberDescriptor[] members, Type recordType, DelimitedSerializerOptions options)
     {
         if (headers.Count == 0)
             return null;
@@ -164,7 +451,7 @@ public static partial class DelimitedSerializer
             {
                 int column = columns[i];
                 if (column >= 0 && column < fields.Length)
-                    members[i].SetValue(instance, ConvertFromString(fields[column], members[i]));
+                    SetFieldText(instance, members[i], fields[column]);
             }
         }
 
@@ -247,6 +534,8 @@ public static partial class DelimitedSerializer
     /// <param name="fields">The decoded field values.</param>
     /// <param name="members">The mapped members, in the order their columns are written.</param>
     /// <exception cref="DelimitedSerializationException">Thrown when a field cannot be converted.</exception>
+    [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(RequiresDynamicCodeMessage)]
     private static void BindPositionally(object instance, string[] fields, FlatMemberDescriptor[] members)
     {
         int column = 0;
@@ -260,7 +549,7 @@ public static partial class DelimitedSerializer
                 return;
 
             if (member.CanWrite)
-                member.SetValue(instance, ConvertFromString(fields[column], member));
+                SetFieldText(instance, member, fields[column]);
 
             column++;
         }
@@ -273,7 +562,7 @@ public static partial class DelimitedSerializer
     /// <param name="name">The column name to find.</param>
     /// <param name="comparison">The name comparison.</param>
     /// <returns>The zero-based column index, or <c>-1</c> when absent.</returns>
-    private static int IndexOfHeader(List<string> headers, string name, StringComparison comparison)
+    private static int IndexOfHeader(IReadOnlyList<string> headers, string name, StringComparison comparison)
     {
         for (int i = 0; i < headers.Count; i++)
         {

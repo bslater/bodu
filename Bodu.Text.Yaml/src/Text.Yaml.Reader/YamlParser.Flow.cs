@@ -4,7 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
-using System.Text;
+using System.Buffers;
 
 namespace Bodu.Text.Yaml.Reader;
 
@@ -14,6 +14,9 @@ namespace Bodu.Text.Yaml.Reader;
 /// </summary>
 internal sealed partial class YamlParser
 {
+    /// <summary>The bytes at which a flow line's plain scalar may stop: the end-of-input sentinel, a line break, the five flow indicators, a colon, and a number sign.</summary>
+    private static readonly SearchValues<byte> s_flowPlainLineStops = SearchValues.Create("\0\n\r,[]{}:#"u8);
+
     /// <summary>
     /// Parses a flow node entered from block context, establishing the continuation-indentation floor for the duration
     /// of the flow.
@@ -183,18 +186,21 @@ internal sealed partial class YamlParser
         EnterCollection();
         try
         {
-            int pair = NewContainer(YamlReaderNodeKind.Mapping, _rows[key].Offset, null, null);
-            string keyText = KeyTextOf(key, keyOffset);
+            int pair = NewContainer(YamlReaderNodeKind.Mapping, _store[key].Offset, null, null);
+            YamlText keyText = KeyTextOf(key, keyOffset);
             int value = !hasValue || Peek() is (byte)',' or (byte)']'
                 ? NewScalar(YamlValueKind.Null, 0, YamlScalarStyle.Plain, _pos, null, null)
                 : ParseFlowNode();
 
-            YamlReaderRow v = _rows[value];
-            v.Key = keyText;
-            if (IsMergeKeyNode(key) && _mergeKeyBehavior == YamlMergeKeyBehavior.Expand)
+            bool mergeKey = IsMergeKeyNode(key) && _mergeKeyBehavior == YamlMergeKeyBehavior.Expand;
+            ref YamlReaderRow v = ref _store[value];
+            v.SetKey(keyText);
+            if (mergeKey)
+            {
                 v.Flags |= YamlReaderRowFlags.MergeKey;
+                _documentHasMergeKeys = true;
+            }
 
-            _rows[value] = v;
             AppendChild(pair, value);
             return pair;
         }
@@ -229,7 +235,6 @@ internal sealed partial class YamlParser
     private int ParseFlowMappingCore()
     {
         int mapping = NewContainer(YamlReaderNodeKind.Mapping, _pos, null, null);
-        var keyIndex = new Dictionary<string, int>(StringComparer.Ordinal);
         Advance(); // '{'
         SkipFlowWhitespace();
 
@@ -254,7 +259,7 @@ internal sealed partial class YamlParser
 
             int keyOffset = _pos;
             int keyNode = ParseFlowNode();
-            string key = KeyTextOf(keyNode, keyOffset);
+            YamlText key = KeyTextOf(keyNode, keyOffset);
             SkipFlowWhitespace();
 
             int value;
@@ -271,7 +276,7 @@ internal sealed partial class YamlParser
                 value = NewScalar(YamlValueKind.Null, 0, YamlScalarStyle.Plain, _pos, null, null);
             }
 
-            AddMappingChild(mapping, value, key, keyOffset, IsMergeKeyNode(keyNode), keyIndex);
+            AddMappingChild(mapping, value, key, keyOffset, IsMergeKeyNode(keyNode));
 
             SkipFlowWhitespace();
             byte c = Peek();
@@ -309,10 +314,10 @@ internal sealed partial class YamlParser
         int offset = _pos;
         byte c = Peek();
         if (c == (byte)'"')
-            return NewString(ReadDoubleQuoted(-1), YamlScalarStyle.DoubleQuoted, offset, null, null);
+            return NewText(ReadDoubleQuoted(-1), YamlScalarStyle.DoubleQuoted, offset, null, null);
 
         if (c == (byte)'\'')
-            return NewString(ReadSingleQuoted(-1), YamlScalarStyle.SingleQuoted, offset, null, null);
+            return NewText(ReadSingleQuoted(-1), YamlScalarStyle.SingleQuoted, offset, null, null);
 
         // An empty node ends where it begins; any other plain scalar cannot begin with an indicator, nor with '-', '?'
         // or ':' followed by a separator or a flow indicator.
@@ -325,20 +330,28 @@ internal sealed partial class YamlParser
         int end = ScanFlowPlainLine();
 
         // A plain scalar may continue on following lines, which fold as in block context: a line break into a space,
-        // and each blank line into a line feed. A folded scalar is always a string.
-        StringBuilder? folded = null;
+        // and each blank line into a line feed. A folded scalar is always a string, decoded into the decoded text.
+        int textStart = -1;
         while (IsLineBreak(Peek()) && TryContinueFlowPlainScalar(out int blankLines))
         {
-            folded ??= new StringBuilder(Utf8(start, end - start));
-            folded.Append(blankLines == 0 ? " " : new string('\n', blankLines));
+            if (textStart < 0)
+            {
+                textStart = _store.TextLength;
+                _store.AppendSourceText(start, end - start);
+            }
+
+            if (blankLines == 0)
+                _store.AppendText((byte)' ');
+            else
+                _store.AppendText((byte)'\n', blankLines);
 
             int lineStart = _pos;
             int lineEnd = ScanFlowPlainLine();
-            folded.Append(Utf8(lineStart, lineEnd - lineStart));
+            _store.AppendSourceText(lineStart, lineEnd - lineStart);
         }
 
-        if (folded is not null)
-            return NewString(folded.ToString(), YamlScalarStyle.Plain, offset, null, null);
+        if (textStart >= 0)
+            return NewText(new YamlText(textStart, _store.TextLength - textStart, decoded: true), YamlScalarStyle.Plain, offset, null, null);
 
         return NewPlainScalar(start, end, null, null);
     }
@@ -348,27 +361,55 @@ internal sealed partial class YamlParser
     /// indicator, or a comment.
     /// </summary>
     /// <returns>The byte offset just past the line's last non-space content byte.</returns>
+    /// <remarks>
+    /// Only a line break, a flow indicator, a colon or a number sign can stop the scan, so it passes over every run of
+    /// other bytes in one vectorized search and examines just the byte that ends the run: a colon stops it when a
+    /// separator or a flow indicator follows, and a number sign when a space or tab within the scalar precedes it,
+    /// since the two then begin a comment. The trimmed end is taken once, when the scan stops.
+    /// </remarks>
     private int ScanFlowPlainLine()
     {
-        int end = _pos;
-        while (!IsBreakOrEnd(Peek()))
+        int start = _pos;
+        while (true)
         {
+            _pos = FindFlowPlainLineStop(_pos);
             byte b = Peek();
-            if (b is (byte)',' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}')
+            if (b == (byte)':')
+            {
+                if (IsFlowColonStop(PeekAt(1)))
+                    break;
+            }
+            else if (b == (byte)'#')
+            {
+                if (_pos > start && _source[_pos - 1] is (byte)' ' or (byte)'\t')
+                {
+                    // A number sign after a space or tab begins a comment; the scalar stops at the space before it.
+                    _pos--;
+                    break;
+                }
+            }
+            else
+            {
+                // A line break, the end of the input, or a flow indicator.
                 break;
-
-            if (b == (byte)':' && IsFlowColonStop(PeekAt(1)))
-                break;
-
-            if (b is (byte)' ' or (byte)'\t' && PeekAt(1) == (byte)'#')
-                break;
+            }
 
             _pos++;
-            if (_source[_pos - 1] is not ((byte)' ' or (byte)'\t'))
-                end = _pos;
         }
 
-        return end;
+        return TrimmedEnd(start, _pos);
+    }
+
+    /// <summary>
+    /// Finds the first byte at or after <paramref name="offset" /> that can stop a plain scalar on a line in flow
+    /// context: a line break, a flow indicator, a colon, or a number sign.
+    /// </summary>
+    /// <param name="offset">The byte offset at which the search begins.</param>
+    /// <returns>The byte offset of that byte, or the source length when no such byte follows.</returns>
+    private int FindFlowPlainLineStop(int offset)
+    {
+        int stop = _source.AsSpan(offset, _length - offset).IndexOfAny(s_flowPlainLineStops);
+        return stop < 0 ? _length : offset + stop;
     }
 
     /// <summary>
@@ -454,7 +495,7 @@ internal sealed partial class YamlParser
         if (IsFlowColonStop(PeekAt(1)))
             return true;
 
-        YamlReaderRow row = _rows[key];
+        ref YamlReaderRow row = ref _store[key];
         return row.Kind is YamlReaderNodeKind.Sequence or YamlReaderNodeKind.Mapping
             || (row.Kind == YamlReaderNodeKind.Scalar
                 && row.ScalarStyle is YamlScalarStyle.DoubleQuoted or YamlScalarStyle.SingleQuoted);
@@ -504,10 +545,10 @@ internal sealed partial class YamlParser
 
             if (b == (byte)'#')
             {
+                // A comment runs to the line break or the end of the input, so it is passed over in one search.
                 RequireCommentSpacing();
-                while (!IsBreakOrEnd(Peek()))
-                    _pos++;
-
+                int lineBreak = _source.AsSpan(_pos, _length - _pos).IndexOfAny((byte)0, (byte)'\n', (byte)'\r');
+                _pos = lineBreak < 0 ? _length : _pos + lineBreak;
                 continue;
             }
 

@@ -41,19 +41,31 @@ namespace Bodu.Text.Toml.Reader;
 /// surfaces as a <see cref="TomlFormatException" />.
 /// </para>
 /// </remarks>
-public ref struct TomlDocumentReader
+public ref partial struct TomlDocumentReader
 {
     /// <summary>The initial capacity of the traversal stack; it grows on demand for documents nested deeper than this.</summary>
-    private const int InitialStackDepth = 8;
+    internal const int InitialStackDepth = 8;
 
-    /// <summary>The flat row store the cursor walks, with the document root at index 0.</summary>
-    private readonly List<TomlReaderRow> _rows;
-
-    /// <summary>The UTF-8 source bytes, retained so a string value can be decoded on demand and a token's byte offset mapped to a line and column on a binding failure. Held as a span because the reader is a <see langword="ref struct" /> scoped to a single read.</summary>
+    /// <summary>The UTF-8 source bytes, retained so a string value and a key can be decoded on demand and a token's byte offset mapped to a line and column on a binding failure. Held as a span because the reader is a <see langword="ref struct" /> scoped to a single read.</summary>
     private readonly ReadOnlySpan<byte> _source;
 
+    /// <summary>The decoded key of each row, indexed by row and <see langword="null" /> for a row no key names, when the parse decoded the keys; otherwise <see langword="null" />, and a key is decoded when it is read, through the key cache of <see cref="_workspace" />.</summary>
+    private readonly string?[]? _keyStrings;
+
+    /// <summary>The store of the decoded bytes of the keys spelled with escapes, which the rows of such keys refer to, or <see langword="null" /> when no key was spelled with escapes.</summary>
+    private readonly byte[]? _escapedKeys;
+
     /// <summary>Where the key that names each row starts, indexed by row with <c>-1</c> for a row no key names, when the reader was asked to record it; otherwise <see langword="null" />.</summary>
-    private readonly List<int>? _keyOffsets;
+    private readonly int[]? _keyOffsets;
+
+    /// <summary>The number of entries of <see cref="_keyOffsets" /> in use; a row at or past it was not named by a key.</summary>
+    private readonly int _keyOffsetCount;
+
+    /// <summary>The flat row store the cursor walks, with the document root at index 0; empty once a pooled reader is released.</summary>
+    private TomlReaderRow[] _rows;
+
+    /// <summary>For a pooled reader, the builder whose rented buffers the reader walks in place until <see cref="Release" /> returns them; <see langword="null" /> for a reader that owns copies of them, and once released.</summary>
+    private TomlDocumentBuilder? _workspace;
 
     /// <summary>A lazily created garbage-collected copy of <see cref="_source" />, materialized on the first <see cref="GetOwnedSource" /> so that subtree documents from <c>TomlDocument.ParseValue</c> can retain the source the reader holds only as a span. Every such document from one read shares this single copy.</summary>
     private byte[]? _ownedSource;
@@ -69,9 +81,6 @@ public ref struct TomlDocumentReader
 
     /// <summary>The kind of the current token.</summary>
     private TomlTokenType _tokenType;
-
-    /// <summary>The string carried by the current token: the key for a property name, or the decoded string for a string scalar. It is <see langword="null" /> for a value-type scalar - whose value is decoded on demand from the current row - and for a structural token.</summary>
-    private string? _value;
 
     /// <summary>The zero-based source byte offset at which the current token begins.</summary>
     private int _offset;
@@ -106,13 +115,14 @@ public ref struct TomlDocumentReader
     /// <see cref="TomlFormatException" />.
     /// </remarks>
     public TomlDocumentReader(ReadOnlySpan<byte> utf8Toml, TomlReaderOptions options)
-        : this(utf8Toml, options, recordKeyOffsets: false)
+        : this(utf8Toml, options, recordKeyOffsets: false, pooled: false)
     {
     }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TomlDocumentReader" /> struct over the supplied bytes using the
-    /// supplied options, recording where each key starts when asked.
+    /// supplied options, recording where each key starts when asked, and walking the parse's pooled buffers in place
+    /// when asked.
     /// </summary>
     /// <param name="utf8Toml">The UTF-8 TOML source bytes.</param>
     /// <param name="options">
@@ -122,24 +132,60 @@ public ref struct TomlDocumentReader
     /// <see langword="true" /> to record where the key that names each value starts, for
     /// <see cref="CreateFormatException" />.
     /// </param>
+    /// <param name="pooled">
+    /// <see langword="true" /> to walk the parse's buffers, rented from the shared pools, in place, and decode each key
+    /// when it is read; the caller must then call <see cref="Release" /> once it is done with the reader.
+    /// <see langword="false" /> to copy the rows, with every key decoded, into buffers the reader owns, and return the
+    /// rented ones at once.
+    /// </param>
     /// <exception cref="TomlFormatException">Thrown when the bytes are not a valid TOML document.</exception>
     /// <remarks>
     /// A reader that records key offsets positions an error about a key at the key rather than at its value, at the
-    /// cost of one offset per row; only a consumer that reports such errors asks for them.
+    /// cost of one offset per row; only a consumer that reports such errors asks for them. A pooled reader allocates
+    /// nothing for the parse in steady state, and must not be used once released; its buffers go back to the pools when
+    /// the constructor throws, too.
     /// </remarks>
-    internal TomlDocumentReader(ReadOnlySpan<byte> utf8Toml, TomlReaderOptions options, bool recordKeyOffsets)
+    internal TomlDocumentReader(ReadOnlySpan<byte> utf8Toml, TomlReaderOptions options, bool recordKeyOffsets, bool pooled)
     {
         int maxDepth = options.MaxDepth <= 0 ? TomlLimits.AbsoluteMaxDepth : Math.Min(options.MaxDepth, TomlLimits.AbsoluteMaxDepth);
 
-        var builder = new TomlDocumentBuilder(options.SpecVersion, maxDepth);
-        _rows = builder.Parse(utf8Toml, recordKeyOffsets);
-        _keyOffsets = builder.KeyOffsets;
+        TomlDocumentBuilder builder = TomlDocumentBuilder.Rent(options.SpecVersion, maxDepth);
+        try
+        {
+            builder.Build(utf8Toml, decodeKeys: !pooled, recordKeyOffsets);
+            if (pooled)
+            {
+                _rows = builder.Rows;
+                _keyStrings = null;
+                _escapedKeys = builder.EscapedKeys;
+                _keyOffsets = builder.KeyOffsets;
+                _keyOffsetCount = builder.KeyOffsetCount;
+                _stack = builder.TakeFrames();
+                _workspace = builder;
+            }
+            else
+            {
+                int rowCount = builder.RowCount;
+                _rows = builder.Rows.AsSpan(0, rowCount).ToArray();
+                _keyStrings = builder.KeyStrings!.AsSpan(0, rowCount).ToArray();
+                _escapedKeys = builder.EscapedKeys?.AsSpan(0, builder.EscapedKeyCount).ToArray();
+                _keyOffsets = builder.KeyOffsets?.AsSpan(0, builder.KeyOffsetCount).ToArray();
+                _keyOffsetCount = builder.KeyOffsetCount;
+                _stack = new Frame[InitialStackDepth];
+                _workspace = null;
+                builder.Return();
+            }
+        }
+        catch
+        {
+            builder.Return();
+            throw;
+        }
+
         _source = utf8Toml;
-        _stack = new Frame[InitialStackDepth];
         _depth = 0;
         _started = false;
         _tokenType = TomlTokenType.None;
-        _value = null;
         _offset = 0;
         _currentRow = -1;
     }
@@ -178,6 +224,38 @@ public ref struct TomlDocumentReader
     }
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="TomlDocumentReader" /> struct over a store of one scalar row, which
+    /// the caller rewrites for each value and positions the reader on with <see cref="PositionOnScalar" />.
+    /// </summary>
+    /// <param name="scalar">
+    /// The store, whose one row the caller writes as <see cref="TomlDocumentBuilder.CreateScalarRow" /> creates it.
+    /// </param>
+    /// <param name="source">The UTF-8 source bytes the row refers to.</param>
+    /// <remarks>
+    /// A scalar converter reads a value through the current token's row and the source alone, so it reads a value
+    /// through this reader exactly as it reads the same value from a parsed document's store. The reader has no
+    /// container to walk: it is never asked for another token, and <see cref="Read" /> on it returns
+    /// <see langword="false" />.
+    /// </remarks>
+    internal TomlDocumentReader(TomlReaderRow[] scalar, ReadOnlySpan<byte> source)
+    {
+        _source = source;
+        _keyStrings = null;
+        _escapedKeys = null;
+        _keyOffsets = null;
+        _keyOffsetCount = 0;
+        _rows = scalar;
+        _workspace = null;
+        _ownedSource = null;
+        _stack = [];
+        _depth = 0;
+        _started = true;
+        _tokenType = TomlTokenType.None;
+        _offset = 0;
+        _currentRow = -1;
+    }
+
+    /// <summary>
     /// Gets the kind of the current token.
     /// </summary>
     /// <value>
@@ -197,15 +275,23 @@ public ref struct TomlDocumentReader
     /// <summary>
     /// Gets the flat row store the cursor walks.
     /// </summary>
-    /// <value>The shared row store.</value>
-    internal readonly List<TomlReaderRow> Rows => _rows;
+    /// <value>The row store, which a pooled reader holds only until it is released.</value>
+    internal readonly TomlReaderRow[] Rows => _rows;
 
     /// <summary>
-    /// Gets the row index of the value the current token belongs to, so a subtree can be materialized over the shared
-    /// store without copying.
+    /// Gets the row index of the value the current token belongs to, so a subtree can be copied out of the store.
     /// </summary>
     /// <value>The current value's row index, or <c>-1</c> before the first token.</value>
     internal readonly int CurrentRowIndex => _currentRow;
+
+    /// <summary>
+    /// Gets the number of members of the table, or of elements of the array, whose start token the reader is on.
+    /// </summary>
+    /// <value>
+    /// The child count of the current <see cref="TomlTokenType.StartTable" /> or
+    /// <see cref="TomlTokenType.StartArray" /> token's container; meaningless on any other token.
+    /// </value>
+    internal readonly int ChildCount => _rows[_currentRow].ChildCount;
 
     /// <summary>
     /// Returns a garbage-collected copy of the source, creating it once and reusing it for every subtree document
@@ -218,6 +304,91 @@ public ref struct TomlDocumentReader
     /// </remarks>
     internal byte[] GetOwnedSource() =>
         _ownedSource ??= _source.ToArray();
+
+    /// <summary>
+    /// Returns the key under which a row of the store sits in its parent table.
+    /// </summary>
+    /// <param name="row">The row index, which a key must name.</param>
+    /// <returns>The key's text.</returns>
+    /// <remarks>
+    /// A reader that decoded every key returns the one decoded; a pooled reader decodes the key through the parse's key
+    /// cache, so that the rows a repeated key names share one string, as they do when every key is decoded.
+    /// </remarks>
+    internal readonly string GetKeyString(int row) =>
+        _keyStrings is { } keyStrings
+            ? keyStrings[row]!
+            : _workspace!.Keys.GetString(_rows[row].GetKey(_source, _escapedKeys));
+
+    /// <summary>
+    /// Attempts to get the UTF-8 bytes of the current property name, so that a consumer can match it against the names
+    /// it knows without decoding it.
+    /// </summary>
+    /// <param name="utf8Name">
+    /// When this method returns <see langword="true" />, the UTF-8 encoding of the text <see cref="GetString" />
+    /// returns for the property name; otherwise, an empty span.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when the current token is a <see cref="TomlTokenType.PropertyName" />; otherwise,
+    /// <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The bytes are the key as the source spells it when the key has no escapes, which a bare or literal key always
+    /// is, and otherwise the UTF-8 bytes of the key's decoded text, so they always equal the encoding of the decoded
+    /// name: two names are equal exactly when their bytes are. They remain valid while the reader is positioned on the
+    /// property name, and no longer than the reader.
+    /// </para>
+    /// <para>
+    /// A binder calls it on a <see cref="TomlTokenType.PropertyName" /> token to look the member up by bytes, and calls
+    /// <see cref="GetString" /> only when it needs the name as text - a key no member matches, an error message, or a
+    /// lookup that must ignore case beyond ASCII. Reading the name this way decodes nothing and allocates nothing,
+    /// where <see cref="GetString" /> decodes each distinct key once per parse.
+    /// </para>
+    /// </remarks>
+    internal readonly bool TryGetPropertyNameUtf8(out ReadOnlySpan<byte> utf8Name)
+    {
+        if (_tokenType != TomlTokenType.PropertyName)
+        {
+            utf8Name = default;
+            return false;
+        }
+
+        utf8Name = _rows[_currentRow].GetKey(_source, _escapedKeys);
+        return true;
+    }
+
+    /// <summary>
+    /// Positions a reader over a store of one scalar row on that row, as the token of the value it holds.
+    /// </summary>
+    /// <remarks>
+    /// The token is the one <see cref="Read" /> emits for the same row of a parsed document's store: the row's token
+    /// type, where the value begins, and the row itself.
+    /// </remarks>
+    internal void PositionOnScalar()
+    {
+        ref readonly TomlReaderRow row = ref _rows[0];
+        SetToken(row.TokenType, row.Offset, 0);
+    }
+
+    /// <summary>
+    /// Returns a pooled reader's buffers to the shared pools and its builder to the calling thread, after which the
+    /// reader must not be used.
+    /// </summary>
+    /// <remarks>
+    /// The caller releases the reader once, in a <see langword="finally" /> block, so the buffers go back whether or
+    /// not the read succeeds. Releasing a reader that owns its buffers, or one already released, has no effect.
+    /// </remarks>
+    internal void Release()
+    {
+        if (_workspace is not { } workspace)
+            return;
+
+        _workspace = null;
+        _rows = [];
+        workspace.ReturnFrames(_stack);
+        _stack = [];
+        workspace.Return();
+    }
 
     /// <summary>
     /// Records the source position of the current token on a binding failure, setting the byte offset, line number, and
@@ -253,12 +424,44 @@ public ref struct TomlDocumentReader
     /// </remarks>
     internal readonly TomlFormatException CreateFormatException(string message)
     {
-        int offset = _offset;
-        if (_tokenType == TomlTokenType.PropertyName && _keyOffsets is not null && _currentRow < _keyOffsets.Count && _keyOffsets[_currentRow] >= 0)
-            offset = _keyOffsets[_currentRow];
+        if (_tokenType == TomlTokenType.PropertyName)
+            return CreatePropertyNameFormatException(_currentRow, message);
+
+        (int line, int column) = Locate(_offset);
+        return new TomlFormatException(message, line, column, _offset);
+    }
+
+    /// <summary>
+    /// Creates a <see cref="TomlFormatException" /> positioned at the property name of a row of the store, as
+    /// <see cref="CreateFormatException" /> positions one when the reader is on that property name, for a consumer that
+    /// reads the rows without moving the reader.
+    /// </summary>
+    /// <param name="row">The index of the row, which a key names.</param>
+    /// <param name="message">The error message.</param>
+    /// <returns>The exception to throw.</returns>
+    /// <remarks>
+    /// The position is where the key starts, the first segment of a dotted key, when the reader recorded key offsets;
+    /// otherwise it is where the row's node begins, which for a key/value pair is its value.
+    /// </remarks>
+    internal readonly TomlFormatException CreatePropertyNameFormatException(int row, string message)
+    {
+        int offset = _rows[row].Offset;
+        if (_keyOffsets is not null && row < _keyOffsetCount && _keyOffsets[row] >= 0)
+            offset = _keyOffsets[row];
 
         (int line, int column) = Locate(offset);
         return new TomlFormatException(message, line, column, offset);
+    }
+
+    /// <summary>
+    /// Decodes the text of a string scalar row of the store.
+    /// </summary>
+    /// <param name="row">The index of the row, which must hold a string scalar.</param>
+    /// <returns>The string's text, decoded from the source as <see cref="GetString" /> decodes it.</returns>
+    internal readonly string GetStringOfRow(int row)
+    {
+        ref readonly TomlReaderRow scalar = ref _rows[row];
+        return Utf8TomlReader.DecodeString(_source.Slice(scalar.StringContentStart, scalar.StringContentLength), scalar.StringHasEscapes);
     }
 
     /// <summary>
@@ -323,12 +526,12 @@ public ref struct TomlDocumentReader
             if (next >= 0)
             {
                 _stack[top].CurrentChild = next;
-                SetToken(TomlTokenType.PropertyName, _rows[next].Key, _rows[next].Offset, next);
+                SetToken(TomlTokenType.PropertyName, _rows[next].Offset, next);
                 _stack[top].AwaitingValue = true;
                 return true;
             }
 
-            SetToken(TomlTokenType.EndTable, null, _rows[container].Offset, container);
+            SetToken(TomlTokenType.EndTable, _rows[container].Offset, container);
             _depth--;
             return true;
         }
@@ -341,7 +544,7 @@ public ref struct TomlDocumentReader
             return true;
         }
 
-        SetToken(TomlTokenType.EndArray, null, _rows[container].Offset, container);
+        SetToken(TomlTokenType.EndArray, _rows[container].Offset, container);
         _depth--;
         return true;
     }
@@ -357,15 +560,45 @@ public ref struct TomlDocumentReader
     public readonly string GetString()
     {
         if (_tokenType == TomlTokenType.PropertyName)
-            return _value!;
+            return GetKeyString(_currentRow);
 
         if (_tokenType == TomlTokenType.String)
-        {
-            TomlReaderRow row = _rows[_currentRow];
-            return Utf8TomlReader.DecodeString(_source.Slice(row.StringContentStart, row.StringContentLength), row.StringHasEscapes);
-        }
+            return GetStringOfRow(_currentRow);
 
         throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_TomlReaderValueType);
+    }
+
+    /// <summary>
+    /// Attempts to get the UTF-8 bytes of the current string token's text as the source holds them, which it does when
+    /// the string has no escapes.
+    /// </summary>
+    /// <param name="utf8Text">
+    /// When this method returns <see langword="true" />, the string's content bytes, which <see cref="GetString" />
+    /// decodes as UTF-8 to give its text; otherwise, an empty span.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when the current token is a <see cref="TomlTokenType.String" /> with no escapes;
+    /// otherwise, <see langword="false" />, including for a property name.
+    /// </returns>
+    /// <remarks>
+    /// A literal string never holds escapes, and a basic string holds none unless it has a backslash. The content of a
+    /// string without escapes is its text exactly, newlines included as written, so a consumer can match it without
+    /// decoding it.
+    /// </remarks>
+    internal readonly bool TryGetUnescapedString(out ReadOnlySpan<byte> utf8Text)
+    {
+        if (_tokenType == TomlTokenType.String)
+        {
+            ref readonly TomlReaderRow row = ref _rows[_currentRow];
+            if (!row.StringHasEscapes)
+            {
+                utf8Text = _source.Slice(row.StringContentStart, row.StringContentLength);
+                return true;
+            }
+        }
+
+        utf8Text = default;
+        return false;
     }
 
     /// <summary>
@@ -492,7 +725,7 @@ public ref struct TomlDocumentReader
     {
         if (_rows[row].Kind == TomlReaderNodeKind.Scalar)
         {
-            SetToken(_rows[row].TokenType, null, _rows[row].Offset, row);
+            SetToken(_rows[row].TokenType, _rows[row].Offset, row);
             return;
         }
 
@@ -506,58 +739,27 @@ public ref struct TomlDocumentReader
     private void Enter(int row)
     {
         if (_depth == _stack.Length)
-            Array.Resize(ref _stack, _stack.Length * 2);
+            Array.Resize(ref _stack, Math.Max(_stack.Length * 2, InitialStackDepth));
 
         _stack[_depth] = new Frame(row);
         _depth++;
 
         SetToken(
             _rows[row].Kind == TomlReaderNodeKind.Table ? TomlTokenType.StartTable : TomlTokenType.StartArray,
-            null,
             _rows[row].Offset,
             row);
     }
 
     /// <summary>
-    /// Sets the current token's kind, value, source offset, and owning row.
+    /// Sets the current token's kind, source offset, and owning row.
     /// </summary>
     /// <param name="tokenType">The kind of the token.</param>
-    /// <param name="value">
-    /// The string carried by the token (a key or string scalar), or <see langword="null" />.
-    /// </param>
     /// <param name="offset">The zero-based source byte offset at which the token begins.</param>
     /// <param name="row">The row index the token belongs to.</param>
-    private void SetToken(TomlTokenType tokenType, string? value, int offset, int row)
+    private void SetToken(TomlTokenType tokenType, int offset, int row)
     {
         _tokenType = tokenType;
-        _value = value;
         _offset = offset;
         _currentRow = row;
-    }
-
-    /// <summary>
-    /// A traversal frame for one open container: the container row and the cursor's position within it.
-    /// </summary>
-    private struct Frame
-    {
-        /// <summary>The row index of the container this frame walks.</summary>
-        public int Container;
-
-        /// <summary>The row index of the child currently being emitted, or <c>-1</c> before the first child.</summary>
-        public int CurrentChild;
-
-        /// <summary>For a table frame, whether the property name for <see cref="CurrentChild" /> has been emitted and its value is the next token to produce.</summary>
-        public bool AwaitingValue;
-
-        /// <summary>
-        /// Initializes a new instance of the <see cref="Frame" /> struct positioned before the container's first child.
-        /// </summary>
-        /// <param name="container">The row index of the container the frame walks.</param>
-        public Frame(int container)
-        {
-            Container = container;
-            CurrentChild = -1;
-            AwaitingValue = false;
-        }
     }
 }

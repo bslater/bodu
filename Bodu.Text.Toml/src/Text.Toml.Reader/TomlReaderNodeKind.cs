@@ -11,6 +11,7 @@ namespace Bodu.Text.Toml.Reader;
 /// <see cref="TomlDocumentReader" /> flattens into its normalized token stream.
 /// </summary>
 internal enum TomlReaderNodeKind
+    : byte
 {
     /// <summary>
     /// A table of key/value pairs (a header-defined table, an inline table, or an array-of-tables element).

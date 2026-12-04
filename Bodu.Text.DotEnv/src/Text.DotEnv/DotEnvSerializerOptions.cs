@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Collections.Concurrent;
+
 using Bodu.Text.Serialization;
 
 namespace Bodu.Text.DotEnv;
@@ -158,6 +160,13 @@ public sealed class DotEnvSerializerOptions
     /// shaped a type's descriptors cannot change.
     /// </value>
     internal FlatMemberCache MemberCache { get; } = new();
+
+    /// <summary>
+    /// Gets the object types whose every member has been found to be a scalar or <see cref="object" />, so that the
+    /// check is made once per type and options instance.
+    /// </summary>
+    /// <value>The checked types; a type that fails the check is never added.</value>
+    internal ConcurrentDictionary<Type, bool> CheckedTypes { get; } = new();
 
     /// <summary>
     /// Creates the shared read-only default options.

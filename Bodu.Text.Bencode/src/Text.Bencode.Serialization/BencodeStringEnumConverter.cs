@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using Bodu.Text.Bencode.Serialization.Converters;
 using Bodu.Text.Serialization;
 
@@ -21,6 +22,12 @@ namespace Bodu.Text.Bencode.Serialization;
 /// integers on read, and a form that takes an explicit naming policy and integer-handling flag. An integer accepted on
 /// read must lie within the range of the enumeration's underlying type; one outside it throws
 /// <see cref="BencodeSerializationException" /> rather than being narrowed into that type.
+/// </para>
+/// <para>
+/// Because it reads the members of each enumeration it converts, and creates that enumeration's converter, at run time,
+/// the factory carries <see cref="RequiresUnreferencedCodeAttribute" /> and <see cref="RequiresDynamicCodeAttribute" />,
+/// so the trimming and native AOT analyzers report the code that creates it.
+/// <see cref="BencodeStringEnumConverter{TEnum}" /> names its enumeration at compile time and needs neither.
 /// </para>
 /// <para>
 /// Names are matched as System.Text.Json's <c>JsonStringEnumConverter</c> matches them. A member's wire name, from
@@ -51,6 +58,8 @@ namespace Bodu.Text.Bencode.Serialization;
 ///]]>
 /// </code>
 /// </example>
+[RequiresUnreferencedCode(BencodeTrimming.StringEnumConverterMessage)]
+[RequiresDynamicCode(BencodeTrimming.StringEnumConverterMessage)]
 public sealed class BencodeStringEnumConverter
     : BencodeConverterFactory
 {

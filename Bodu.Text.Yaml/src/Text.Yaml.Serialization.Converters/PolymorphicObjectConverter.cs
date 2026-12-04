@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Yaml.Reader;
 using Bodu.Text.Yaml.Writer;
@@ -21,6 +22,8 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// than dispatched to its runtime type, which would map it as an object of its own members, so resolving it fails with
 /// a <see cref="NotSupportedException" /> naming the declared type.
 /// </remarks>
+[RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
 internal sealed class PolymorphicObjectConverter
     : YamlConverter<object>
 {

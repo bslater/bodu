@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
+
 #if BENCODE
 namespace Bodu.Text.Bencode.Serialization.Converters;
 #elif TOML
@@ -29,7 +31,7 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// naming policy, and integer values allowed, as System.Text.Json reads and writes such keys.
 /// </para>
 /// </remarks>
-internal sealed class EnumKeyConverter<T>
+internal sealed class EnumKeyConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] T>
     : IEnumKeyConverter<T>
     where T : struct, Enum
 {

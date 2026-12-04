@@ -214,6 +214,147 @@ public partial class Utf8DotEnvReaderTests
     }
 
     /// <summary>
+    /// Verifies that only the first <c>#</c> with whitespace before it ends an unquoted value: each <c>#</c> before it
+    /// stays in the value, whatever line ending follows the entry and whether one does, and the next entry is read.
+    /// </summary>
+    /// <param name="testName">The human-readable scenario label.</param>
+    /// <param name="source">The DotEnv source text.</param>
+    /// <param name="expected">The entries expected, as <c>KEY=value</c> text.</param>
+    [TestMethod]
+    [DataRow("a hash before a comment", "KEY=a#b #c\nNEXT=1\n", "KEY=a#b|NEXT=1")]
+    [DataRow("two hashes before a comment", "KEY=a#b#c # d\nNEXT=1\n", "KEY=a#b#c|NEXT=1")]
+    [DataRow("a hash opening the value", "KEY=#a #b\nNEXT=1\n", "KEY=#a|NEXT=1")]
+    [DataRow("a carriage return", "KEY=a#b #c\rNEXT=1\r", "KEY=a#b|NEXT=1")]
+    [DataRow("a CRLF", "KEY=a#b #c\r\nNEXT=1\r\n", "KEY=a#b|NEXT=1")]
+    [DataRow("no line ending", "KEY=a#b #c", "KEY=a#b")]
+    [DataRow("a hash ending the input", "KEY=a#", "KEY=a#")]
+    [DataRow("a hash before a line ending", "KEY=a#\nNEXT=1\n", "KEY=a#|NEXT=1")]
+    [DataRow("a comment holding hashes", "KEY=a #b#c #d\nNEXT=1\n", "KEY=a|NEXT=1")]
+    [DataRow("a hash on the next line", "KEY=a\n#b\nNEXT=1 #c\n", "KEY=a|NEXT=1")]
+    [DataRow("trailing whitespace before a comment", "KEY=a#b \t #c\nNEXT=1\n", "KEY=a#b|NEXT=1")]
+    [DataRow("a hash after a character beyond ASCII", "KEY=é#b é #c\nNEXT=1\n", "KEY=é#b é|NEXT=1")]
+    public void Read_WhenAValueHoldsHashesBeforeAComment_ShouldEndItAtTheFirstHashAfterWhitespace(string testName, string source, string expected)
+    {
+        _ = testName;
+
+        List<string> entries = ReadEntryTexts(source);
+
+        Assert.AreEqual(expected, string.Join("|", entries));
+    }
+
+    /// <summary>
+    /// Verifies that a key holds every ASCII letter, digit and <c>_</c>, and ends at the first byte that is none of
+    /// them, which, when it is neither whitespace nor <c>=</c>, makes the entry malformed.
+    /// </summary>
+    /// <param name="testName">The human-readable scenario label.</param>
+    /// <param name="source">The DotEnv source text.</param>
+    /// <param name="expected">The entries expected, as <c>KEY=value</c> text, or <c>throws</c>.</param>
+    [TestMethod]
+    [DataRow("every class of key byte", "_aZ09_zA9=1\n", "_aZ09_zA9=1")]
+    [DataRow("a one-byte key", "a=1\n", "a=1")]
+    [DataRow("a long key", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_=1\n", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_=1")]
+    [DataRow("a key ending at the input's end", "KEY", "throws")]
+    [DataRow("a key ending at a dot", "KEY.x=1\n", "throws")]
+    [DataRow("a key ending at a hyphen", "KEY-x=1\n", "throws")]
+    [DataRow("a key ending at a character beyond ASCII", "KEYé=1\n", "throws")]
+    [DataRow("a key ending at the bytes before the brackets", "KEY@=1\n", "throws")]
+    [DataRow("a key ending at the bytes after the brackets", "KEY`=1\n", "throws")]
+    [DataRow("a key ending at an opening brace", "KEY{=1\n", "throws")]
+    [DataRow("a key ending at a bracket", "KEY[=1\n", "throws")]
+    [DataRow("a key ending at whitespace", "KEY \t=1\n", "KEY=1")]
+    public void Read_WhenAKeyEnds_ShouldEndItAtTheFirstByteAKeyCannotHold(string testName, string source, string expected)
+    {
+        _ = testName;
+
+        string actual;
+        try
+        {
+            actual = string.Join("|", ReadEntryTexts(source));
+        }
+        catch (DotEnvFormatException)
+        {
+            actual = "throws";
+        }
+
+        Assert.AreEqual(expected, actual);
+    }
+
+    /// <summary>
+    /// Verifies that <c>export</c> is a prefix only when whitespace follows it, so that a key that begins with it, or
+    /// is it, is read as a key, and that a key beginning with another letter is read whole.
+    /// </summary>
+    /// <param name="testName">The human-readable scenario label.</param>
+    /// <param name="source">The DotEnv source text.</param>
+    /// <param name="expected">The entries expected, as <c>KEY=value</c> text.</param>
+    [TestMethod]
+    [DataRow("the prefix", "export KEY=1\n", "export KEY=1")]
+    [DataRow("a key beginning with the word", "exporter=1\n", "exporter=1")]
+    [DataRow("the word as the key", "export=1\n", "export=1")]
+    [DataRow("a key that is a prefix of the word", "exp=1\n", "exp=1")]
+    [DataRow("a key beginning with e", "enabled=1\n", "enabled=1")]
+    [DataRow("the prefix before a key that begins with it", "export exporter=1\n", "export exporter=1")]
+    public void Read_WhenAnEntryBeginsWithExport_ShouldTakeItAsAPrefixOnlyBeforeWhitespace(string testName, string source, string expected)
+    {
+        _ = testName;
+
+        List<string> entries = ReadEntryTexts(source);
+
+        Assert.AreEqual(expected, string.Join("|", entries));
+    }
+
+    /// <summary>
+    /// Verifies that a final block reports, token for token, what the full grammar reports for every entry at the edges
+    /// of the form a final block reads in one pass: keys that begin with <c>e</c> or are the <c>export</c> word, values
+    /// that open with a quote, with each whitespace character or with a byte beyond ASCII, that end with whitespace or a
+    /// byte beyond ASCII, that hold a <c>#</c>, or are empty, under every line ending and at the end of the input.
+    /// </summary>
+    /// <remarks>
+    /// The full grammar's transcript is that of a block that is not the last, which holds every line of the input, each
+    /// with its line ending, and is never read in one pass.
+    /// </remarks>
+    [TestMethod]
+    public void Read_WhenAFinalBlockHoldsEntriesAtTheEdgesOfTheSimplestForm_ShouldReadThemAsTheFullGrammarDoes()
+    {
+        string[] keys = ["a", "e", "E", "exp", "export", "exporter", "_e", "KEY_1"];
+        string[] values =
+        [
+            string.Empty, "v", "\"q\"", "'q'", " v", "\tv", "\vv", "\fv", "v ", "v\t", "v\v", "v\f", "\u00A0v", "v\u00A0",
+            "\u3000v", "v\u3000", "\u00E9", "a\u00E9b", "#", "#a", "a#b", "a #b", "a\t#b", "=v", "v=w", "a b", "0", "-1.5e3",
+        ];
+        string[] lineEndings = ["\n", "\r\n", "\r"];
+        DotEnvReaderOptions[] options =
+        [
+            default,
+            new DotEnvReaderOptions { DisallowExportPrefix = true },
+            new DotEnvReaderOptions { DisallowInlineComments = true },
+        ];
+        var failures = new List<string>();
+
+        foreach (DotEnvReaderOptions option in options)
+        {
+            foreach (string key in keys)
+            {
+                foreach (string value in values)
+                {
+                    foreach (string lineEnding in lineEndings)
+                    {
+                        foreach (string separator in new[] { "=", " =", "= " })
+                        {
+                            byte[] input = Encoding.UTF8.GetBytes(key + separator + value + lineEnding + "NEXT=1" + lineEnding);
+                            List<string> expected = DotEnvReaderTranscript.ReadInBlocks(input, option, [input.Length]);
+                            List<string> actual = DotEnvReaderTranscript.ReadWhole(input, option);
+                            if (!expected.SequenceEqual(actual))
+                                failures.Add($"[{Encoding.UTF8.GetString(input).Replace("\r", "\\r").Replace("\n", "\\n")}]: [{string.Join(" | ", actual)}], expected [{string.Join(" | ", expected)}]");
+                        }
+                    }
+                }
+            }
+        }
+
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures.Take(10)));
+    }
+
+    /// <summary>
     /// Verifies that with inline comments disallowed, a <c>#</c> after the whitespace that follows <c>=</c> stays part
     /// of the value.
     /// </summary>

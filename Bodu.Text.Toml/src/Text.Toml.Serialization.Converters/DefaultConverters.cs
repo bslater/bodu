@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace Bodu.Text.Toml.Serialization.Converters;
 
 /// <summary>
@@ -37,6 +39,8 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// <see cref="TomlSerializerOptions.ByteArrayHandling" />.
 /// </para>
 /// </remarks>
+[RequiresUnreferencedCode(TomlTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(TomlTrimming.RequiresDynamicCodeMessage)]
 internal static class DefaultConverters
 {
     /// <summary>The built-in converters, in resolution order.</summary>

@@ -16,14 +16,20 @@ namespace Bodu.Text.Yaml.Reader;
 /// </summary>
 internal sealed partial class YamlParser
 {
-    /// <summary>The decoded-string side table referenced by string scalar rows.</summary>
-    private List<string> _strings = [];
+    /// <summary>The bytes that are a whole YAML-printable character by themselves: tab, line feed, carriage return, and the printable ASCII range.</summary>
+    private static readonly SearchValues<byte> s_plainSourceBytes = SearchValues.Create(CreatePlainSourceBytes());
 
-    /// <summary>
-    /// Gets the decoded-string side table referenced by string scalar rows.
-    /// </summary>
-    /// <value>The list of materialized string values, indexed by a string scalar's packed payload.</value>
-    internal List<string> Strings => _strings;
+    /// <summary>The bytes at which a block line's plain scalar or simple key may stop: the end-of-input sentinel, a line break, a colon, and a number sign.</summary>
+    private static readonly SearchValues<byte> s_plainLineStops = SearchValues.Create("\0\n\r:#"u8);
+
+    /// <summary>The bytes that end an anchor or alias name or a shorthand tag: a space, a tab, a line break, and the flow indicators.</summary>
+    private static readonly SearchValues<byte> s_nameStops = SearchValues.Create(" \t\n\r,[]{}"u8);
+
+    /// <summary>The bytes at which the search for a verbatim tag's closing angle bracket stops: a space, a tab, a line break, and the bracket.</summary>
+    private static readonly SearchValues<byte> s_verbatimTagStops = SearchValues.Create(" \t\n\r>"u8);
+
+    /// <summary>The bytes at which a probe of a double-quoted scalar on its line stops: the quote, a backslash, and a line break.</summary>
+    private static readonly SearchValues<byte> s_doubleQuotedLineStops = SearchValues.Create("\"\\\n\r"u8);
 
     /// <summary>
     /// Gets a value indicating whether the cursor has reached the end of the source.
@@ -103,14 +109,27 @@ internal sealed partial class YamlParser
     /// </summary>
     private void SkipSpaces()
     {
-        while (_pos < _length)
-        {
-            byte b = _source[_pos];
-            if (b is (byte)' ' or (byte)'\t')
-                _pos++;
-            else
-                break;
-        }
+        ReadOnlySpan<byte> source = _source.AsSpan(0, _length);
+        int pos = _pos;
+        while ((uint)pos < (uint)source.Length && source[pos] is (byte)' ' or (byte)'\t')
+            pos++;
+
+        _pos = pos;
+    }
+
+    /// <summary>
+    /// Finds the line break that ends the line at or after a byte offset.
+    /// </summary>
+    /// <param name="offset">The byte offset at which the search begins.</param>
+    /// <returns>The byte offset of the line break, or the source length when the line runs to the end.</returns>
+    /// <remarks>
+    /// The source holds no NUL byte, which the validation rejects, so the line ends exactly where a scan that stops at
+    /// a line break or at the end-of-input sentinel stops.
+    /// </remarks>
+    private int FindLineBreak(int offset)
+    {
+        int lineBreak = _source.AsSpan(offset, _length - offset).IndexOfAny((byte)'\n', (byte)'\r');
+        return lineBreak < 0 ? _length : offset + lineBreak;
     }
 
     /// <summary>
@@ -122,8 +141,7 @@ internal sealed partial class YamlParser
         if (Peek() == (byte)'#')
         {
             RequireCommentSpacing();
-            while (!IsBreakOrEnd(Peek()))
-                _pos++;
+            _pos = FindLineBreak(_pos);
         }
         else if (!IsBreakOrEnd(Peek()))
         {
@@ -155,45 +173,59 @@ internal sealed partial class YamlParser
     /// <exception cref="YamlFormatException">A tab is used to indent a structural content line.</exception>
     private void SkipBlankCommentLines()
     {
-        while (!AtEnd)
+        ReadOnlySpan<byte> source = _source.AsSpan(0, _length);
+        int pos = _pos;
+        while ((uint)pos < (uint)source.Length)
         {
+            // Leading whitespace is almost always spaces alone, so they are passed over first; a tab among them is
+            // recorded where the first one appears.
             int tabOffset = -1;
-            while (_pos < _length && _source[_pos] is (byte)' ' or (byte)'\t')
-            {
-                if (_source[_pos] == (byte)'\t' && tabOffset < 0)
-                    tabOffset = _pos;
+            while ((uint)pos < (uint)source.Length && source[pos] == (byte)' ')
+                pos++;
 
-                _pos++;
+            if ((uint)pos < (uint)source.Length && source[pos] == (byte)'\t')
+            {
+                tabOffset = pos;
+                while ((uint)pos < (uint)source.Length && source[pos] is (byte)' ' or (byte)'\t')
+                    pos++;
             }
 
-            byte c = Peek();
+            if ((uint)pos >= (uint)source.Length)
+                break;
+
+            byte c = source[pos];
             if (c == (byte)'#')
             {
-                while (!IsBreakOrEnd(Peek()))
-                    _pos++;
+                // A comment runs to the line break or the end of the input, so it is passed over in one search.
+                int lineBreak = source[pos..].IndexOfAny((byte)'\n', (byte)'\r');
+                if (lineBreak < 0)
+                {
+                    pos = source.Length;
+                    break;
+                }
 
-                if (AtEnd)
-                    return;
-
-                Advance();
-                continue;
+                pos += lineBreak;
+                c = source[pos];
             }
 
-            if (IsBreakOrEnd(c))
+            if (c is (byte)'\n' or (byte)'\r')
             {
-                if (AtEnd)
-                    return;
-
-                Advance();
+                // A carriage return and line feed are one line break, as Advance reads them.
+                pos += c == (byte)'\r' && (uint)(pos + 1) < (uint)source.Length && source[pos + 1] == (byte)'\n' ? 2 : 1;
+                _line++;
+                _lineStart = pos;
                 continue;
             }
 
             // Structural content begins here, so the leading whitespace is indentation and must not contain a tab.
+            _pos = pos;
             if (tabOffset >= 0)
                 throw ErrorAt(tabOffset, YamlResourceStrings.Format_Invalid_YamlTabIndentation);
 
             return;
         }
+
+        _pos = pos;
     }
 
     /// <summary>
@@ -203,21 +235,52 @@ internal sealed partial class YamlParser
     /// <exception cref="YamlFormatException">
     /// The source contains invalid UTF-8 or a non-printable control character.
     /// </exception>
+    /// <remarks>
+    /// Printable ASCII, tab, line feed, and carriage return are each a whole character that needs no decoding, so the
+    /// scan passes over every run of them in one vectorized search and decodes only the characters between the runs.
+    /// The first character that is not valid UTF-8 or not printable is reported at its offset, as a
+    /// character-by-character decode would report it.
+    /// </remarks>
     private void ValidateSource()
     {
-        Span<byte> span = _source.AsSpan(0, _length);
+        ReadOnlySpan<byte> span = _source.AsSpan(0, _length);
         int offset = 0;
-        while (offset < span.Length)
+        while (true)
         {
-            OperationStatus status = Rune.DecodeFromUtf8(span[offset..], out Rune rune, out int consumed);
-            if (status != OperationStatus.Done)
-                throw ErrorAt(offset, YamlResourceStrings.Format_Invalid_YamlInvalidUtf8);
+            int run = span[offset..].IndexOfAnyExcept(s_plainSourceBytes);
+            if (run < 0)
+                return;
 
-            if (!IsYamlPrintable(rune))
-                throw ErrorAt(offset, YamlResourceStrings.Format_Invalid_YamlControlCharacter);
+            offset += run;
+            do
+            {
+                OperationStatus status = Rune.DecodeFromUtf8(span[offset..], out Rune rune, out int consumed);
+                if (status != OperationStatus.Done)
+                    throw ErrorAt(offset, YamlResourceStrings.Format_Invalid_YamlInvalidUtf8);
 
-            offset += consumed;
+                if (!IsYamlPrintable(rune))
+                    throw ErrorAt(offset, YamlResourceStrings.Format_Invalid_YamlControlCharacter);
+
+                offset += consumed;
+            }
+            while (offset < span.Length && span[offset] >= 0x80);
         }
+    }
+
+    /// <summary>
+    /// Lists the bytes that are a whole YAML-printable character by themselves.
+    /// </summary>
+    /// <returns>Tab, line feed, carriage return, and the bytes from space to tilde.</returns>
+    private static byte[] CreatePlainSourceBytes()
+    {
+        var bytes = new byte[3 + (0x7E - 0x20 + 1)];
+        bytes[0] = 0x09;
+        bytes[1] = 0x0A;
+        bytes[2] = 0x0D;
+        for (int b = 0x20; b <= 0x7E; b++)
+            bytes[3 + b - 0x20] = (byte)b;
+
+        return bytes;
     }
 
     /// <summary>
@@ -517,7 +580,8 @@ internal sealed partial class YamlParser
 
     /// <summary>
     /// Determines whether a tag handle is one of the three valid forms: the primary (<c>!</c>), secondary (<c>!!</c>),
-    /// or a named handle (<c>!name!</c>).
+    /// or a named handle (<c>!name!</c>) whose name is made of the ASCII letters, digits and hyphens that YAML 1.2
+    /// calls <c>ns-word-char</c>.
     /// </summary>
     /// <param name="handle">The handle text.</param>
     /// <returns><see langword="true" /> when the handle is well-formed.</returns>
@@ -532,7 +596,7 @@ internal sealed partial class YamlParser
         for (int i = 1; i < handle.Length - 1; i++)
         {
             char c = handle[i];
-            if (!char.IsLetterOrDigit(c) && c != '-')
+            if (!char.IsAsciiLetterOrDigit(c) && c != '-')
                 return false;
         }
 
@@ -554,6 +618,39 @@ internal sealed partial class YamlParser
 
         throw Error(YamlResourceStrings.Format_Invalid_YamlExpectedValue);
     }
+
+    /// <summary>
+    /// Finds the first byte at or after <paramref name="offset" /> that can stop a plain scalar or simple key on a
+    /// block line: a line break, a colon, or a number sign.
+    /// </summary>
+    /// <param name="offset">The byte offset at which the search begins.</param>
+    /// <returns>The byte offset of that byte, or the source length when no such byte follows.</returns>
+    /// <remarks>
+    /// Every other byte continues the scalar or key whatever surrounds it, so the scans pass over a run of them at once
+    /// and examine only the byte that ends it.
+    /// </remarks>
+    private int FindPlainLineStop(int offset)
+    {
+        int stop = _source.AsSpan(offset, _length - offset).IndexOfAny(s_plainLineStops);
+        return stop < 0 ? _length : offset + stop;
+    }
+
+    /// <summary>
+    /// Returns the end of the source range from <paramref name="start" /> to <paramref name="end" /> once its trailing
+    /// spaces and tabs are removed.
+    /// </summary>
+    /// <param name="start">The byte offset at which the range begins.</param>
+    /// <param name="end">The byte offset just past the range.</param>
+    /// <returns>
+    /// The byte offset just past the range's last byte that is not a space or tab, or <paramref name="start" />.
+    /// </returns>
+    /// <remarks>
+    /// A range rarely ends in white space, so its last byte is tested before the range is searched.
+    /// </remarks>
+    private int TrimmedEnd(int start, int end) =>
+        end > start && _source[end - 1] is not ((byte)' ' or (byte)'\t')
+            ? end
+            : start + 1 + _source.AsSpan(start, end - start).LastIndexOfAnyExcept((byte)' ', (byte)'\t');
 
     /// <summary>
     /// Probes whether the current line begins a block mapping entry by scanning a candidate simple key followed by a
@@ -600,18 +697,27 @@ internal sealed partial class YamlParser
             return Peek() == (byte)':' && IsBlankOrBreakOrEnd(PeekAt(1));
         }
 
-        while (!IsBreakOrEnd(Peek()))
+        int start = _pos;
+        while (true)
         {
-            if (Peek() == (byte)':' && IsBlankOrBreakOrEnd(PeekAt(1)))
-                return true;
-
-            if (Peek() is (byte)' ' or (byte)'\t' && PeekAt(1) == (byte)'#')
+            _pos = FindPlainLineStop(_pos);
+            byte b = Peek();
+            if (IsBreakOrEnd(b))
                 return false;
+
+            if (b == (byte)':')
+            {
+                if (IsBlankOrBreakOrEnd(PeekAt(1)))
+                    return true;
+            }
+            else if (_pos > start && _source[_pos - 1] is (byte)' ' or (byte)'\t')
+            {
+                // A number sign after a space or tab begins a comment, which ends the line's content.
+                return false;
+            }
 
             _pos++;
         }
-
-        return false;
     }
 
     /// <summary>
@@ -619,37 +725,39 @@ internal sealed partial class YamlParser
     /// </summary>
     /// <param name="quote">The quote byte, either a single or double quote.</param>
     /// <returns><see langword="true" /> when a matching closing quote was found on the line.</returns>
+    /// <remarks>
+    /// The scalar's content is passed over a run at a time, to the next quote, line break or, in a double-quoted
+    /// scalar, backslash. A backslash escapes the byte after it, whatever that byte is, and two single quotes stand for
+    /// one, so neither closes the scalar.
+    /// </remarks>
     private bool SkipQuotedOnLine(byte quote)
     {
         _pos++; // opening quote
-        while (!IsBreakOrEnd(Peek()))
+        while (_pos < _length)
         {
-            byte b = Peek();
-            if (quote == (byte)'\'' && b == (byte)'\'')
+            ReadOnlySpan<byte> rest = _source.AsSpan(_pos, _length - _pos);
+            int stop = quote == (byte)'"'
+                ? rest.IndexOfAny(s_doubleQuotedLineStops)
+                : rest.IndexOfAny((byte)'\'', (byte)'\n', (byte)'\r');
+            if (stop < 0)
             {
-                if (PeekAt(1) == (byte)'\'')
-                {
-                    _pos += 2;
-                    continue;
-                }
-
-                _pos++;
-                return true;
+                _pos = _length;
+                return false;
             }
 
-            if (quote == (byte)'"' && b == (byte)'\\')
+            _pos += stop;
+            byte b = _source[_pos];
+            if (b is (byte)'\n' or (byte)'\r')
+                return false;
+
+            if (b == (byte)'\\' || (quote == (byte)'\'' && PeekAt(1) == (byte)'\''))
             {
                 _pos += 2;
                 continue;
             }
 
-            if (quote == (byte)'"' && b == (byte)'"')
-            {
-                _pos++;
-                return true;
-            }
-
             _pos++;
+            return true;
         }
 
         return false;
@@ -661,7 +769,9 @@ internal sealed partial class YamlParser
     /// <param name="mergeKey">
     /// When the method returns, whether the key is the plain, untagged scalar <c>&lt;&lt;</c>.
     /// </param>
-    /// <returns>The decoded key text.</returns>
+    /// <returns>
+    /// The key's text: a span of the source, or of the decoded text for a quoted key that needed decoding.
+    /// </returns>
     /// <remarks>
     /// A key decodes to text only, so a key's node properties are not kept with it; an anchored key is instead kept as
     /// a scalar row outside the tree, which an alias can refer to.
@@ -670,7 +780,7 @@ internal sealed partial class YamlParser
     /// The key is an alias or a flow collection, a plain key begins with an indicator that cannot begin a plain scalar,
     /// or the key is longer than an implicit key may be.
     /// </exception>
-    private string ReadSimpleKey(out bool mergeKey)
+    private YamlText ReadSimpleKey(out bool mergeKey)
     {
         mergeKey = false;
         int keyStart = _pos;
@@ -691,7 +801,7 @@ internal sealed partial class YamlParser
         if (c == (byte)'"' || c == (byte)'\'')
         {
             int startLine = _line;
-            string quoted = c == (byte)'"' ? ReadDoubleQuoted(-1) : ReadSingleQuoted(-1);
+            YamlText quoted = c == (byte)'"' ? ReadDoubleQuoted(-1) : ReadSingleQuoted(-1);
 
             // An implicit key must occupy a single line.
             if (_line != startLine)
@@ -699,7 +809,7 @@ internal sealed partial class YamlParser
 
             ThrowIfImplicitKeyTooLong(keyStart);
             if (anchor is not null)
-                _ = NewString(quoted, c == (byte)'"' ? YamlScalarStyle.DoubleQuoted : YamlScalarStyle.SingleQuoted, offset, anchor, tag);
+                _ = NewText(quoted, c == (byte)'"' ? YamlScalarStyle.DoubleQuoted : YamlScalarStyle.SingleQuoted, offset, anchor, tag);
 
             return quoted;
         }
@@ -715,26 +825,36 @@ internal sealed partial class YamlParser
             throw Error(YamlResourceStrings.Format_Invalid_YamlUnexpectedContent);
 
         int start = _pos;
-        int end = _pos;
-        while (!IsBreakOrEnd(Peek()))
+        while (true)
         {
-            if (Peek() == (byte)':' && IsBlankOrBreakOrEnd(PeekAt(1)))
+            _pos = FindPlainLineStop(_pos);
+            byte b = Peek();
+            if (IsBreakOrEnd(b))
                 break;
 
-            if (Peek() is (byte)' ' or (byte)'\t' && PeekAt(1) == (byte)'#')
+            if (b == (byte)':')
+            {
+                if (IsBlankOrBreakOrEnd(PeekAt(1)))
+                    break;
+            }
+            else if (_pos > start && _source[_pos - 1] is (byte)' ' or (byte)'\t')
+            {
+                // A number sign after a space or tab begins a comment; the key stops at the space before it.
+                _pos--;
                 break;
+            }
 
             _pos++;
-            if (_source[_pos - 1] is not ((byte)' ' or (byte)'\t'))
-                end = _pos;
         }
+
+        int end = TrimmedEnd(start, _pos);
 
         ThrowIfImplicitKeyTooLong(keyStart);
         if (anchor is not null)
             _ = NewPlainScalar(start, end, anchor, tag);
 
-        string text = Utf8(start, end - start);
-        mergeKey = tag is null && text == "<<";
+        var text = new YamlText(start, end - start, decoded: false);
+        mergeKey = tag is null && _source.AsSpan(start, end - start).SequenceEqual("<<"u8);
         return text;
     }
 
@@ -976,25 +1096,12 @@ internal sealed partial class YamlParser
     {
         int offset = _pos;
         string name = ReadName(1);
-        var row = new YamlReaderRow
-        {
-            Kind = YamlReaderNodeKind.Alias,
-            ValueKind = YamlValueKind.None,
-            ScalarStyle = YamlScalarStyle.Plain,
-            Key = null,
-            Anchor = null,
-            Tag = name,
-            Offset = offset,
-            FirstChild = -1,
-            LastChild = -1,
-            NextSibling = -1,
-            AliasTarget = -1,
-            ChildCount = 0,
-            Depth = 0,
-            Flags = YamlReaderRowFlags.None,
-        };
-        _rows.Add(row);
-        return _rows.Count - 1;
+        int alias = _store.AddName(name);
+        ref YamlReaderRow row = ref _store.AddRow(YamlReaderNodeKind.Alias, offset, out int index);
+        row.ScalarStyle = YamlScalarStyle.Plain;
+        row.AliasName = alias;
+        _documentHasAliases = true;
+        return index;
     }
 
     /// <summary>
@@ -1010,8 +1117,7 @@ internal sealed partial class YamlParser
             Advance();
 
         int start = _pos;
-        while (!IsBlankOrBreakOrEnd(Peek()) && Peek() is not ((byte)',' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}'))
-            _pos++;
+        _pos = FindNameStop(start, s_nameStops);
 
         if (_pos == start)
             throw ErrorAt(indicator, YamlResourceStrings.Format_Invalid_YamlInvalidAnchorName);
@@ -1032,10 +1138,7 @@ internal sealed partial class YamlParser
         // A verbatim tag may hold any URI character, commas and brackets included, so only its '>' ends it.
         if (PeekAt(1) == (byte)'<')
         {
-            _pos += 2;
-            while (!IsBlankOrBreakOrEnd(Peek()) && Peek() != (byte)'>')
-                _pos++;
-
+            _pos = FindNameStop(_pos + 2, s_verbatimTagStops);
             if (Peek() != (byte)'>')
                 throw ErrorAt(start, YamlResourceStrings.Format_Invalid_YamlInvalidTag);
 
@@ -1043,10 +1146,24 @@ internal sealed partial class YamlParser
             return Utf8(start, _pos - start);
         }
 
-        while (!IsBlankOrBreakOrEnd(Peek()) && Peek() is not ((byte)',' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}'))
-            _pos++;
-
+        _pos = FindNameStop(_pos, s_nameStops);
         return Utf8(start, _pos - start);
+    }
+
+    /// <summary>
+    /// Finds the first byte at or after an offset that ends a node property.
+    /// </summary>
+    /// <param name="offset">The byte offset at which the search begins, at most the source length.</param>
+    /// <param name="stops">The bytes that end the property.</param>
+    /// <returns>The byte offset of that byte, or the source length when no such byte follows.</returns>
+    /// <remarks>
+    /// The source holds no NUL byte, so the property ends exactly where a scan that also stops at the end-of-input
+    /// sentinel stops.
+    /// </remarks>
+    private int FindNameStop(int offset, SearchValues<byte> stops)
+    {
+        int stop = _source.AsSpan(offset, _length - offset).IndexOfAny(stops);
+        return stop < 0 ? _length : offset + stop;
     }
 
     /// <summary>
@@ -1056,22 +1173,14 @@ internal sealed partial class YamlParser
     /// <param name="child">The child row index.</param>
     private void AppendChild(int parent, int child)
     {
-        YamlReaderRow p = _rows[parent];
+        ref YamlReaderRow p = ref _store[parent];
         if (p.FirstChild < 0)
-        {
             p.FirstChild = child;
-            p.LastChild = child;
-        }
         else
-        {
-            YamlReaderRow last = _rows[p.LastChild];
-            last.NextSibling = child;
-            _rows[p.LastChild] = last;
-            p.LastChild = child;
-        }
+            _store[p.LastChild].NextSibling = child;
 
+        p.LastChild = child;
         p.ChildCount++;
-        _rows[parent] = p;
     }
 
     /// <summary>
@@ -1086,32 +1195,20 @@ internal sealed partial class YamlParser
     /// <returns>The row index of the scalar.</returns>
     private int NewScalar(YamlValueKind kind, long bits, YamlScalarStyle style, int offset, string? anchor, string? tag)
     {
-        var row = new YamlReaderRow
-        {
-            Kind = YamlReaderNodeKind.Scalar,
-            ValueKind = kind,
-            ScalarStyle = style,
-            ScalarBits = bits,
-            Key = null,
-            Anchor = anchor,
-            Tag = tag,
-            Offset = offset,
-            FirstChild = -1,
-            LastChild = -1,
-            NextSibling = -1,
-            AliasTarget = -1,
-            ChildCount = 0,
-            Depth = 0,
-            Flags = anchor is null ? YamlReaderRowFlags.None : YamlReaderRowFlags.Anchored,
-        };
-        _rows.Add(row);
-        return _rows.Count - 1;
+        int anchorName = anchor is null ? 0 : _store.AddName(anchor);
+        int tagName = tag is null ? 0 : _store.AddName(tag);
+        ref YamlReaderRow row = ref _store.AddRow(YamlReaderNodeKind.Scalar, offset, out int index);
+        row.ValueKind = kind;
+        row.ScalarStyle = style;
+        row.ScalarBits = bits;
+        SetProperties(ref row, anchorName, tagName);
+        return index;
     }
 
     /// <summary>
     /// Creates a single-line plain scalar row from its source text, resolving the text's implicit type under the active
     /// schema. A scalar that resolves to a value other than a string keeps the length of its text, so that a tag or a
-    /// mapping key can read it as written.
+    /// mapping key can read it as written; a string keeps its text as a span of the source.
     /// </summary>
     /// <param name="start">The byte offset of the scalar's first content byte, where the scalar begins.</param>
     /// <param name="end">The byte offset just past the scalar's last content byte.</param>
@@ -1122,29 +1219,27 @@ internal sealed partial class YamlParser
     {
         YamlValueKind kind = YamlScalarResolver.Resolve(_source.AsSpan(start, end - start), _version, out long bits);
         if (kind == YamlValueKind.String)
-            return NewString(Utf8(start, end - start), YamlScalarStyle.Plain, start, anchor, tag);
+            return NewText(new YamlText(start, end - start, decoded: false), YamlScalarStyle.Plain, start, anchor, tag);
 
         int row = NewScalar(kind, bits, YamlScalarStyle.Plain, start, anchor, tag);
-        YamlReaderRow r = _rows[row];
-        r.SourceLength = end - start;
-        _rows[row] = r;
+        _store[row].SourceLength = end - start;
         return row;
     }
 
     /// <summary>
-    /// Creates a string scalar row, storing the decoded value in the side table.
+    /// Creates a string scalar row whose text is a span of the source or of the decoded text.
     /// </summary>
-    /// <param name="value">The decoded string value.</param>
+    /// <param name="text">The scalar's text.</param>
     /// <param name="style">The scalar presentation style.</param>
     /// <param name="offset">The byte offset where the scalar begins.</param>
     /// <param name="anchor">The anchor name, or <see langword="null" />.</param>
     /// <param name="tag">The tag, or <see langword="null" />.</param>
     /// <returns>The row index of the scalar.</returns>
-    private int NewString(string value, YamlScalarStyle style, int offset, string? anchor, string? tag)
+    private int NewText(YamlText text, YamlScalarStyle style, int offset, string? anchor, string? tag)
     {
-        int index = _strings.Count;
-        _strings.Add(value);
-        return NewScalar(YamlValueKind.String, index, style, offset, anchor, tag);
+        int row = NewScalar(YamlValueKind.String, 0, style, offset, anchor, tag);
+        _store[row].SetText(text);
+        return row;
     }
 
     /// <summary>
@@ -1157,33 +1252,31 @@ internal sealed partial class YamlParser
     /// <returns>The row index of the container.</returns>
     private int NewContainer(YamlReaderNodeKind kind, int offset, string? anchor, string? tag)
     {
-        var row = new YamlReaderRow
-        {
-            Kind = kind,
-            ValueKind = YamlValueKind.None,
-            ScalarStyle = YamlScalarStyle.Any,
-            Key = null,
-            Anchor = anchor,
-            Tag = tag,
-            Offset = offset,
-            FirstChild = -1,
-            LastChild = -1,
-            NextSibling = -1,
-            AliasTarget = -1,
-            ChildCount = 0,
-            Depth = 0,
-            Flags = anchor is null ? YamlReaderRowFlags.None : YamlReaderRowFlags.Anchored,
-        };
-        _rows.Add(row);
-        return _rows.Count - 1;
+        int anchorName = anchor is null ? 0 : _store.AddName(anchor);
+        int tagName = tag is null ? 0 : _store.AddName(tag);
+        ref YamlReaderRow row = ref _store.AddRow(kind, offset, out int index);
+        row.ScalarStyle = YamlScalarStyle.Any;
+        SetProperties(ref row, anchorName, tagName);
+        return index;
     }
 
     /// <summary>
-    /// Materializes the decoded string value of a string scalar row.
+    /// Records the anchor and tag of a new node, which few nodes have.
     /// </summary>
-    /// <param name="row">The scalar row.</param>
-    /// <returns>The decoded string.</returns>
-    private string MaterializeString(YamlReaderRow row) => _strings[(int)row.ScalarBits];
+    /// <param name="row">The node's row.</param>
+    /// <param name="anchorName">The one-based index of the anchor's name, or zero for none.</param>
+    /// <param name="tagName">The one-based index of the tag's name, or zero for none.</param>
+    private void SetProperties(ref YamlReaderRow row, int anchorName, int tagName)
+    {
+        if (anchorName != 0)
+            _store.SetAnchor(ref row, anchorName);
+
+        if (tagName != 0)
+        {
+            _store.SetTag(ref row, tagName);
+            _documentHasTags = true;
+        }
+    }
 
     /// <summary>
     /// Decodes a UTF-8 span from the source into a string.

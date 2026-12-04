@@ -50,4 +50,21 @@ public sealed partial class FlatMemberDescriptorTests
         /// </summary>
         public required int Count { get; set; }
     }
+
+    /// <summary>
+    /// A record with a property written under a name beyond ASCII, and a property that is not a scalar.
+    /// </summary>
+    private sealed class NonAsciiSample
+    {
+        /// <summary>
+        /// Gets or sets a value written under a name with an accented letter.
+        /// </summary>
+        [PropertyName("Caf\u00E9")]
+        public int Value { get; set; }
+
+        /// <summary>
+        /// Gets or sets a list, which no line format writes as a scalar.
+        /// </summary>
+        public List<int> Items { get; set; } = [];
+    }
 }

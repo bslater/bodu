@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace Bodu.Text.Yaml.Serialization.Converters;
 
 /// <summary>
@@ -15,6 +17,8 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// outside that range writes as its invariant text - the scalar re-reads as a string and converts back exactly - so
 /// every width round-trips.
 /// </remarks>
+[RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
 internal sealed class IntegerConverterFactory
     : YamlConverterFactory
 {

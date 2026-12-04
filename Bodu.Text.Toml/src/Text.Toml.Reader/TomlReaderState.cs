@@ -34,8 +34,8 @@ public struct TomlReaderState
     /// <summary>The lexical context the next read resumes from.</summary>
     internal TomlScanState _scanState;
 
-    /// <summary>The container context stack: one entry per open array or inline table.</summary>
-    internal byte[]? _containers;
+    /// <summary>The container context stack, one bit per open array or inline table from the outermost up: a set bit is an inline table, a clear bit an array. Held by value, so a captured state does not change when the reader it was taken from reads on.</summary>
+    internal ulong _containers;
 
     /// <summary>The number of open containers on <see cref="_containers" />.</summary>
     internal int _containerCount;
@@ -69,7 +69,7 @@ public struct TomlReaderState
     {
         _options = options;
         _scanState = TomlScanState.Expression;
-        _containers = null;
+        _containers = 0;
         _containerCount = 0;
         _inlineAfterComma = false;
         _headerIsArray = false;

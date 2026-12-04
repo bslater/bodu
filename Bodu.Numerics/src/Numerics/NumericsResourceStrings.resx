@@ -70,7 +70,7 @@
     <value>Coefficients after the first must be strictly positive.</value>
   </data>
   <data name="Arg_OutOfRange_BigDecimalScale" xml:space="preserve">
-    <value>The scale magnitude is too large to represent; a negative scale may not exceed {0} in magnitude.</value>
+    <value>The scale is too large to represent; a canonical scale may not exceed {0}, nor a negative scale be less than -{0}.</value>
   </data>
   <data name="DivideByZero_DenominatorZero" xml:space="preserve">
     <value>The denominator of a fraction must not be zero.</value>

@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
+
 #if BENCODE
 namespace Bodu.Text.Bencode.Serialization.Converters;
 #elif TOML
@@ -15,6 +17,8 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// <summary>
 /// Produces a <see cref="NullableConverter{T}" /> for any <see cref="Nullable{T}" /> type.
 /// </summary>
+[RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
 internal sealed class NullableConverterFactory
     : FormatConverterFactory
 {

@@ -141,6 +141,56 @@ public partial class YamlDocumentTests
         Assert.AreEqual(2L, doc.RootElement.GetProperty("b").GetInt64());
     }
 
+    /// <summary>
+    /// Verifies that blank lines and comment lines, whatever line breaks and white space they hold, leave the entry after
+    /// them at the indentation it is written at, and that a comment ends the document without a line break.
+    /// </summary>
+    /// <param name="yaml">A document whose entries are separated by blank and comment lines.</param>
+    /// <param name="expected">The document expected, as JSON.</param>
+    [TestMethod]
+    [DataRow("a:\n  # c\n\n  b: 1\nc: 2\n", """{"a":{"b":1},"c":2}""", DisplayName = "LF")]
+    [DataRow("a:\r\n  # c\r\n\r\n  b: 1\r\nc: 2\r\n", """{"a":{"b":1},"c":2}""", DisplayName = "CRLF")]
+    [DataRow("a:\r  # c\r\r  b: 1\rc: 2\r", """{"a":{"b":1},"c":2}""", DisplayName = "CR")]
+    [DataRow("a:\n  \t \n\t# c\n  b: 1\n", """{"a":{"b":1}}""", DisplayName = "tabs in a blank line and before a comment")]
+    [DataRow("a: 1\n# end", """{"a":1}""", DisplayName = "a last comment without a line break")]
+    [DataRow("a: 1\n# end\r", """{"a":1}""", DisplayName = "a last comment ended by CR")]
+    [DataRow("# one\n# two\r\n# three\ra: 1", """{"a":1}""", DisplayName = "comment lines that open the document")]
+    [DataRow("- 1\n  # c\n- 2\n", """[1,2]""", DisplayName = "an indented comment between sequence entries")]
+    [DataRow("a:\n  - 1\n  # c\r\n  - 2\nb: 3", """{"a":[1,2],"b":3}""", DisplayName = "a comment in a nested sequence")]
+    [DataRow("a: # c\r  b: 1\r", """{"a":{"b":1}}""", DisplayName = "a comment after a value indicator, CR")]
+    [DataRow("a: 'x' # c\rb: 2", """{"a":"x","b":2}""", DisplayName = "a comment after a quoted scalar, CR")]
+    public void Parse_WhenBlankAndCommentLinesSeparateEntries_ShouldKeepEachEntryAtItsIndentation(string yaml, string expected)
+    {
+        using var document = YamlDocument.Parse(yaml);
+
+        Assert.AreEqual(expected, ToJson(document.RootElement));
+    }
+
+    /// <summary>
+    /// Verifies that a tab in the indentation of a content line after blank and comment lines is reported at the first
+    /// tab of that indentation, with its line, column and offset.
+    /// </summary>
+    /// <param name="yaml">A document whose entry after a blank or comment line is indented with a tab.</param>
+    /// <param name="line">The line of the first tab.</param>
+    /// <param name="column">The column of the first tab.</param>
+    /// <param name="offset">The byte offset of the first tab.</param>
+    [TestMethod]
+    [DataRow("a:\n\n \t b: 1\n", 3, 2, 5, DisplayName = "a space, a tab and a space, LF")]
+    [DataRow("a:\r\n\r\n \t b: 1\r\n", 3, 2, 7, DisplayName = "a space, a tab and a space, CRLF")]
+    [DataRow("a:\n\t\tb: 1\n", 2, 1, 3, DisplayName = "two tabs")]
+    [DataRow("a:\r# c\r\t b: 1\r", 3, 1, 7, DisplayName = "a tab after a comment line, CR")]
+    public void Parse_WhenTabIndentsContentAfterBlankLines_ShouldReportTheFirstTab(string yaml, int line, int column, int offset)
+    {
+        var ex = Assert.ThrowsExactly<YamlFormatException>(() =>
+        {
+            using var document = YamlDocument.Parse(yaml);
+        });
+
+        Assert.AreEqual(line, ex.LineNumber, "LineNumber");
+        Assert.AreEqual(column, ex.ColumnNumber, "ColumnNumber");
+        Assert.AreEqual(offset, ex.Offset, "Offset");
+    }
+
     /// <summary>Verifies that a leading document-start marker is accepted.</summary>
     [TestMethod]
     public void Parse_WhenDocumentStartMarker_ShouldParseBody()

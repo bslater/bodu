@@ -138,6 +138,36 @@ public sealed partial class Utf8TomlReaderTests
     }
 
     /// <summary>
+    /// Verifies that a state captured inside an inline table nested in an array does not change when the reader it was
+    /// taken from reads on, past the table's end and into an array at the same depth, so a reader resumed from it reads
+    /// the rest of the inline table as such.
+    /// </summary>
+    [TestMethod]
+    public void CurrentState_WhenTheReaderReadsOnAfterTheCapture_ShouldResumeAsCaptured()
+    {
+        byte[] doc = Encoding.UTF8.GetBytes("a = [{x = 1}, [2]]\n");
+        var reader = new Utf8TomlReader(doc, isFinalBlock: false, new TomlReaderState());
+        while (reader.Read() && reader.TokenType != TomlTokenType.StartInlineTable)
+        {
+        }
+
+        TomlReaderState captured = reader.CurrentState;
+        int consumed = (int)reader.BytesConsumed;
+        while (reader.Read())
+        {
+        }
+
+        var resumed = new Utf8TomlReader(doc.AsSpan(consumed), isFinalBlock: true, captured);
+        var tokens = new List<TomlTokenType>();
+        while (resumed.Read())
+            tokens.Add(resumed.TokenType);
+
+        CollectionAssert.AreEqual(
+            new[] { TomlTokenType.Key, TomlTokenType.Integer, TomlTokenType.EndInlineTable, TomlTokenType.StartArray, TomlTokenType.Integer, TomlTokenType.EndArray, TomlTokenType.EndArray },
+            tokens);
+    }
+
+    /// <summary>
     /// Verifies that a truncated final block still raises <see cref="TomlFormatException" /> from
     /// <see cref="Utf8TomlReader.Read" />, exactly as a single-block read does.
     /// </summary>

@@ -1,10 +1,16 @@
-// ---------------------------------------------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------------------------------------------
 // <copyright file="SerializerEngine.cs" company="Bodu Pty. Ltd.">
 // Copyright (c) Bodu Pty. Ltd. All rights reserved.
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+#if BENCODE
+using Bodu.Text.Bencode.Serialization.Converters;
+#elif TOML
+using Bodu.Text.Toml.Serialization.Converters;
+#endif
 
 #if BENCODE
 namespace Bodu.Text.Bencode.Serialization;
@@ -20,6 +26,8 @@ namespace Bodu.Text.Toml.Serialization;
 /// This type is the bridge the format's serializer facade calls once it has built a reader over the source bytes or a
 /// writer over its output.
 /// </remarks>
+[RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
 internal static class SerializerEngine
 {
     /// <summary>
@@ -38,16 +46,44 @@ internal static class SerializerEngine
 
         options.MakeReadOnly();
 
+#if TOML
+        // The write state and the writer's own state are taken from per-thread caches, so a write allocates neither
+        // once the thread has written a document, and both are handed back however the write ends: the write stack
+        // cleared of the path, the references in progress and the failure, and the writer's state of the document and
+        // the destination. The writer is the one the serializer constructed for this write, which nothing else holds.
+        FormatWriteStack state = FormatWriteStack.Rent();
+        try
+        {
+            // The converters record a failure (an over-deep graph, or a reference cycle) cooperatively and unwind
+            // through returns; the single recorded failure is thrown once here, at the shallow root boundary, rather
+            // than from the deepest recursive frame.
+            writer.BeginSerialization(state);
+
+            FormatConverter converter = options.GetRootConverter(typeof(T));
+            if (converter is TomlConverter<T> typed)
+                typed.WriteValue(writer, value, options);
+            else
+                converter.WriteAsObject(writer, value, options);
+
+            state.ThrowIfFailed();
+        }
+        finally
+        {
+            writer.EndSerialization();
+            FormatWriteStack.Return(state);
+        }
+#else
         // Attach the serializer write state so the converters record a failure (an over-deep graph, or whatever else
         // the format's write stack detects) cooperatively and unwind through returns; the single recorded failure is
         // thrown once here, at the shallow root boundary, rather than from the deepest recursive frame.
         var state = new FormatWriteStack();
         writer.AttachWriteStack(state);
 
-        FormatConverter converter = options.GetConverter(typeof(T));
+        FormatConverter converter = options.GetRootConverter(typeof(T));
         converter.WriteAsObject(writer, value, options);
 
         state.ThrowIfFailed();
+#endif
     }
 
     /// <summary>
@@ -73,6 +109,9 @@ internal static class SerializerEngine
         if (!reader.Read())
             throw new FormatSerializationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_UnexpectedEndOfInput, typeof(T)));
 
-        return (T)converter.ReadAsObject(ref reader, typeof(T), options)!;
+        // A converter of the declared type itself reads the value typed, so a value type is not boxed; any other reads it
+        // as an object, and the value it returns is cast to the declared type, or reported as the root value's conversion
+        // failure, as a member's, element's or entry's is.
+        return new TypedConverter<T>(converter).Read(ref reader, options);
     }
 }

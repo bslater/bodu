@@ -150,6 +150,47 @@ public partial class TomlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that, under case-insensitive matching, a key that matches its member and whose value cannot be read is
+    /// reported with the key as the document spells it rather than as the member's wire name.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenCaseInsensitiveKeyMatchesAndItsValueFails_ShouldReportTheKeyAsSpelled()
+    {
+        var options = new TomlSerializerOptions { PropertyNameCaseInsensitive = true };
+
+        TomlSerializationException ex = Assert.ThrowsExactly<TomlSerializationException>(() =>
+        {
+            _ = TomlSerializer.Deserialize<CaseInsensitiveModel>("vALUE = \"x\"\n", options);
+        });
+
+        Assert.AreEqual("vALUE", ex.Path);
+    }
+
+    /// <summary>
+    /// Verifies that a member two keys bind under case-insensitive matching is rejected with the second key as the
+    /// document spells it, again when the document is read a second time and the lookup expects the member to follow
+    /// itself.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenKeyBindsSameMemberTwiceInASecondRead_ShouldReportTheSecondKeyAsSpelled()
+    {
+        var options = new TomlSerializerOptions { PropertyNameCaseInsensitive = true };
+        const string Toml = "VALUE = 1\nvalue = 2\n";
+
+        TomlSerializationException first = Assert.ThrowsExactly<TomlSerializationException>(() =>
+        {
+            _ = TomlSerializer.Deserialize<CaseInsensitiveModel>(Toml, options);
+        });
+        TomlSerializationException second = Assert.ThrowsExactly<TomlSerializationException>(() =>
+        {
+            _ = TomlSerializer.Deserialize<CaseInsensitiveModel>(Toml, options);
+        });
+
+        Assert.AreEqual("The property 'value' appears more than once.", first.Message);
+        Assert.AreEqual(first.Message, second.Message);
+    }
+
+    /// <summary>
     /// Verifies that constructing <see cref="PropertyNameAttribute" /> with a null name throws
     /// <see cref="ArgumentNullException" />, naming the <c>name</c> parameter.
     /// </summary>

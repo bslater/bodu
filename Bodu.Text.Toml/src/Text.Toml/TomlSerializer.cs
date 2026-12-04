@@ -10,6 +10,7 @@ using System.Globalization;
 using System.Text;
 using Bodu.Text.Toml.Reader;
 using Bodu.Text.Toml.Serialization;
+using Bodu.Text.Toml.Serialization.Converters;
 using Bodu.Text.Toml.Writer;
 
 namespace Bodu.Text.Toml;
@@ -60,6 +61,9 @@ public static class TomlSerializer
     /// <param name="value">The value to serialize.</param>
     /// <param name="options">The serializer options, or <see langword="null" /> to use the defaults.</param>
     /// <returns>The TOML representation of <paramref name="value" />.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when a string or key in the value contains an unpaired surrogate.
+    /// </exception>
     /// <exception cref="NotSupportedException">
     /// Thrown when no converter is configured for a type that is encountered.
     /// </exception>
@@ -84,6 +88,9 @@ public static class TomlSerializer
     /// <param name="options">The serializer options, or <see langword="null" /> to use the defaults.</param>
     /// <exception cref="ArgumentNullException">
     /// Thrown when <paramref name="destination" /> is <see langword="null" />.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when a string or key in the value contains an unpaired surrogate.
     /// </exception>
     /// <exception cref="NotSupportedException">
     /// Thrown when no converter is configured for a type that is encountered.
@@ -122,7 +129,11 @@ public static class TomlSerializer
     /// Thrown when <paramref name="destination" /> is <see langword="null" />.
     /// </exception>
     /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="destination" /> does not support writing.
+    /// Thrown when <paramref name="destination" /> does not support writing, or when a string or key in the value
+    /// contains an unpaired surrogate.
+    /// </exception>
+    /// <exception cref="NotSupportedException">
+    /// Thrown when no converter is configured for a type that is encountered.
     /// </exception>
     /// <exception cref="TomlSerializationException">
     /// Thrown when the value does not map to a table at the document root, or cannot be represented in TOML.
@@ -179,8 +190,24 @@ public static class TomlSerializer
     {
         TomlSerializerOptions effective = options ?? s_defaultOptions;
 
-        var reader = new TomlDocumentReader(utf8Toml, new TomlReaderOptions { SpecVersion = effective.SpecVersion, MaxDepth = effective.MaxDepth });
-        return SerializerEngine.Deserialize<T>(ref reader, effective);
+        // A type whose members are all scalars, read before with these options, is read straight from the lexer when
+        // the document is a list of key/value pairs; the flat read runs no caller code until the whole document has
+        // been read, and declines every document it cannot read as the row store would, which is then read below.
+        if (ObjectConverter<T>.TryDeserializeFlat(utf8Toml, effective, out T? flat))
+            return flat;
+
+        // The reader walks the parse's pooled buffers in place. What the binder keeps holds none of them - a document
+        // or element it materializes copies its value out of the read - so they go back to the pools when the value is
+        // bound, or when binding it fails.
+        var reader = new TomlDocumentReader(utf8Toml, new TomlReaderOptions { SpecVersion = effective.SpecVersion, MaxDepth = effective.MaxDepth }, recordKeyOffsets: false, pooled: true);
+        try
+        {
+            return SerializerEngine.Deserialize<T>(ref reader, effective);
+        }
+        finally
+        {
+            reader.Release();
+        }
     }
 
     /// <summary>
@@ -262,6 +289,8 @@ public static class TomlSerializer
     /// is checked here against the runtime value: a node whose root is a scalar or array is rejected, because a TOML
     /// document has no top-level scalar or array form.
     /// </remarks>
+    [RequiresUnreferencedCode(TomlTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(TomlTrimming.RequiresDynamicCodeMessage)]
     private static void RequireRootIsTable<T>(T value, TomlSerializerOptions options)
     {
         if (!options.RootMapsToTable(typeof(T)))

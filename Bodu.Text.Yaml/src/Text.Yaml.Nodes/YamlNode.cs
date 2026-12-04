@@ -7,6 +7,7 @@
 using System.Buffers;
 using System.Text;
 using Bodu.Text.Yaml.Document;
+using Bodu.Text.Yaml.Reader;
 using Bodu.Text.Yaml.Writer;
 
 namespace Bodu.Text.Yaml.Nodes;
@@ -116,6 +117,7 @@ public abstract class YamlNode
     /// Serializes the node tree to YAML text.
     /// </summary>
     /// <returns>The YAML representation of the node.</returns>
+    /// <exception cref="ArgumentException">A string or key in the node tree contains an unpaired surrogate.</exception>
     public string ToYamlString()
     {
         var buffer = new ArrayBufferWriter<byte>();
@@ -128,6 +130,7 @@ public abstract class YamlNode
     /// Writes this node to the given writer.
     /// </summary>
     /// <param name="writer">The writer to emit into.</param>
+    /// <exception cref="ArgumentException">A string or key in the node tree contains an unpaired surrogate.</exception>
     public abstract void WriteTo(Utf8YamlWriter writer);
 
     /// <summary>
@@ -161,7 +164,7 @@ public abstract class YamlNode
 
             case YamlTokenType.StartSequence:
             {
-                var array = new YamlArray();
+                var array = new YamlArray(reader.CurrentChildCount);
                 while (reader.Read() && reader.TokenType != YamlTokenType.EndSequence)
                     array.Add(ReadFrom(ref reader));
 
@@ -170,12 +173,12 @@ public abstract class YamlNode
 
             case YamlTokenType.StartMapping:
             {
-                var obj = new YamlObject();
+                var obj = new YamlObject(reader.CurrentChildCount);
                 while (reader.Read() && reader.TokenType != YamlTokenType.EndMapping)
                 {
                     string name = reader.GetString();
                     reader.Read();
-                    obj[name] = ReadFrom(ref reader);
+                    obj.AddParsed(name, ReadFrom(ref reader));
                 }
 
                 return obj;
@@ -191,33 +194,81 @@ public abstract class YamlNode
     /// </summary>
     /// <param name="element">The element to convert.</param>
     /// <returns>The corresponding mutable node, or <see langword="null" /> for a null scalar.</returns>
+    /// <remarks>
+    /// The tree is built from the document's rows, decoding each key through a cache that lives for the build, so that
+    /// a key the document repeats is held by one string in every mapping that names it.
+    /// </remarks>
     internal static YamlNode? FromElement(YamlElement element)
     {
-        switch (element.ValueKind)
+        YamlReaderStore store = element.Document.Store;
+        var keys = new KeyStringCache();
+        try
         {
-            case YamlValueKind.Null:
-                return null;
-            case YamlValueKind.Boolean:
-                return YamlValue.Create(element.GetBoolean());
-            case YamlValueKind.Integer:
-                return YamlValue.Create(element.GetInt64());
-            case YamlValueKind.Float:
-                return YamlValue.Create(element.GetDouble());
-            case YamlValueKind.String:
-                return YamlValue.Create(element.GetString());
-            case YamlValueKind.Sequence:
-                var array = new YamlArray();
-                foreach (YamlElement item in element.EnumerateSequence())
-                    array.Add(FromElement(item));
+            return FromRow(store, element.Index, keys);
+        }
+        finally
+        {
+            keys.Release();
+        }
+    }
+
+    /// <summary>
+    /// Builds a mutable node from a row of a parsed store, as the element over the row would be converted.
+    /// </summary>
+    /// <param name="store">The parsed store.</param>
+    /// <param name="index">The row index, which may be an alias row.</param>
+    /// <param name="keys">The cache through which the build decodes keys.</param>
+    /// <returns>The corresponding mutable node, or <see langword="null" /> for a null scalar.</returns>
+    /// <exception cref="InvalidOperationException">The row is not a scalar, a sequence or a mapping.</exception>
+    private static YamlNode? FromRow(YamlReaderStore store, int index, KeyStringCache keys)
+    {
+        ref YamlReaderRow row = ref store[index];
+        if (row.Kind == YamlReaderNodeKind.Alias && row.AliasTarget >= 0)
+            row = ref store[row.AliasTarget];
+
+        switch (row.Kind)
+        {
+            case YamlReaderNodeKind.Scalar:
+                switch (row.ValueKind)
+                {
+                    case YamlValueKind.Null:
+                        return null;
+                    case YamlValueKind.Boolean:
+                        return YamlValue.Create(row.AsBoolean());
+                    case YamlValueKind.Integer:
+                        return YamlValue.Create(row.AsInt64());
+                    case YamlValueKind.Float:
+                        return YamlValue.Create(row.AsDouble());
+                    case YamlValueKind.String:
+                        return YamlValue.Create(store.GetString(row.GetText()));
+                }
+
+                break;
+
+            case YamlReaderNodeKind.Sequence:
+                var array = new YamlArray(row.ChildCount);
+                for (int child = row.FirstChild; child >= 0; child = store[child].NextSibling)
+                    array.Add(FromRow(store, child, keys));
 
                 return array;
-            default:
-                var obj = new YamlObject();
-                foreach (YamlProperty pair in element.EnumerateMapping())
-                    obj[pair.Name] = FromElement(pair.Value);
+
+            case YamlReaderNodeKind.Mapping:
+                var obj = new YamlObject(row.ChildCount);
+                for (int child = row.FirstChild; child >= 0; child = store[child].NextSibling)
+                {
+                    string key = keys.GetString(store.GetSpan(store[child].GetKey()));
+                    obj.AddParsed(key, FromRow(store, child, keys));
+                }
 
                 return obj;
+
+            default:
+                // An unresolved alias reads as null, as its element's value kind does.
+                return null;
         }
+
+        // A scalar of no value kind is read as a mapping, which it is not.
+        throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_YamlValueKind);
     }
 
     /// <summary>

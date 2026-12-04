@@ -3,23 +3,19 @@
 Forward-looking plan for the **Bodu** C# utility library. Pairs with
 [`CLAUDE.md`](CLAUDE.md) (repository conventions for contributors).
 
-*Last updated: 2026-10-14. Bodu 1.0.0 shipped on 2026-09-24, after the
+*Last updated: 2026-11-28. Bodu 1.0.0 shipped on 2026-09-24, after the
 0.5.0, 0.6.0 and 0.7.0 waves put 56 packages on nuget.org;
 `Bodu.Security.Cryptography` 1.1.0 and 1.2.0, `Bodu.Core` 1.0.1 and
-`Bodu.Globalization.Calendar` 1.0.1 followed out of band. Next is 1.3.0:
-every Stable package ships at 1.3.0, ten of them promoted from the
-preview stream, and the three Experimental exchange-rate providers still
-published ship at 0.7.2.
-Since the previous revision (2026-08-19): the `.pst` mail-store reader
-landed, with ANSI stores and a hardening pass; the `Bodu.IO.Biff` codec
-arrived beneath a `.xls` reader that now reads BIFF5 too; the .NET
-projects multi-target `net8.0;net10.0`; the packages version in a
-Stable and a Preview stream, each validated against its own last
-release; the cryptography performance plans were carried out; the
-calendar value sets replaced `WeekPattern`; recurrence gained sub-daily
-rules, the Quartz cron tokens and point queries that start where the
-query does; and eleven structured-format readers were held to other
-libraries' release-note fixes. The detail is in git and the release
+`Bodu.Globalization.Calendar` 1.0.1 followed out of band, and 1.3.0, on
+2026-10-16, brought every Stable package back to one version. Next is
+1.4.0, a minor release of the Stable stream with fixes and additions;
+the Preview stream stays at 0.7.2.
+Since the previous revision (2026-10-14): 1.3.0 shipped; CI builds and
+tests on Windows beside Linux, and consumes the real-signed packages
+before a release publishes them; the coverage ratchet fails the run that
+breaches it; a sweep of the readers of ASCII text found several that
+accepted characters outside ASCII; and five additions joined those
+fixes, making the release 1.4.0. The detail is in git and the release
 notes.*
 
 ## How to read this
@@ -256,8 +252,142 @@ proposals can be closed quickly.
 
 ## Active focus
 
-The focus is the 1.3.0 release, and everything planned for it has
-landed on master:
+**1.4.0.** A minor release of the Stable stream that removes and
+changes no public API. Its fixes:
+
+- **Look-alike letters in ASCII grammars.** .NET's invariant casing maps
+  U+017F LATIN SMALL LETTER LONG S to `S` and U+212A KELVIN SIGN to `k`,
+  the only two characters outside ASCII that it maps into ASCII, and the
+  readers that changed case through it accepted them: Bech32 and the
+  encoding registry's names (#1384), Crockford32 (#1386), the cron, RRULE
+  weekday and duration parsers (#1387), the calendar value sets' masks
+  and formats (#1388), the lenient financial JSON converters (#1389) and
+  the regional calendar data packs (#1390). Each now changes the case of the
+  ASCII letters alone. The YAML reader accepted any Unicode letter or
+  digit in a `%TAG` handle, where YAML 1.2 allows ASCII ones (#1391).
+- **A territory's cached year, kept to its own territory.** The calendar
+  cache keyed a year by the territory trimmed and upper-cased but computed
+  it for the caller's text, so one request for `" SE"` or a look-alike
+  could empty Sweden's cached year for every later caller. The decorator
+  now resolves and caches one normalized form, and never caches a
+  territory outside ASCII (#1392).
+- **Base62's decoded-length bound.** `Base62.GetMaxDecodedLength`
+  returned about three-quarters of the character count, too small for
+  text that leads with `0` digits (#1393).
+- **Messages and exception types.** `Bech32.DecodeToBytes` names a data
+  part that does not convert to whole bytes (#1385), and the calendar
+  plugin loader reports every type it cannot create as
+  `PluginActivationException` (#1369). `YamlElement`'s indexer and
+  `Utf8YamlWriter.WritePropertyName` name the parameter they reject
+  (#1397, #1410). The TOML, Bencode and YAML serializers report a value
+  that a converter returns as another type than the one it reads, or as
+  null for a value type at the root or in a collection, as their
+  serialization exception, positioned and, in TOML and YAML, with its
+  path, where TOML and Bencode let an `InvalidCastException` or a
+  `NullReferenceException` escape, and YAML let them escape at the root
+  and for a null element or entry and reported a member's failure as
+  the root value's (#1401, #1412).
+- **Documentation that disagreed with the code.** The TOML serializer
+  and node writers, and YAML's node writers, document the
+  `ArgumentException` they throw for a string or key that holds an
+  unpaired surrogate (#1396), and `TomlObject.Keys` is documented as the
+  live view it is, where it was called a snapshot (#1403).
+- **A captured TOML reader state.** `Utf8TomlReader.CurrentState` handed
+  the state the reader's own container stack, which the reader kept
+  writing to, so a state captured inside a nested container changed as
+  the reader read on, and a reader resumed from it failed (#1402).
+- **Copies of the Bencode and YAML readers.** A copy of
+  `Utf8BencodeReader` or `Utf8YamlReader` shared the reader's record of
+  its open containers, so reading the copy moved the reader it was
+  copied from. Each copy now holds that record itself and reads on its
+  own, as a copy of `Utf8JsonReader` does (#1398).
+- **YAML's 32-bit escapes past `7FFFFFFF`.** The reader read a `\U`
+  escape from `\U80000000` to `\UFFFFFFFF` as the character of its
+  lowest byte, where it rejected `\U7FFFFFFF`; it now rejects every
+  escape that names no Unicode character (#1405).
+- **A colon at the end of a YAML value.** The reader read `a: b:` as
+  the string `b:`, and a continuation line that ended in a colon as
+  part of the value, where YAML 1.2 makes a colon before a line break a
+  value indicator, as it makes one before a space. It now rejects both,
+  as it rejected `a: b: c` (#1406).
+- **`BigDecimal`'s scale, bounded both ways.** A negative scale was
+  limited to -1,000,000 but a positive one was not, so text such as
+  `1E-2147483647` parsed to a value whose formatting threw and whose
+  rounding and arithmetic computed a power of ten of that size. The
+  canonical scale is now at most 1,000,000: the constructor, parsing,
+  `Multiply`, `Pow`, `Divide` and the JSON converter reject a larger one
+  (#1408).
+- **`BigDecimal`'s trailing zeros, found at once.** Normalizing took
+  them off one division by ten at a time, a pass over the whole value for
+  each, so a value of a million digits ending mostly in zeros took
+  minutes. They are now counted as factors of two and five, and parsing
+  takes them off the text (#1409).
+
+Its additions, each on an existing type or beside one:
+
+- **Monetary contexts from configuration.** `FinancialOptions` carries a
+  default monetary context and named ones, and the new
+  `IMonetaryContextResolver` follows `IOptionsMonitor<FinancialOptions>`,
+  so a configuration reload changes them without a restart.
+- **UTF-8, buffer-writer and `Guid` overloads for `Base45` and
+  `Base62`**, the shapes the rest of the `IBinaryEncoding` family has.
+- **Positions on calendar diagnostics.**
+  `NotableDateValidationDiagnostic` carries the line and position of the
+  XML text it concerns.
+- **Block reads for the line formats.** `DelimitedReaderState`,
+  `DotEnvReaderState` and `IniReaderState` let the three token readers
+  resume across input blocks, as `TomlReaderState` lets `Utf8TomlReader`.
+- **AOT declarations.** `Bodu.IO.Compound`, `Bodu.Text.Encoding`,
+  `Bodu.Text.Toml`, `Bodu.Text.Bencode` and `Bodu.Text.Yaml` declare
+  `IsAotCompatible`, so the trim and AOT analyzers check them; the shared
+  converter engine annotates its reflection where it happens.
+
+Its speed-ups, none of which changes a result, an error or a byte of
+output except through a destination that returns shorter spans than it
+was asked for:
+
+- **TOML, YAML and Bencode.** The shared converter engine reads an
+  object's members, typed, into buffers kept per thread and assigns them
+  through one compiled delegate per type, writes them through typed
+  accessors, and matches each key on its UTF-8 bytes, as Bencode and TOML
+  match enumeration names; arrays and lists are sized from the element
+  count the reader already holds. The writers keep their state per
+  thread and render straight to UTF-8, a YAML line or TOML level in
+  place, and Bencode writes a dictionary's keys in order where it can
+  rather than sorting them, so a serializer write allocates nothing. The
+  document models hold their rows unmanaged in reused stores and decode a
+  string or key when it is read, each distinct key once a parse, and the
+  readers scan runs of plain bytes, comments, flow scalars, TOML keys and
+  strings, and Bencode lengths and integers in one pass. YAML reads a
+  document of block mappings and sequences in one pass in front of its
+  general parser, with plain and one-line quoted scalars, comments,
+  document markers, empty collections, and LF or CRLF line breaks; TOML
+  reads a document of plain key/value pairs straight into an object
+  whose members are built-in scalars, and builds its node tree straight
+  from its rows; and both read their commonest numbers and dates by
+  exact fast paths that leave every other spelling to the general code.
+  Code the three formats repeated (the object, collection and dictionary
+  converters' binding, the public converter bases, the write stack, the
+  Bencode and TOML document enumerators and node array, and the TOML and
+  YAML key cache) moved into `Bodu.Text.Serialization/shared/`.
+- **DotEnv, INI and Delimited.** Typed scalar codecs and member
+  accessors replace the string round trips and reflection, keys are
+  matched on their UTF-8 bytes, and records bind from byte ranges, so a
+  write allocates nothing and a read allocates little beyond its result.
+  A simple DotEnv or INI entry is read in one pass, plain numbers,
+  Booleans and enumeration names without the BCL parsers, and round-trip
+  dates and times by an exact parser before the lenient one.
+- **The Numerics and Financial JSON converters** match property names
+  and parse numbers, compact forms and dates on their tokens' UTF-8 in
+  place, and write without intermediate strings, through token helpers
+  both packages compile from `shared/Serialization.Json/`.
+
+**1.5.0.** The additive items the per-project sections list, foremost
+packaging `Bodu.Text.Formats.Generators`, deciding whether to publish
+the calendar toolchain, and the AOT-compatibility declarations that
+remain under *AOT and trim readiness*.
+
+**1.3.0, shipped.** Everything planned for it landed:
 
 **Release-note fix catalogues.** Each structured-format reader is held
 to the defect fixes that comparable libraries list in their release
@@ -490,8 +620,10 @@ Forward-looking:
 
 - **Audit `Base*.Utf8.cs` writer parity.** Confirm every encoder's UTF-8
   span surface has full `IUtf8SpanFormattable`-style parity with the
-  char paths: `Base16`, `Base32`, `Base58`, `Base64` and `Base85` carry
-  `Utf8` partials, while `Base45`, `Base62` and `Bech32` have none.
+  char paths. Every encoder of the `IBinaryEncoding` family carries a
+  `Utf8` partial from 1.4.0, when `Base45` and `Base62` gained theirs;
+  `Bech32`, whose text carries a human-readable part and a checksum,
+  has none, as `Base58Check` has none.
 - **Reversible short-ID encodings (Sqids / the Hashids successor).**
   Heavily used independently-built functionality with no BCL equivalent;
   fits this project's alphabet-transform focus and the check-digit
@@ -505,17 +637,20 @@ Current state: Stable; first shipped at 0.5.0. The shared core of the six
 `System.Text.Json`-shaped text serializers: the compiled attribute family,
 the ignore / creation / unmapped-member / naming enums, the serialization
 callback interfaces and the naming policies, plus the source the format
-packages compile in. `shared/**` (the metadata resolver and converter
-engine) compiles into Bencode, TOML and YAML under their format symbols;
-the line formats compile every file of `flat/src/` as-is
-(`InvariantScalarCodec`, `FlatScalarKind`, `FlatMemberDescriptor`,
-`FlatMemberDiscovery`, `FlatMemberCache`, `FlatBinding`, `Utf8LineCursor`
-and `Utf8OutputSink`), and their test projects one
-copy of `flat/test/`. For
+packages compile in. `shared/**` (the metadata resolver, the converter
+engine and the public converter bases, and in `shared/Dom/` the node
+array and document enumerators Bencode and TOML share and the key cache
+TOML and YAML share) compiles into Bencode, TOML and YAML under their
+format symbols; the line formats compile every file of `flat/src/` as-is
+(`InvariantScalarCodec`, `FlatScalarKind`, `FlatScalarCodec<T>`,
+`FlatMemberAccessor<T>`, `FlatNameLookup`, `FlatMemberDescriptor`,
+`FlatMemberDiscovery`, `FlatMemberCache`, `FlatBinding`,
+`RoundTripDateTimeParser`, `Utf8LineCursor` and `Utf8OutputSink`), and
+their test projects one copy of `flat/test/`. For
 1.3.0 the shared binding's handling of `[Include]` and
-`ObjectCreationHandling.Populate` was fixed.
-
-No open items recorded.
+`ObjectCreationHandling.Populate` was fixed; for 1.4.0 the engine, the
+readers, the writers and the document models were made faster without
+changing a result.
 
 ### `Bodu.Text.Bencode`
 
@@ -636,7 +771,10 @@ three. Reflection-free binding is in place: the
 implementations for `[DelimitedRecord]` / `[IniSection]` partial POCOs,
 consumed by the factory overloads on `DelimitedSerializer` /
 `IniSerializer` without `RequiresUnreferencedCode` or
-`RequiresDynamicCode`.
+`RequiresDynamicCode`. From 1.4.0 the three token readers also resume
+across input blocks through the public `DelimitedReaderState`,
+`DotEnvReaderState` and `IniReaderState`, as `Utf8TomlReader` does
+through `TomlReaderState`.
 
 Forward-looking:
 
@@ -644,10 +782,6 @@ Forward-looking:
   icon/hero artwork, release-manifest entry). Wave 2 shipped without it:
   the project is still `IsPackable=false`, so its factories reach only
   consumers who reference the project directly.
-- **Resumable reader states** (`*ReaderState`) as public API, so
-  consumers can drive their own segment loops, as `TomlReaderState`
-  already allows; the serializers' incremental surfaces keep the
-  segment-accumulation logic internal.
 
 ### `Bodu.Text.Configuration`
 
@@ -798,9 +932,12 @@ Current state: Stable; first shipped at 0.6.0. `IServiceCollection`
 extensions declared in the `Bodu.Financial` namespace -
 `AddFinancialService`, the `IFinancialServiceBuilder` chain,
 `UseCurrencyResolution`, `FinancialOptions`, named monetary contexts.
+From 1.4.0 `FinancialOptions` binds a default monetary context and named
+ones from configuration, and `IMonetaryContextResolver` follows
+`IOptionsMonitor<FinancialOptions>`, keeping the last valid contexts
+when a reload is invalid.
 
-- **Add `IOptionsMonitor<FinancialOptions>` rebuild support** so
-  rounding/context config changes propagate without a restart.
+No open items recorded.
 
 ### `Bodu.Financial.ExchangeRates.*` *(provider + caching family)*
 
@@ -1103,13 +1240,10 @@ the canonical loader. `Validate()` / `TryBuild(...)` and the loader's
 throwing, `SaveBinary` writes the sealed `.bcal` form, and the round-trip
 guarantees between builder output, the loader and the JSON subset are
 documented in `docs/guides/calendar/round-trip-guarantees.md`, each pinned
-by a named test.
+by a named test. From 1.4.0 a diagnostic about a document loaded from XML
+text also carries the line and position of what it concerns.
 
-Forward-looking:
-
-- **Source locations on diagnostics** - the remaining nicety from the
-  lint item: `NotableDateValidationDiagnostic` carries a severity, a
-  code and a message, but no position.
+No open items recorded.
 
 ### `Bodu.Globalization.Calendar.Tool` / `Bodu.Globalization.Calendar.Build`
 
@@ -1557,11 +1691,19 @@ Current state:
 
 - **Declared AOT-compatible** (`IsAotCompatible`, so the trim and AOT
   analyzers run on every build): `Bodu.Core`, `Bodu.Collections`,
-  `Bodu.Collections.Concurrent`, `Bodu.IO.Hashing`,
-  `Bodu.Security.Cryptography`, `Bodu.Numerics`,
+  `Bodu.Collections.Concurrent`, `Bodu.IO.Hashing`, `Bodu.IO.Compound`,
+  `Bodu.Text.Encoding`, `Bodu.Text.Toml`, `Bodu.Text.Bencode`,
+  `Bodu.Text.Yaml`, `Bodu.Security.Cryptography`, `Bodu.Numerics`,
   `Bodu.Numerics.Serialization.Json`,
   `Bodu.Financial.Serialization.Json`, and
-  `Bodu.Globalization.Recurrence`.
+  `Bodu.Globalization.Recurrence`. `Bodu.IO.Compound`,
+  `Bodu.Text.Encoding` and the three serializers were declared for
+  1.4.0; for the serializers that meant annotating the shared converter
+  engine where it reflects: its built-in converters, factories and
+  metadata carry `[RequiresUnreferencedCode]` and `[RequiresDynamicCode]`,
+  which only the already-annotated serializer entry points reach, and the
+  collection, dictionary and enumeration converters annotate the members
+  they create or read.
 - **Verified by a NativeAOT smoke app:** `Bodu.Numerics/aot`, published
   and run by the `numerics-aot-smoke` workflow, the only such app. It
   surfaced that `Fraction<T>`'s bounded-type probe used
@@ -1582,10 +1724,11 @@ Current state:
 
 Target state:
 
-- **Declare the AOT-clean packages that do not yet say so:**
-  `Bodu.IO.Compound`, `Bodu.Text.Encoding`, and the token readers and
-  writers of the text libraries, which are reflection-free on the token
-  path.
+- **Declare the text libraries:** their token readers and writers are
+  reflection-free, but the flag covers a whole assembly, and turning it on
+  for TOML, Bencode and YAML reports the shared converter engine's
+  reflection, which needs trimming annotations threaded through it first.
+  `Bodu.IO.Compound` and `Bodu.Text.Encoding` were declared for 1.4.0.
 - **AOT-clean with work:** the `Bodu.Text.Delimited` / `.Ini`
   `*Serializer` reflection binders have a reflection-free escape hatch
   in the `Bodu.Text.Formats.Generators` factories and the serializer

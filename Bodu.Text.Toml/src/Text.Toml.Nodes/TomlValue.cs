@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Bodu.Text.Toml.Serialization.Converters;
 using Bodu.Text.Toml.Writer;
 
@@ -38,19 +39,61 @@ public sealed class TomlValue
     /// <summary>The kind of scalar this value holds.</summary>
     private readonly TomlValueKind _kind;
 
-    /// <summary>The boxed scalar payload, whose runtime type matches <see cref="_kind" />.</summary>
-    private readonly object _value;
+    /// <summary>The offset from UTC, in minutes, of an offset date-time value; zero for every other kind.</summary>
+    private readonly short _offsetMinutes;
+
+    /// <summary>The text of a string value; <see langword="null" /> for every other kind.</summary>
+    private readonly string? _text;
+
+    /// <summary>The payload of every kind but a string, held without boxing: the integer itself, the bits of a float, one or zero for a Boolean, the clock ticks of an offset date-time (its offset is <see cref="_offsetMinutes" />), the whole <see cref="DateTime" /> of a local date-time, kind and daylight-saving flag included, the day number of a local date, and the ticks of a local time.</summary>
+    private readonly long _bits;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="TomlValue" /> class holding the supplied boxed scalar.
+    /// Initializes a new instance of the <see cref="TomlValue" /> class holding the supplied payload.
     /// </summary>
     /// <param name="kind">The scalar kind.</param>
-    /// <param name="value">The boxed scalar payload.</param>
-    private TomlValue(TomlValueKind kind, object value)
+    /// <param name="text">The text of a string value; <see langword="null" /> for every other kind.</param>
+    /// <param name="bits">The payload of every kind but a string, as <see cref="_bits" /> describes it.</param>
+    /// <param name="offsetMinutes">
+    /// The offset of an offset date-time value, in minutes; zero for every other kind.
+    /// </param>
+    private TomlValue(TomlValueKind kind, string? text, long bits, short offsetMinutes)
     {
         _kind = kind;
-        _value = value;
+        _text = text;
+        _bits = bits;
+        _offsetMinutes = offsetMinutes;
     }
+
+    /// <summary>
+    /// Gets the value of a float.
+    /// </summary>
+    /// <value>The <see cref="double" /> whose bits <see cref="_bits" /> holds.</value>
+    private double FloatValue =>
+        BitConverter.Int64BitsToDouble(_bits);
+
+    /// <summary>
+    /// Gets the value of a local date-time.
+    /// </summary>
+    /// <value>The <see cref="DateTime" /> whose 64 bits <see cref="_bits" /> holds, with its kind.</value>
+    private DateTime LocalDateTimeValue
+    {
+        get
+        {
+            long bits = _bits;
+            return Unsafe.As<long, DateTime>(ref bits);
+        }
+    }
+
+    /// <summary>
+    /// Gets the value of an offset date-time.
+    /// </summary>
+    /// <value>
+    /// The <see cref="DateTimeOffset" /> of the clock ticks <see cref="_bits" /> and the offset
+    /// <see cref="_offsetMinutes" />.
+    /// </value>
+    private DateTimeOffset OffsetDateTimeValue =>
+        new(_bits, new TimeSpan(_offsetMinutes * TimeSpan.TicksPerMinute));
 
     /// <summary>
     /// Creates a <see cref="TomlValue" /> holding the supplied string.
@@ -63,7 +106,7 @@ public sealed class TomlValue
     public static TomlValue Create(string value)
     {
         ThrowHelper.ThrowIfNull(value);
-        return new TomlValue(TomlValueKind.String, value);
+        return new TomlValue(TomlValueKind.String, value, 0, 0);
     }
 
     /// <summary>
@@ -72,7 +115,7 @@ public sealed class TomlValue
     /// <param name="value">The integer value.</param>
     /// <returns>A new integer-valued node.</returns>
     public static TomlValue Create(long value) =>
-        new(TomlValueKind.Integer, value);
+        new(TomlValueKind.Integer, null, value, 0);
 
     /// <summary>
     /// Creates a <see cref="TomlValue" /> holding the supplied 32-bit integer.
@@ -88,7 +131,7 @@ public sealed class TomlValue
     /// <param name="value">The floating-point value.</param>
     /// <returns>A new floating-point node.</returns>
     public static TomlValue Create(double value) =>
-        new(TomlValueKind.Float, value);
+        new(TomlValueKind.Float, null, BitConverter.DoubleToInt64Bits(value), 0);
 
     /// <summary>
     /// Creates a <see cref="TomlValue" /> holding the supplied Boolean value.
@@ -96,7 +139,7 @@ public sealed class TomlValue
     /// <param name="value">The Boolean value.</param>
     /// <returns>A new Boolean node.</returns>
     public static TomlValue Create(bool value) =>
-        new(TomlValueKind.Boolean, value);
+        new(TomlValueKind.Boolean, null, value ? 1 : 0, 0);
 
     /// <summary>
     /// Creates a <see cref="TomlValue" /> holding the supplied offset date-time value.
@@ -104,7 +147,7 @@ public sealed class TomlValue
     /// <param name="value">The offset date-time value.</param>
     /// <returns>A new offset-date-time node.</returns>
     public static TomlValue Create(DateTimeOffset value) =>
-        new(TomlValueKind.OffsetDateTime, value);
+        new(TomlValueKind.OffsetDateTime, null, value.Ticks, (short)(value.Offset.Ticks / TimeSpan.TicksPerMinute));
 
     /// <summary>
     /// Creates a <see cref="TomlValue" /> holding the supplied local date-time value.
@@ -112,7 +155,7 @@ public sealed class TomlValue
     /// <param name="value">The local date-time value.</param>
     /// <returns>A new local-date-time node.</returns>
     public static TomlValue Create(DateTime value) =>
-        new(TomlValueKind.LocalDateTime, value);
+        new(TomlValueKind.LocalDateTime, null, Unsafe.As<DateTime, long>(ref value), 0);
 
     /// <summary>
     /// Creates a <see cref="TomlValue" /> holding the supplied local date value.
@@ -120,7 +163,7 @@ public sealed class TomlValue
     /// <param name="value">The local date value.</param>
     /// <returns>A new local-date node.</returns>
     public static TomlValue Create(DateOnly value) =>
-        new(TomlValueKind.LocalDate, value);
+        new(TomlValueKind.LocalDate, null, value.DayNumber, 0);
 
     /// <summary>
     /// Creates a <see cref="TomlValue" /> holding the supplied local time value.
@@ -128,7 +171,7 @@ public sealed class TomlValue
     /// <param name="value">The local time value.</param>
     /// <returns>A new local-time node.</returns>
     public static TomlValue Create(TimeOnly value) =>
-        new(TomlValueKind.LocalTime, value);
+        new(TomlValueKind.LocalTime, null, value.Ticks, 0);
 
     /// <inheritdoc />
     public override TomlValueKind GetValueKind() =>
@@ -173,17 +216,50 @@ public sealed class TomlValue
     /// </remarks>
     public bool TryGetValue<T>(out T value)
     {
-        if (_kind == TomlValueKind.Integer)
-            return TryGetInteger(out value);
-
-        if (_kind == TomlValueKind.Float && typeof(T) == typeof(float))
+        // Each kind's own type is read without boxing; any other type - object, an interface, a nullable type - is
+        // tested against the value boxed, as the stored type would be.
+        switch (_kind)
         {
-            bool narrowed = FloatNarrowing.TryNarrow((double)_value, out float single);
-            value = (T)(object)single;
-            return narrowed;
+            case TomlValueKind.Integer:
+                return TryGetInteger(out value);
+
+            case TomlValueKind.Float when typeof(T) == typeof(float):
+            {
+                bool narrowed = FloatNarrowing.TryNarrow(FloatValue, out float single);
+                value = (T)(object)single;
+                return narrowed;
+            }
+
+            case TomlValueKind.Float when typeof(T) == typeof(double):
+                value = (T)(object)FloatValue;
+                return true;
+
+            case TomlValueKind.String when typeof(T) == typeof(string):
+                value = (T)(object)_text!;
+                return true;
+
+            case TomlValueKind.Boolean when typeof(T) == typeof(bool):
+                value = (T)(object)(_bits != 0);
+                return true;
+
+            case TomlValueKind.OffsetDateTime when typeof(T) == typeof(DateTimeOffset):
+                value = (T)(object)OffsetDateTimeValue;
+                return true;
+
+            case TomlValueKind.LocalDateTime when typeof(T) == typeof(DateTime):
+                value = (T)(object)LocalDateTimeValue;
+                return true;
+
+            case TomlValueKind.LocalDate when typeof(T) == typeof(DateOnly):
+                value = (T)(object)DateOnly.FromDayNumber((int)_bits);
+                return true;
+
+            case TomlValueKind.LocalTime when typeof(T) == typeof(TimeOnly):
+                value = (T)(object)new TimeOnly(_bits);
+                return true;
         }
 
-        if (_value is T typed)
+        if (ToObject() is T typed)
         {
             value = typed;
             return true;
@@ -199,55 +275,55 @@ public sealed class TomlValue
         switch (_kind)
         {
             case TomlValueKind.String:
-                writer.WriteString((string)_value);
+                writer.WriteString(_text!);
                 break;
 
             case TomlValueKind.Integer:
-                writer.WriteInteger((long)_value);
+                writer.WriteInteger(_bits);
                 break;
 
             case TomlValueKind.Float:
-                writer.WriteFloat((double)_value);
+                writer.WriteFloat(FloatValue);
                 break;
 
             case TomlValueKind.Boolean:
-                writer.WriteBoolean((bool)_value);
+                writer.WriteBoolean(_bits != 0);
                 break;
 
             case TomlValueKind.OffsetDateTime:
-                writer.WriteOffsetDateTime((DateTimeOffset)_value);
+                writer.WriteOffsetDateTime(OffsetDateTimeValue);
                 break;
 
             case TomlValueKind.LocalDateTime:
-                writer.WriteLocalDateTime((DateTime)_value);
+                writer.WriteLocalDateTime(LocalDateTimeValue);
                 break;
 
             case TomlValueKind.LocalDate:
-                writer.WriteLocalDate((DateOnly)_value);
+                writer.WriteLocalDate(DateOnly.FromDayNumber((int)_bits));
                 break;
 
             default:
-                writer.WriteLocalTime((TimeOnly)_value);
+                writer.WriteLocalTime(new TimeOnly(_bits));
                 break;
         }
     }
 
     /// <inheritdoc />
     public override TomlNode DeepClone() =>
-        new TomlValue(_kind, _value);
+        new TomlValue(_kind, _text, _bits, _offsetMinutes);
 
     /// <inheritdoc />
     public override string ToString() =>
         _kind switch
         {
-            TomlValueKind.String => (string)_value,
-            TomlValueKind.Integer => ((long)_value).ToString(CultureInfo.InvariantCulture),
-            TomlValueKind.Float => ((double)_value).ToString(CultureInfo.InvariantCulture),
-            TomlValueKind.Boolean => (bool)_value ? "true" : "false",
-            TomlValueKind.OffsetDateTime => ((DateTimeOffset)_value).ToString("o", CultureInfo.InvariantCulture),
-            TomlValueKind.LocalDateTime => ((DateTime)_value).ToString("s", CultureInfo.InvariantCulture),
-            TomlValueKind.LocalDate => ((DateOnly)_value).ToString("o", CultureInfo.InvariantCulture),
-            _ => ((TimeOnly)_value).ToString("o", CultureInfo.InvariantCulture),
+            TomlValueKind.String => _text!,
+            TomlValueKind.Integer => _bits.ToString(CultureInfo.InvariantCulture),
+            TomlValueKind.Float => FloatValue.ToString(CultureInfo.InvariantCulture),
+            TomlValueKind.Boolean => _bits != 0 ? "true" : "false",
+            TomlValueKind.OffsetDateTime => OffsetDateTimeValue.ToString("o", CultureInfo.InvariantCulture),
+            TomlValueKind.LocalDateTime => LocalDateTimeValue.ToString("s", CultureInfo.InvariantCulture),
+            TomlValueKind.LocalDate => DateOnly.FromDayNumber((int)_bits).ToString("o", CultureInfo.InvariantCulture),
+            _ => new TimeOnly(_bits).ToString("o", CultureInfo.InvariantCulture),
         };
 
     /// <summary>
@@ -258,8 +334,56 @@ public sealed class TomlValue
     /// <see langword="true" /> when both values share the same kind and an equal payload; otherwise
     /// <see langword="false" />.
     /// </returns>
+    /// <remarks>
+    /// Each kind compares as its CLR type's <see cref="object.Equals(object)" /> does: strings ordinally, a float equal
+    /// to itself when it is not a number, an offset date-time by its instant whatever its offset, and a local date-time
+    /// by its ticks whatever its kind.
+    /// </remarks>
     internal bool ValueEquals(TomlValue other) =>
-        _kind == other._kind && _value.Equals(other._value);
+        _kind == other._kind && _kind switch
+        {
+            TomlValueKind.String => string.Equals(_text, other._text, StringComparison.Ordinal),
+            TomlValueKind.Float => FloatValue.Equals(other.FloatValue),
+            TomlValueKind.OffsetDateTime => OffsetDateTimeValue.Equals(other.OffsetDateTimeValue),
+            TomlValueKind.LocalDateTime => LocalDateTimeValue.Equals(other.LocalDateTimeValue),
+            _ => _bits == other._bits,
+        };
+
+    /// <summary>
+    /// Returns the converted integer when the stored integer is in the range of the requested type.
+    /// </summary>
+    /// <typeparam name="T">The requested type.</typeparam>
+    /// <param name="inRange">Whether the stored integer is in the range of <typeparamref name="T" />.</param>
+    /// <param name="converted">The stored integer converted, without a check, to <typeparamref name="T" />.</param>
+    /// <param name="value">
+    /// When this method returns <see langword="true" />, <paramref name="converted" />; otherwise the default value.
+    /// </param>
+    /// <returns><paramref name="inRange" />.</returns>
+    private static bool Fits<T>(bool inRange, T converted, out T value)
+    {
+        value = inRange ? converted : default!;
+        return inRange;
+    }
+
+    /// <summary>
+    /// Returns the value boxed as the CLR type of its kind.
+    /// </summary>
+    /// <returns>
+    /// The <see cref="string" />, or the boxed <see cref="long" />, <see cref="double" />, <see cref="bool" />,
+    /// <see cref="DateTimeOffset" />, <see cref="DateTime" />, <see cref="DateOnly" /> or <see cref="TimeOnly" />.
+    /// </returns>
+    private object ToObject() =>
+        _kind switch
+        {
+            TomlValueKind.String => _text!,
+            TomlValueKind.Integer => _bits,
+            TomlValueKind.Float => FloatValue,
+            TomlValueKind.Boolean => _bits != 0,
+            TomlValueKind.OffsetDateTime => OffsetDateTimeValue,
+            TomlValueKind.LocalDateTime => LocalDateTimeValue,
+            TomlValueKind.LocalDate => DateOnly.FromDayNumber((int)_bits),
+            _ => new TimeOnly(_bits),
+        };
 
     /// <summary>
     /// Attempts to convert the stored integer to the requested type through a checked conversion.
@@ -269,9 +393,40 @@ public sealed class TomlValue
     /// <returns>
     /// <see langword="true" /> when <typeparamref name="T" /> is a supported integer type and the value is in range.
     /// </returns>
+    /// <remarks>
+    /// The fixed-width integer types are converted without boxing; any other type, an enumeration among them, is
+    /// converted through its type code, as an enumeration of an integer type converts.
+    /// </remarks>
     private bool TryGetInteger<T>(out T value)
     {
-        long integer = (long)_value;
+        long integer = _bits;
+        if (typeof(T) == typeof(long))
+        {
+            value = (T)(object)integer;
+            return true;
+        }
+
+        if (typeof(T) == typeof(int))
+            return Fits(integer is >= int.MinValue and <= int.MaxValue, (T)(object)(int)integer, out value);
+
+        if (typeof(T) == typeof(uint))
+            return Fits(integer is >= 0 and <= uint.MaxValue, (T)(object)(uint)integer, out value);
+
+        if (typeof(T) == typeof(ulong))
+            return Fits(integer >= 0, (T)(object)(ulong)integer, out value);
+
+        if (typeof(T) == typeof(short))
+            return Fits(integer is >= short.MinValue and <= short.MaxValue, (T)(object)(short)integer, out value);
+
+        if (typeof(T) == typeof(ushort))
+            return Fits(integer is >= ushort.MinValue and <= ushort.MaxValue, (T)(object)(ushort)integer, out value);
+
+        if (typeof(T) == typeof(sbyte))
+            return Fits(integer is >= sbyte.MinValue and <= sbyte.MaxValue, (T)(object)(sbyte)integer, out value);
+
+        if (typeof(T) == typeof(byte))
+            return Fits(integer is >= byte.MinValue and <= byte.MaxValue, (T)(object)(byte)integer, out value);
+
         try
         {
             object? boxed = Type.GetTypeCode(typeof(T)) switch

@@ -110,4 +110,73 @@ public partial class Utf8BencodeWriterTests
         }, "name");
     }
 
+    /// <summary>
+    /// Verifies that writing a key from its encoding, made once, writes the bytes writing its text does - characters of
+    /// two and four bytes, and a length prefix of one, two and three digits - in a dictionary sorted on close and in a
+    /// presorted dictionary alike.
+    /// </summary>
+    /// <param name="text">The key text.</param>
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("a")]
+    [DataRow("123456789")]
+    [DataRow("1234567890")]
+    [DataRow("\U0001F600é")]
+    [DataRow("kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk")]
+    [DataRow("kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk")]
+    public void WritePropertyName_WhenEncodedKey_ShouldWriteSameBytesAsText(string text)
+    {
+        AssertEncodedKeyWritesSameBytesAsText(text);
+    }
+
+    /// <summary>
+    /// Verifies that writing a key holding unpaired surrogates from its encoding, made once, writes the bytes writing
+    /// its text does, each unpaired surrogate encoded as U+FFFD.
+    /// </summary>
+    /// <remarks>
+    /// The texts are written in code: an attribute argument is stored as UTF-8, which replaces an unpaired surrogate.
+    /// </remarks>
+    [TestMethod]
+    public void WritePropertyName_WhenEncodedKeyHoldsUnpairedSurrogate_ShouldWriteSameBytesAsText()
+    {
+        string[] texts = ["a\uD800", "\uDC00z", "\uD800", "😀\uDE00", new string('k', 99) + "\uD800"];
+
+        foreach (string text in texts)
+            AssertEncodedKeyWritesSameBytesAsText(text);
+    }
+
+    /// <summary>
+    /// Asserts that writing a key from its encoding, in a dictionary sorted on close and in a presorted dictionary,
+    /// writes the bytes writing its text does.
+    /// </summary>
+    /// <param name="text">The key text.</param>
+    private static void AssertEncodedKeyWritesSameBytesAsText(string text)
+    {
+        string expected = Write(w =>
+        {
+            w.WriteStartDictionary();
+            w.WritePropertyName(text);
+            w.WriteInteger(1);
+            w.WriteEndDictionary();
+        });
+
+        string sorted = Write(w =>
+        {
+            w.WriteStartDictionary();
+            w.WritePropertyName(new BencodeEncodedKey(text));
+            w.WriteInteger(1);
+            w.WriteEndDictionary();
+        });
+
+        string presorted = Write(w =>
+        {
+            w.WriteStartPresortedDictionary();
+            w.WritePropertyName(new BencodeEncodedKey(text));
+            w.WriteInteger(1);
+            w.WriteEndDictionary();
+        });
+
+        Assert.AreEqual(expected, sorted, text);
+        Assert.AreEqual(expected, presorted, text);
+    }
 }

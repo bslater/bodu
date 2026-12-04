@@ -34,7 +34,7 @@ namespace Bodu.Text.Bencode.Nodes;
 /// };
 ///
 /// // Keys are emitted in canonical (ascending bytewise) order regardless of add order.
-/// byte[] encoded = dictionary.ToUtf8Bytes();
+/// byte[] encoded = dictionary.ToByteArray();
 ///]]>
 /// </code>
 /// </example>

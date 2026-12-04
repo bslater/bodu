@@ -27,10 +27,18 @@ internal sealed class IntegerConverter<T>
     where T : struct
 {
     /// <inheritdoc />
+    /// <remarks>
+    /// An integer scalar whose value <typeparamref name="T" /> holds converts directly, to the value parsing its
+    /// invariant text gives; any other scalar is converted from its text, so a value out of range fails as it always
+    /// did.
+    /// </remarks>
     public override T Read(ref Utf8YamlReader reader, Type typeToConvert, YamlSerializerOptions options)
     {
         if (reader.TokenType == YamlTokenType.Null)
             return default;
+
+        if (reader.TokenType == YamlTokenType.Integer && TryFromInt64(reader.GetInt64(), out T integer))
+            return integer;
 
         if (reader.TokenType == YamlTokenType.Float)
         {
@@ -61,6 +69,51 @@ internal sealed class IntegerConverter<T>
     /// <inheritdoc />
     public override void Write(Utf8YamlWriter writer, T value, YamlSerializerOptions options)
     {
+        // The widths that fit the writer's signed 64-bit integer surface are written directly. Each test is of the type
+        // the converter is compiled for, so it folds to a constant and the value reaches the writer without being
+        // boxed, which Convert.ToInt64 would do.
+        if (typeof(T) == typeof(int))
+        {
+            writer.WriteInteger((int)(object)value);
+            return;
+        }
+
+        if (typeof(T) == typeof(long))
+        {
+            writer.WriteInteger((long)(object)value);
+            return;
+        }
+
+        if (typeof(T) == typeof(short))
+        {
+            writer.WriteInteger((short)(object)value);
+            return;
+        }
+
+        if (typeof(T) == typeof(uint))
+        {
+            writer.WriteInteger((uint)(object)value);
+            return;
+        }
+
+        if (typeof(T) == typeof(ushort))
+        {
+            writer.WriteInteger((ushort)(object)value);
+            return;
+        }
+
+        if (typeof(T) == typeof(byte))
+        {
+            writer.WriteInteger((byte)(object)value);
+            return;
+        }
+
+        if (typeof(T) == typeof(sbyte))
+        {
+            writer.WriteInteger((sbyte)(object)value);
+            return;
+        }
+
         // The widths whose range exceeds the writer's signed 64-bit integer surface fall back to invariant text,
         // and the native-sized types are not IConvertible, so both route around Convert.ToInt64.
         switch (value)
@@ -130,6 +183,54 @@ internal sealed class IntegerConverter<T>
     }
 
     /// <summary>
+    /// Attempts to convert an integer scalar's value to <typeparamref name="T" /> without formatting it as text, when
+    /// <typeparamref name="T" /> holds it.
+    /// </summary>
+    /// <param name="value">The scalar's value.</param>
+    /// <param name="result">When this method returns <see langword="true" />, the converted value.</param>
+    /// <returns>
+    /// <see langword="true" /> when <typeparamref name="T" /> holds <paramref name="value" />, which is when
+    /// <see cref="FromText(string)" /> of its invariant text returns it; otherwise <see langword="false" />, when the
+    /// caller converts the text and reports the value out of range as it always did.
+    /// </returns>
+    /// <remarks>
+    /// Each comparison with <c>typeof(T)</c> is a constant once the method is compiled for <typeparamref name="T" />,
+    /// so the cast through <see cref="object" /> boxes nothing.
+    /// </remarks>
+    private static bool TryFromInt64(long value, out T result)
+    {
+        result = default;
+        if (typeof(T) == typeof(long))
+            result = (T)(object)value;
+        else if (typeof(T) == typeof(int) && value is >= int.MinValue and <= int.MaxValue)
+            result = (T)(object)(int)value;
+        else if (typeof(T) == typeof(short) && value is >= short.MinValue and <= short.MaxValue)
+            result = (T)(object)(short)value;
+        else if (typeof(T) == typeof(sbyte) && value is >= sbyte.MinValue and <= sbyte.MaxValue)
+            result = (T)(object)(sbyte)value;
+        else if (typeof(T) == typeof(ulong) && value >= 0)
+            result = (T)(object)(ulong)value;
+        else if (typeof(T) == typeof(uint) && value is >= uint.MinValue and <= uint.MaxValue)
+            result = (T)(object)(uint)value;
+        else if (typeof(T) == typeof(ushort) && value is >= ushort.MinValue and <= ushort.MaxValue)
+            result = (T)(object)(ushort)value;
+        else if (typeof(T) == typeof(byte) && value is >= byte.MinValue and <= byte.MaxValue)
+            result = (T)(object)(byte)value;
+        else if (typeof(T) == typeof(Int128))
+            result = (T)(object)(Int128)value;
+        else if (typeof(T) == typeof(UInt128) && value >= 0)
+            result = (T)(object)(UInt128)value;
+        else if (typeof(T) == typeof(nint) && value >= nint.MinValue && value <= nint.MaxValue)
+            result = (T)(object)(nint)value;
+        else if (typeof(T) == typeof(nuint) && value >= 0 && (ulong)value <= nuint.MaxValue)
+            result = (T)(object)(nuint)value;
+        else
+            return false;
+
+        return true;
+    }
+
+    /// <summary>
     /// Converts a truncated float source to <typeparamref name="T" /> under
     /// <see cref="YamlNumberHandling.AllowFloatToInteger" />, using checked generic-math creation for the widths
     /// <see cref="Convert.ChangeType(object, Type)" /> cannot produce.
@@ -149,4 +250,7 @@ internal sealed class IntegerConverter<T>
 
         return (T)Convert.ChangeType(truncated, typeof(T), CultureInfo.InvariantCulture);
     }
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => true;
 }

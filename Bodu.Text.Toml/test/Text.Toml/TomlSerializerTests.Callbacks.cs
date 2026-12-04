@@ -318,4 +318,161 @@ public partial class TomlSerializerTests
         /// <inheritdoc />
         public void OnDeserialized() => Log.Add("OnDeserialized");
     }
+
+    /// <summary>
+    /// Verifies that a member declared as a type that is not sealed, holding an instance of a type derived from it that
+    /// implements the callbacks, has them fire around its write, and that a value type implementing them has them fire
+    /// too, on every write.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenARuntimeTypeOrAValueTypeImplementsCallbacks_ShouldFireThem()
+    {
+        var log = new List<string>();
+        var model = new CallbackHolderModel { Base = new DerivedCallbackModel(log) { Value = 1 }, Plain = new CallbackBaseModel { Value = 2 }, Struct = new CallbackStruct(log) };
+
+        for (int write = 0; write < 3; write++)
+        {
+            log.Clear();
+
+            Assert.AreEqual("[Base]\nValue = 1\n\n[Plain]\nValue = 2\n\n[Struct]\nValue = 3\n", TomlSerializer.Serialize(model), $"write {write}");
+            CollectionAssert.AreEqual(new[] { "derived: OnSerializing", "derived: OnSerialized", "struct: OnSerializing", "struct: OnSerialized" }, log, $"write {write}");
+        }
+    }
+
+    /// <summary>
+    /// Verifies that on the first write of a type with a set of options the type's serializing callback runs before its
+    /// members' names are resolved by the naming policy, and on later writes only the callbacks run.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenTheFirstWriteResolvesNames_ShouldRunTheSerializingCallbackFirst()
+    {
+        var log = new List<string>();
+        var options = new TomlSerializerOptions { PropertyNamingPolicy = new LoggingNamingPolicy(log) };
+        var model = new SerializeCallbackModel(log) { Value = 5 };
+
+        _ = TomlSerializer.Serialize(model, options);
+        CollectionAssert.AreEqual(new[] { "OnSerializing", "name: Value", "OnSerialized" }, log);
+
+        log.Clear();
+        _ = TomlSerializer.Serialize(model, options);
+        CollectionAssert.AreEqual(new[] { "OnSerializing", "OnSerialized" }, log);
+    }
+
+    /// <summary>
+    /// A model holding members whose runtime types differ in how they implement the callbacks.
+    /// </summary>
+    private sealed class CallbackHolderModel
+    {
+        /// <summary>
+        /// Gets or sets an instance of a derived type that implements the callbacks.
+        /// </summary>
+        /// <value>The instance, or <see langword="null" />.</value>
+        public CallbackBaseModel? Base { get; set; }
+
+        /// <summary>
+        /// Gets or sets an instance of the base type, which implements none.
+        /// </summary>
+        /// <value>The instance, or <see langword="null" />.</value>
+        public CallbackBaseModel? Plain { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value type that implements the callbacks.
+        /// </summary>
+        /// <value>The value.</value>
+        public CallbackStruct Struct { get; set; }
+    }
+
+    /// <summary>
+    /// A type that is not sealed and implements no callback.
+    /// </summary>
+    private class CallbackBaseModel
+    {
+        /// <summary>
+        /// Gets or sets the value.
+        /// </summary>
+        /// <value>The value.</value>
+        public int Value { get; set; }
+    }
+
+    /// <summary>
+    /// A type derived from <see cref="CallbackBaseModel" /> that implements both write callbacks.
+    /// </summary>
+    private sealed class DerivedCallbackModel
+        : CallbackBaseModel, IOnSerializing, IOnSerialized
+    {
+        /// <summary>The log the callbacks record in.</summary>
+        private readonly List<string> _log;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="DerivedCallbackModel" /> class.
+        /// </summary>
+        /// <param name="log">The log the callbacks record in.</param>
+        public DerivedCallbackModel(List<string> log)
+        {
+            _log = log;
+        }
+
+        /// <inheritdoc />
+        public void OnSerializing() => _log.Add("derived: OnSerializing");
+
+        /// <inheritdoc />
+        public void OnSerialized() => _log.Add("derived: OnSerialized");
+    }
+
+    /// <summary>
+    /// A value type that implements both write callbacks.
+    /// </summary>
+    private readonly struct CallbackStruct
+        : IOnSerializing, IOnSerialized
+    {
+        /// <summary>The log the callbacks record in.</summary>
+        private readonly List<string>? _log;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="CallbackStruct" /> struct.
+        /// </summary>
+        /// <param name="log">The log the callbacks record in.</param>
+        public CallbackStruct(List<string> log)
+        {
+            _log = log;
+        }
+
+        /// <summary>
+        /// Gets the value.
+        /// </summary>
+        /// <value>Three.</value>
+        public int Value => 3;
+
+        /// <inheritdoc />
+        public void OnSerializing() => _log?.Add("struct: OnSerializing");
+
+        /// <inheritdoc />
+        public void OnSerialized() => _log?.Add("struct: OnSerialized");
+    }
+
+    /// <summary>
+    /// A naming policy that records each name it converts and leaves it unchanged.
+    /// </summary>
+    private sealed class LoggingNamingPolicy
+        : NamingPolicy
+    {
+        /// <summary>The log the policy records in.</summary>
+        private readonly List<string> _log;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="LoggingNamingPolicy" /> class.
+        /// </summary>
+        /// <param name="log">The log the policy records in.</param>
+        public LoggingNamingPolicy(List<string> log)
+        {
+            _log = log;
+        }
+
+        /// <inheritdoc />
+        public override string ConvertName(string name)
+        {
+            _log.Add("name: " + name);
+            return name;
+        }
+    }
 }

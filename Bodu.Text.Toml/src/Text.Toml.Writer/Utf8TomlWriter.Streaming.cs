@@ -5,7 +5,6 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
-using Bodu.Text.Toml.Serialization;
 
 namespace Bodu.Text.Toml.Writer;
 
@@ -48,14 +47,8 @@ public ref partial struct Utf8TomlWriter
         ThrowHelper.ThrowIfNull(utf8Toml);
         ThrowHelper.ThrowIfStreamNotWritable(utf8Toml);
 
-        _stream = utf8Toml;
-        _streamBuffer = new ArrayBufferWriter<byte>();
-        _output = _streamBuffer;
-        _frames = [];
-        _root = new TomlWriterNode?[1];
-        _maxDepth = options.MaxDepth <= 0 ? TomlLimits.AbsoluteMaxDepth : Math.Min(options.MaxDepth, TomlLimits.AbsoluteMaxDepth);
-        _byteCounts = new long[2];
-        _writeStack = new TomlWriteStack?[1];
+        var streamBuffer = new ArrayBufferWriter<byte>();
+        _state = State.Rent(streamBuffer, EffectiveDepth(options), utf8Toml, streamBuffer);
     }
 
     /// <summary>
@@ -65,7 +58,7 @@ public ref partial struct Utf8TomlWriter
     /// For a buffer-writer destination, the bytes delivered when the root table was closed; for a stream destination,
     /// the bytes written to the stream by <see cref="Flush" />.
     /// </value>
-    public readonly long BytesCommitted => _byteCounts[0];
+    public readonly long BytesCommitted => _state.Committed;
 
     /// <summary>
     /// Gets the number of rendered bytes buffered for a stream destination and not yet flushed.
@@ -75,7 +68,7 @@ public ref partial struct Utf8TomlWriter
     /// closes; for a stream destination the count becomes non-zero when the document completes and returns to zero on
     /// <see cref="Flush" />.
     /// </value>
-    public readonly long BytesPending => _byteCounts[1];
+    public readonly long BytesPending => _state.Pending;
 
     /// <summary>
     /// Writes any buffered output to the destination stream and flushes it.
@@ -86,18 +79,19 @@ public ref partial struct Utf8TomlWriter
     /// </remarks>
     public readonly void Flush()
     {
-        if (_stream is null || _streamBuffer is null)
+        State state = _state;
+        if (state.Stream is not { } stream || state.StreamBuffer is not { } streamBuffer)
             return;
 
-        if (_streamBuffer.WrittenCount > 0)
+        if (streamBuffer.WrittenCount > 0)
         {
-            _stream.Write(_streamBuffer.WrittenSpan);
-            _streamBuffer.Clear();
+            stream.Write(streamBuffer.WrittenSpan);
+            streamBuffer.Clear();
         }
 
-        _stream.Flush();
-        _byteCounts[0] += _byteCounts[1];
-        _byteCounts[1] = 0;
+        stream.Flush();
+        state.Committed += state.Pending;
+        state.Pending = 0;
     }
 
     /// <summary>
@@ -117,13 +111,6 @@ public ref partial struct Utf8TomlWriter
     /// Open containers, the buffered value tree, any unflushed stream output, and the <see cref="BytesCommitted" /> /
     /// <see cref="BytesPending" /> counts are all cleared.
     /// </remarks>
-    public readonly void Reset()
-    {
-        _frames.Clear();
-        _root[0] = null;
-        _writeStack[0] = null;
-        _streamBuffer?.Clear();
-        _byteCounts[0] = 0;
-        _byteCounts[1] = 0;
-    }
+    public readonly void Reset() =>
+        _state.Reset();
 }

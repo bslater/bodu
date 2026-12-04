@@ -5,9 +5,6 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
-using System.Globalization;
-using System.Text;
-using Bodu.Text.Yaml.Reader;
 using Bodu.Text.Yaml.Serialization;
 
 namespace Bodu.Text.Yaml.Writer;
@@ -33,22 +30,20 @@ namespace Bodu.Text.Yaml.Writer;
 /// in-progress document rather than an independent copy.
 /// </para>
 /// </remarks>
-public ref struct Utf8YamlWriter
+public ref partial struct Utf8YamlWriter
 {
-    /// <summary>The buffer to which UTF-8 YAML is written.</summary>
-    private readonly IBufferWriter<byte> _output;
+    /// <summary>The most characters a 64-bit integer formats to: a sign and nineteen digits.</summary>
+    private const int MaxInt64Length = 20;
 
-    /// <summary>The number of spaces emitted per level of block indentation.</summary>
-    private readonly int _indentSize;
+    /// <summary>The characters reserved for a double's round-trip form, with room for an appended <c>.0</c>.</summary>
+    private const int MaxDoubleLength = 64;
 
-    /// <summary>The maximum container nesting depth permitted.</summary>
-    private readonly int _maxDepth;
-
-    /// <summary>The line-break sequence written at the end of each line.</summary>
-    private readonly string _newLine;
-
-    /// <summary>The mutable writer state, held behind a single reference so by-value copies of this <see langword="ref" /> <see langword="struct" /> observe and advance the same document.</summary>
-    private readonly State _state;
+    /// <summary>The writer's settings and mutable state, held behind a single reference so by-value copies of this <see langword="ref" /> <see langword="struct" /> observe and advance the same document, and a copy costs one register.</summary>
+    /// <remarks>
+    /// The state is taken from a cache the serializer returns it to once its write has ended, so a write through the
+    /// serializer allocates no writer state once the cache holds one.
+    /// </remarks>
+    private readonly WriterState _state;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Utf8YamlWriter" /> struct.
@@ -72,11 +67,7 @@ public ref struct Utf8YamlWriter
     {
         Bodu.ThrowHelper.ThrowIfNull(output);
         options.Validate();
-        _output = output;
-        _indentSize = options.EffectiveIndentSize;
-        _maxDepth = options.EffectiveMaxDepth;
-        _newLine = options.EffectiveNewLine;
-        _state = new State();
+        _state = WriterState.Rent(output, options.EffectiveIndentSize, options.EffectiveMaxDepth, options.EffectiveNewLine);
     }
 
     /// <summary>
@@ -96,6 +87,10 @@ public ref struct Utf8YamlWriter
     /// cooperatively instead of throwing from deep in the recursion.
     /// </summary>
     /// <param name="state">The write state to attach.</param>
+    /// <remarks>
+    /// A writer with a write state attached is the serializer's, which writes through it only inside one converter call
+    /// at the root: when that call returns, <see cref="ExitConverterCall" /> returns the writer's state to its cache.
+    /// </remarks>
     internal readonly void AttachWriteStack(YamlWriteStack state) =>
         _state.WriteStack = state;
 
@@ -110,7 +105,7 @@ public ref struct Utf8YamlWriter
     /// The container would be nested deeper than the maximum depth while the writer is driven by
     /// <see cref="YamlSerializer" />, which reports the failure with the path to the value.
     /// </exception>
-    public void WriteStartMapping() => OpenContainer(isMapping: true);
+    public void WriteStartMapping() => _state.OpenContainer(isMapping: true);
 
     /// <summary>
     /// Ends the current block mapping.
@@ -118,7 +113,7 @@ public ref struct Utf8YamlWriter
     /// <exception cref="InvalidOperationException">
     /// There is no open container, the innermost open container is a sequence, or a key is awaiting its value.
     /// </exception>
-    public void WriteEndMapping() => CloseContainer(isMapping: true);
+    public void WriteEndMapping() => _state.CloseContainer(isMapping: true);
 
     /// <summary>
     /// Begins a block sequence at the current value position.
@@ -131,7 +126,7 @@ public ref struct Utf8YamlWriter
     /// The container would be nested deeper than the maximum depth while the writer is driven by
     /// <see cref="YamlSerializer" />, which reports the failure with the path to the value.
     /// </exception>
-    public void WriteStartSequence() => OpenContainer(isMapping: false);
+    public void WriteStartSequence() => _state.OpenContainer(isMapping: false);
 
     /// <summary>
     /// Ends the current block sequence.
@@ -139,7 +134,7 @@ public ref struct Utf8YamlWriter
     /// <exception cref="InvalidOperationException">
     /// There is no open container, or the innermost open container is a mapping.
     /// </exception>
-    public void WriteEndSequence() => CloseContainer(isMapping: false);
+    public void WriteEndSequence() => _state.CloseContainer(isMapping: false);
 
     /// <summary>
     /// Writes a mapping key. The next write supplies its value.
@@ -158,14 +153,7 @@ public ref struct Utf8YamlWriter
     public void WritePropertyName(string name)
     {
         Bodu.ThrowHelper.ThrowIfNull(name);
-        if (_state.Depth == 0 || !_state.Stack[_state.Depth - 1].IsMapping)
-            throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterPropertyNameOutsideMapping);
-
-        ref Frame frame = ref _state.Stack[_state.Depth - 1];
-        if (frame.PendingKey is not null)
-            throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterPropertyNamePending);
-
-        frame.PendingKey = FormatScalar(name);
+        _state.WritePropertyName(name);
     }
 
     /// <summary>
@@ -180,7 +168,7 @@ public ref struct Utf8YamlWriter
     public void WriteString(string value)
     {
         Bodu.ThrowHelper.ThrowIfNull(value);
-        EmitScalar(FormatScalar(value));
+        _state.WriteString(value);
     }
 
     /// <summary>
@@ -190,7 +178,7 @@ public ref struct Utf8YamlWriter
     /// <exception cref="InvalidOperationException">
     /// The document root has already been written, or the current container is a mapping with no pending key.
     /// </exception>
-    public void WriteInteger(long value) => EmitScalar(value.ToString(CultureInfo.InvariantCulture));
+    public void WriteInteger(long value) => _state.WriteInteger(value);
 
     /// <summary>
     /// Writes a floating-point scalar value.
@@ -199,7 +187,7 @@ public ref struct Utf8YamlWriter
     /// <exception cref="InvalidOperationException">
     /// The document root has already been written, or the current container is a mapping with no pending key.
     /// </exception>
-    public void WriteDouble(double value) => EmitScalar(FormatDouble(value));
+    public void WriteDouble(double value) => _state.WriteDouble(value);
 
     /// <summary>
     /// Writes a boolean scalar value.
@@ -208,7 +196,13 @@ public ref struct Utf8YamlWriter
     /// <exception cref="InvalidOperationException">
     /// The document root has already been written, or the current container is a mapping with no pending key.
     /// </exception>
-    public void WriteBoolean(bool value) => EmitScalar(value ? "true" : "false");
+    public void WriteBoolean(bool value)
+    {
+        if (value)
+            _state.EmitScalar("true"u8, 4);
+        else
+            _state.EmitScalar("false"u8, 5);
+    }
 
     /// <summary>
     /// Writes a null scalar value.
@@ -216,515 +210,68 @@ public ref struct Utf8YamlWriter
     /// <exception cref="InvalidOperationException">
     /// The document root has already been written, or the current container is a mapping with no pending key.
     /// </exception>
-    public void WriteNull() => EmitScalar("null");
+    public void WriteNull() => _state.EmitScalar("null"u8, 4);
 
     /// <summary>
-    /// Opens a block container as the current value, deferring its lead until the first entry.
+    /// Writes a mapping key formatted once by <see cref="YamlEncodedKey.TryCreate(string)" />, as
+    /// <see cref="WritePropertyName(string)" /> writes the text it was formatted from.
     /// </summary>
-    /// <param name="isMapping">Whether the container is a mapping.</param>
-    private void OpenContainer(bool isMapping)
-    {
-        Frame child;
-        if (_state.Depth == 0)
-        {
-            if (_state.RootWritten)
-                throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterDocumentComplete);
-
-            child = new Frame { IsMapping = isMapping, IsRoot = true, EntryIndent = 0 };
-            _state.RootWritten = true;
-        }
-        else
-        {
-            if (_state.Depth >= _maxDepth)
-            {
-                // Under the serializer the limit is the serializer's own MaxDepth, which it reports as a binding
-                // failure carrying the path to the value; a writer used directly reports a usage error.
-                if (_state.WriteStack is { } stack)
-                {
-                    stack.SetFailure(string.Format(
-                        CultureInfo.CurrentCulture, YamlResourceStrings.Format_Invalid_YamlNestingTooDeep, _maxDepth));
-                    stack.ThrowIfFailed();
-                }
-
-                throw new InvalidOperationException(string.Format(
-                    CultureInfo.CurrentCulture, YamlResourceStrings.Op_Invalid_WriterMaxDepthExceeded, _maxDepth));
-            }
-
-            ref Frame parent = ref _state.Stack[_state.Depth - 1];
-            EnsureStarted(_state.Depth - 1);
-            child = new Frame
-            {
-                IsMapping = isMapping,
-                LeadIndent = parent.EntryIndent,
-                EntryIndent = parent.EntryIndent + _indentSize,
-            };
-
-            if (parent.IsMapping)
-            {
-                child.LeadKey = parent.PendingKey ?? throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterValueWithoutKey);
-                parent.PendingKey = null;
-            }
-            else
-            {
-                child.LeadDash = true;
-            }
-        }
-
-        Push(child);
-    }
+    /// <param name="key">The encoded key.</param>
+    /// <exception cref="InvalidOperationException">
+    /// The current container is not a mapping, or a key is already pending.
+    /// </exception>
+    internal readonly void WritePropertyName(YamlEncodedKey key) => _state.WritePropertyName(key);
 
     /// <summary>
-    /// Closes the current container, emitting an inline empty form when no entries were written.
+    /// Writes a string scalar value already formatted by <see cref="TryFormatStringScalar(string, out string?)" />, as
+    /// <see cref="WriteString(string)" /> writes the string it was formatted from.
     /// </summary>
-    /// <param name="isMapping">Whether the expected container is a mapping.</param>
-    private void CloseContainer(bool isMapping)
-    {
-        if (_state.Depth == 0)
-            throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterNoOpenContainer);
-
-        if (_state.Stack[_state.Depth - 1].IsMapping != isMapping)
-            throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterEndMismatch);
-
-        if (_state.Stack[_state.Depth - 1].PendingKey is not null)
-            throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterPropertyNameWithoutValue);
-
-        Frame frame = _state.Stack[_state.Depth - 1];
-        _state.Depth--;
-
-        if (!frame.Started)
-        {
-            string empty = isMapping ? "{}" : "[]";
-            if (frame.IsRoot)
-            {
-                WriteRaw(empty);
-                WriteNewLine();
-            }
-            else if (frame.LeadKey is not null)
-            {
-                WriteKey(frame.LeadIndent, frame.LeadKey);
-                WriteRaw(" ");
-                WriteRaw(empty);
-                WriteNewLine();
-            }
-            else
-            {
-                WriteIndent(frame.LeadIndent);
-                WriteRaw("- ");
-                WriteRaw(empty);
-                WriteNewLine();
-            }
-        }
-    }
+    /// <param name="scalar">
+    /// The scalar literal, as <see cref="TryFormatStringScalar(string, out string?)" /> gave it.
+    /// </param>
+    /// <exception cref="InvalidOperationException">
+    /// The document root has already been written, or the current container is a mapping with no pending key.
+    /// </exception>
+    internal readonly void WriteFormattedString(string scalar) => _state.EmitScalar(scalar);
 
     /// <summary>
-    /// Emits a scalar value at the current value position, prefixing the mapping key or sequence dash.
+    /// Writes a string scalar value given as its characters, as <see cref="WriteString(string)" /> writes the string
+    /// they spell, so that a value formatted on the stack is written without a string.
     /// </summary>
-    /// <param name="text">The already-formatted scalar literal.</param>
-    private void EmitScalar(string text)
-    {
-        if (_state.Depth == 0)
-        {
-            if (_state.RootWritten)
-                throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterDocumentComplete);
-
-            _state.RootWritten = true;
-            WriteRaw(text);
-            WriteNewLine();
-            return;
-        }
-
-        EnsureStarted(_state.Depth - 1);
-        ref Frame frame = ref _state.Stack[_state.Depth - 1];
-        if (frame.IsMapping)
-        {
-            string key = frame.PendingKey ?? throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterValueWithoutKey);
-            frame.PendingKey = null;
-            WriteKey(frame.EntryIndent, key);
-            WriteRaw(" ");
-            WriteRaw(text);
-            WriteNewLine();
-        }
-        else
-        {
-            WriteIndent(frame.EntryIndent);
-            WriteRaw("- ");
-            WriteRaw(text);
-            WriteNewLine();
-        }
-    }
-
-    /// <summary>
-    /// Emits a container's deferred lead (<c>key:</c> or <c>-</c> on its own line) before its first entry.
-    /// </summary>
-    /// <param name="frameIndex">The stack index of the container.</param>
-    private void EnsureStarted(int frameIndex)
-    {
-        ref Frame frame = ref _state.Stack[frameIndex];
-        if (frame.Started)
-            return;
-
-        frame.Started = true;
-        if (frame.IsRoot)
-            return;
-
-        if (frame.LeadKey is not null)
-        {
-            WriteKey(frame.LeadIndent, frame.LeadKey);
-            WriteNewLine();
-        }
-        else if (frame.LeadDash)
-        {
-            WriteIndent(frame.LeadIndent);
-            WriteRaw("-");
-            WriteNewLine();
-        }
-    }
-
-    /// <summary>
-    /// Writes a mapping key at the given indentation, followed by its value indicator: implicitly (<c>key:</c>), or,
-    /// when the key is longer than an implicit key may be, explicitly (<c>? key</c>), with the indicator on the next
-    /// line.
-    /// </summary>
-    /// <param name="indent">The indentation of the key's mapping entries.</param>
-    /// <param name="key">The formatted key.</param>
-    private void WriteKey(int indent, string key)
-    {
-        WriteIndent(indent);
-        if (FitsImplicitKey(key))
-        {
-            WriteRaw(key);
-            WriteRaw(":");
-            return;
-        }
-
-        WriteRaw("? ");
-        WriteRaw(key);
-        WriteNewLine();
-        WriteIndent(indent);
-        WriteRaw(":");
-    }
-
-    /// <summary>
-    /// Determines whether a formatted key holds at most the characters an implicit key may hold.
-    /// </summary>
-    /// <param name="key">The formatted key, quotes included.</param>
-    /// <returns>
-    /// <see langword="true" /> when the key has at most <see cref="YamlLimits.MaxImplicitKeyLength" /> characters;
-    /// otherwise <see langword="false" />.
-    /// </returns>
-    private static bool FitsImplicitKey(string key)
-    {
-        // A character outside the Basic Multilingual Plane takes two UTF-16 code units, so a key of at most the limit
-        // in code units is within it, and a longer one is counted by characters.
-        if (key.Length <= YamlLimits.MaxImplicitKeyLength)
-            return true;
-
-        int characters = 0;
-        foreach (char c in key)
-        {
-            if (!char.IsLowSurrogate(c))
-                characters++;
-        }
-
-        return characters <= YamlLimits.MaxImplicitKeyLength;
-    }
-
-    /// <summary>
-    /// Formats a string as a plain scalar when unambiguous, or as a double-quoted scalar otherwise.
-    /// </summary>
-    /// <param name="value">The string value.</param>
-    /// <returns>The scalar literal to emit.</returns>
+    /// <param name="value">The characters of the string value.</param>
     /// <exception cref="ArgumentException"><paramref name="value" /> contains an unpaired surrogate.</exception>
-    private static string FormatScalar(string value)
-    {
-        ValidateNoUnpairedSurrogates(value);
-        return IsPlainSafe(value) ? value : DoubleQuote(value);
-    }
+    /// <exception cref="InvalidOperationException">
+    /// The document root has already been written, or the current container is a mapping with no pending key.
+    /// </exception>
+    internal readonly void WriteStringValue(scoped ReadOnlySpan<char> value) =>
+        _state.WriteString(value);
 
     /// <summary>
-    /// Validates that a string contains no unpaired surrogate, which could not be encoded as valid UTF-8.
+    /// Writes a string scalar value already formatted, given as the UTF-8 bytes of the scalar literal, as
+    /// <see cref="WriteFormattedString(string)" /> writes the literal they encode.
     /// </summary>
-    /// <param name="value">The string value.</param>
-    /// <exception cref="ArgumentException"><paramref name="value" /> contains an unpaired surrogate.</exception>
-    private static void ValidateNoUnpairedSurrogates(string value)
-    {
-        for (int i = 0; i < value.Length; i++)
-        {
-            char c = value[i];
-            if (char.IsHighSurrogate(c))
-            {
-                if (i + 1 >= value.Length || !char.IsLowSurrogate(value[i + 1]))
-                    throw new ArgumentException(YamlResourceStrings.Arg_Invalid_YamlUnpairedSurrogate, nameof(value));
-
-                i++;
-            }
-            else if (char.IsLowSurrogate(c))
-            {
-                throw new ArgumentException(YamlResourceStrings.Arg_Invalid_YamlUnpairedSurrogate, nameof(value));
-            }
-        }
-    }
+    /// <param name="utf8Scalar">
+    /// The UTF-8 bytes of the scalar literal: a string's own text when <see cref="WriteString(string)" /> writes it
+    /// plain, or the form <see cref="TryFormatStringScalar(string, out string?)" /> gives it.
+    /// </param>
+    /// <param name="scalarLength">
+    /// The literal's length in UTF-16 code units, from which the span the line is written through is sized, as it is
+    /// for the literal's characters.
+    /// </param>
+    /// <exception cref="InvalidOperationException">
+    /// The document root has already been written, or the current container is a mapping with no pending key.
+    /// </exception>
+    internal readonly void WriteFormattedString(scoped ReadOnlySpan<byte> utf8Scalar, int scalarLength) =>
+        _state.EmitScalar(utf8Scalar, scalarLength);
 
     /// <summary>
-    /// Determines whether a string can be emitted as a plain scalar without changing its meaning.
+    /// Records that a converter has begun writing through this writer.
     /// </summary>
-    /// <param name="value">The string value.</param>
-    /// <returns><see langword="true" /> when plain emission is safe.</returns>
-    private static bool IsPlainSafe(string value)
-    {
-        if (value.Length == 0)
-            return false;
-
-        if (char.IsWhiteSpace(value[0]) || char.IsWhiteSpace(value[^1]))
-            return false;
-
-        // A scalar that is, or begins with, a document marker (the marker optionally followed by content after a
-        // space) would be misread as that marker when emitted plain at the start of a line.
-        if (value is "---" or "..."
-            || value.StartsWith("--- ", StringComparison.Ordinal)
-            || value.StartsWith("... ", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        char first = value[0];
-        if (first is '-' or '?' or ':' or ',' or '[' or ']' or '{' or '}' or '#' or '&' or '*'
-            or '!' or '|' or '>' or '\'' or '"' or '%' or '@' or '`' or ' ')
-        {
-            return false;
-        }
-
-        foreach (char c in value)
-        {
-            // Non-printable characters (C0 controls, DEL, and C1 controls) force quoting so they can be escaped.
-            if (c < 0x20 || (c >= 0x7F && c <= 0x9F))
-                return false;
-        }
-
-        if (value.Contains(": ", StringComparison.Ordinal) || value.EndsWith(':') ||
-            value.Contains(" #", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        // Written plain, the merge key would read back as a merge rather than as the string, as a key or a value alike,
-        // and a YAML 1.1 reader takes a sexagesimal form such as 1:30 for a number, though Bodu's reader does not.
-        if (value == "<<" || IsSexagesimal(value))
-            return false;
-
-        // A plain scalar that would resolve to a non-string type under either specification version must be quoted to
-        // preserve its string value (019 is an integer under YAML 1.2 only, yes a boolean under YAML 1.1 only); the
-        // resolver check transcodes into a stack or rented buffer instead of allocating a byte array per scalar.
-        int count = Encoding.UTF8.GetByteCount(value);
-        byte[]? rented = count > 256 ? ArrayPool<byte>.Shared.Rent(count) : null;
-        Span<byte> bytes = rented is null ? stackalloc byte[256] : rented;
-        int written = Encoding.UTF8.GetBytes(value, bytes);
-        bool plain = YamlScalarResolver.Resolve(bytes[..written], YamlSpecVersion.V1_1, out _) == YamlValueKind.String
-            && YamlScalarResolver.Resolve(bytes[..written], YamlSpecVersion.V1_2, out _) == YamlValueKind.String;
-
-        if (rented is not null)
-            ArrayPool<byte>.Shared.Return(rented);
-
-        return plain;
-    }
+    internal readonly void EnterConverterCall() => _state.EnterConverterCall();
 
     /// <summary>
-    /// Determines whether a string has the form of a YAML 1.1 base-60 (sexagesimal) integer or float, such as
-    /// <c>1:30</c> or <c>190:20:30.15</c>, which a YAML 1.1 reader reads as a number.
+    /// Records that a converter has finished writing through this writer; when the call was the serializer's at the
+    /// root, the serializer's write has ended, and the writer's state returns to its cache.
     /// </summary>
-    /// <param name="value">The string value.</param>
-    /// <returns>
-    /// <see langword="true" /> when the string matches <c>[-+]?[0-9][0-9_]*(:[0-5]?[0-9])+(\.[0-9_]*)?</c>; otherwise
-    /// <see langword="false" />.
-    /// </returns>
-    private static bool IsSexagesimal(string value)
-    {
-        int i = 0;
-        if (i < value.Length && value[i] is '+' or '-')
-            i++;
-
-        if (i >= value.Length || !char.IsAsciiDigit(value[i]))
-            return false;
-
-        while (i < value.Length && (char.IsAsciiDigit(value[i]) || value[i] == '_'))
-            i++;
-
-        // Each base-60 group is one digit, or two whose first is at most 5.
-        int groups = 0;
-        while (i < value.Length && value[i] == ':')
-        {
-            int start = ++i;
-            while (i < value.Length && i - start < 2 && char.IsAsciiDigit(value[i]))
-                i++;
-
-            if (i == start || (i - start == 2 && value[start] > '5'))
-                return false;
-
-            groups++;
-        }
-
-        if (groups == 0)
-            return false;
-
-        if (i < value.Length && value[i] == '.')
-        {
-            i++;
-            while (i < value.Length && (char.IsAsciiDigit(value[i]) || value[i] == '_'))
-                i++;
-        }
-
-        return i == value.Length;
-    }
-
-    /// <summary>
-    /// Produces a double-quoted scalar literal with the necessary escapes.
-    /// </summary>
-    /// <param name="value">The string value.</param>
-    /// <returns>The quoted literal.</returns>
-    private static string DoubleQuote(string value)
-    {
-        var sb = new StringBuilder(value.Length + 2);
-        sb.Append('"');
-        foreach (char c in value)
-        {
-            switch (c)
-            {
-                case '"': sb.Append("\\\""); break;
-                case '\\': sb.Append("\\\\"); break;
-                case '\n': sb.Append("\\n"); break;
-                case '\t': sb.Append("\\t"); break;
-                case '\r': sb.Append("\\r"); break;
-                case '\0': sb.Append("\\0"); break;
-                default:
-                    if (c < 0x20 || (c >= 0x7F && c <= 0x9F))
-                        sb.Append("\\x").Append(((int)c).ToString("x2", CultureInfo.InvariantCulture));
-                    else
-                        sb.Append(c);
-
-                    break;
-            }
-        }
-
-        sb.Append('"');
-        return sb.ToString();
-    }
-
-    /// <summary>
-    /// Formats a double in YAML canonical form, including the infinity and not-a-number spellings.
-    /// </summary>
-    /// <param name="value">The value to format.</param>
-    /// <returns>The formatted literal.</returns>
-    private static string FormatDouble(double value)
-    {
-        if (double.IsNaN(value))
-            return ".nan";
-
-        if (double.IsPositiveInfinity(value))
-            return ".inf";
-
-        if (double.IsNegativeInfinity(value))
-            return "-.inf";
-
-        // A whole-valued double formats without a decimal point ("1"), which the scalar resolver would reclassify
-        // as an integer on read; append ".0" so the scalar round-trips as a float.
-        string text = value.ToString("R", CultureInfo.InvariantCulture);
-        return text.AsSpan().IndexOfAny('.', 'e', 'E') < 0 ? text + ".0" : text;
-    }
-
-    /// <summary>
-    /// Writes the given number of indentation spaces.
-    /// </summary>
-    /// <param name="count">The number of spaces.</param>
-    private void WriteIndent(int count)
-    {
-        if (count <= 0)
-            return;
-
-        Span<byte> span = _output.GetSpan(count);
-        span[..count].Fill((byte)' ');
-        _output.Advance(count);
-    }
-
-    /// <summary>
-    /// Writes the configured line-break sequence to the output buffer.
-    /// </summary>
-    private readonly void WriteNewLine() => WriteRaw(_newLine);
-
-    /// <summary>
-    /// Writes a UTF-8 string to the output buffer.
-    /// </summary>
-    /// <param name="text">The text to write.</param>
-    private readonly void WriteRaw(string text)
-    {
-        // Requesting the encoding's worst case makes the transcode a single pass instead of a count pass followed by
-        // an encode pass.
-        Span<byte> span = _output.GetSpan(Encoding.UTF8.GetMaxByteCount(text.Length));
-        int written = Encoding.UTF8.GetBytes(text, span);
-        _output.Advance(written);
-    }
-
-    /// <summary>
-    /// Grows the traversal stack and pushes a frame.
-    /// </summary>
-    /// <param name="frame">The frame to push.</param>
-    private void Push(Frame frame)
-    {
-        if (_state.Depth == _state.Stack.Length)
-            Array.Resize(ref _state.Stack, _state.Stack.Length * 2);
-
-        _state.Stack[_state.Depth] = frame;
-        _state.Depth++;
-    }
-
-    /// <summary>
-    /// Holds the writer's mutable state behind a single reference, so every by-value copy of the writer shares it.
-    /// </summary>
-    private sealed class State
-    {
-        /// <summary>The container tracking stack; one frame per open mapping or sequence.</summary>
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("StyleCop.CSharp.MaintainabilityRules", "SA1401:FieldsMustBePrivate", Justification = "Member of a private state holder shared by every copy of the writer: Stack is grown in place through Array.Resize(ref ...), which requires a field, and the other members stay fields to match.")]
-        public Frame[] Stack = new Frame[8];
-
-        /// <summary>The number of frames currently on <see cref="Stack" />.</summary>
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("StyleCop.CSharp.MaintainabilityRules", "SA1401:FieldsMustBePrivate", Justification = "Member of a private state holder shared by every copy of the writer: Stack is grown in place through Array.Resize(ref ...), which requires a field, and the other members stay fields to match.")]
-        public int Depth;
-
-        /// <summary>Indicates whether the document's root value has been written.</summary>
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("StyleCop.CSharp.MaintainabilityRules", "SA1401:FieldsMustBePrivate", Justification = "Member of a private state holder shared by every copy of the writer: Stack is grown in place through Array.Resize(ref ...), which requires a field, and the other members stay fields to match.")]
-        public bool RootWritten;
-
-        /// <summary>The serializer write state attached for the duration of a serializer write, or <see langword="null" />.</summary>
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("StyleCop.CSharp.MaintainabilityRules", "SA1401:FieldsMustBePrivate", Justification = "Member of a private state holder shared by every copy of the writer: Stack is grown in place through Array.Resize(ref ...), which requires a field, and the other members stay fields to match.")]
-        public YamlWriteStack? WriteStack;
-    }
-
-    /// <summary>
-    /// Tracks the emission state of an open container.
-    /// </summary>
-    private struct Frame
-    {
-        /// <summary>Whether the container is a mapping.</summary>
-        public bool IsMapping;
-
-        /// <summary>Whether the container is the document root.</summary>
-        public bool IsRoot;
-
-        /// <summary>Whether the container's lead has been emitted (or it has produced any entry).</summary>
-        public bool Started;
-
-        /// <summary>The indentation at which this container's entries are written.</summary>
-        public int EntryIndent;
-
-        /// <summary>The indentation at which this container's introducing lead is written.</summary>
-        public int LeadIndent;
-
-        /// <summary>The formatted key that introduces this container when its parent is a mapping.</summary>
-        public string? LeadKey;
-
-        /// <summary>Whether this container is introduced by a sequence dash.</summary>
-        public bool LeadDash;
-
-        /// <summary>For a mapping, the formatted key awaiting its value.</summary>
-        public string? PendingKey;
-    }
+    internal readonly void ExitConverterCall() => _state.ExitConverterCall();
 }

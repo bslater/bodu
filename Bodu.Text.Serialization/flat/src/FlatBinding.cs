@@ -49,6 +49,9 @@ internal static class FlatBinding
     /// <summary>The entry setter, by value type, of the dictionaries that are not an <see cref="IDictionary" />.</summary>
     private static readonly ConcurrentDictionary<Type, Action<object, string, object?>> s_entrySetters = new();
 
+    /// <summary>Whether each type met can be created: a value type, or a class that is not abstract and has a public parameterless constructor.</summary>
+    private static readonly ConcurrentDictionary<Type, bool> s_creatable = new();
+
     /// <summary>The generic definition of <see cref="CopyEntries{TValue}(object)" />.</summary>
     private static readonly MethodInfo s_copyEntries =
         ((Func<object, OrderedDictionary>)CopyEntries<object>).Method.GetGenericMethodDefinition();
@@ -184,8 +187,12 @@ internal static class FlatBinding
     [RequiresUnreferencedCode("Creating an instance needs a public parameterless constructor that trimming cannot statically determine.")]
     internal static object CreateInstance(Type type, Func<Type, Exception> createNotCreatableException)
     {
-        // A value type can always be created; a reference type needs the constructor Activator calls.
-        if (!type.IsValueType && (type.IsAbstract || type.GetConstructor(Type.EmptyTypes) is null))
+        // A value type can always be created; a reference type needs the constructor Activator calls. The verdict is
+        // found once per type, since neither can change.
+        if (!s_creatable.TryGetValue(type, out bool creatable))
+            creatable = s_creatable.GetOrAdd(type, static type => type.IsValueType || (!type.IsAbstract && type.GetConstructor(Type.EmptyTypes) is not null));
+
+        if (!creatable)
             throw createNotCreatableException(type);
 
         return Activator.CreateInstance(type)!;

@@ -9,10 +9,12 @@ namespace Bodu.Text.Toml.Reader;
 /// <summary>
 /// Structural classifications a <see cref="TomlDocumentBuilder" /> records on a table or array row while parsing, used
 /// to enforce TOML's table, dotted-key, inline-table, and array-of-tables rules. These flags are meaningful only during
-/// the build; consumers of the finished row store ignore them.
+/// the build, except <see cref="Indexed" />, which tells the document that inherits the build's key index which tables
+/// it covers; consumers of the finished row store ignore the rest.
 /// </summary>
 [Flags]
 internal enum TomlReaderRowFlags
+    : byte
 {
     /// <summary>
     /// No structural classification.
@@ -43,4 +45,10 @@ internal enum TomlReaderRowFlags
     /// The array was created by an array-of-tables header and may have further elements appended.
     /// </summary>
     TableArray = 16,
+
+    /// <summary>
+    /// The table has grown large enough that its keys are found through the hashed key index rather than by walking its
+    /// children; unlike the other flags, it is read after the build, by the document that inherits the index.
+    /// </summary>
+    Indexed = 32,
 }

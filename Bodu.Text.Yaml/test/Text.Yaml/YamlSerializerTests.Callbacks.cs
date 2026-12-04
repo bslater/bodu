@@ -48,6 +48,49 @@ public partial class YamlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a structure implementing the serialize callbacks has each called once, in order, on a boxed copy,
+    /// so that a mutation its serializing callback makes is not written, at the root, as a member and as a sequence
+    /// element.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenStructureImplementsCallbacks_ShouldCallThemOnBoxedCopy()
+    {
+        var log = new List<string>();
+        var value = new CallbackStructure(log) { Value = 1 };
+
+        string root = YamlSerializer.Serialize(value);
+        string member = YamlSerializer.Serialize(new MemberHolder<CallbackStructure> { A = value });
+        string elements = YamlSerializer.Serialize(new List<CallbackStructure> { value, value });
+
+        Assert.AreEqual("Value: 1\n", root);
+        Assert.AreEqual("A:\n  Value: 1\n", member);
+        Assert.AreEqual("-\n  Value: 1\n-\n  Value: 1\n", elements);
+        CollectionAssert.AreEqual(
+            new[] { "OnSerializing 1", "OnSerialized 1", "OnSerializing 1", "OnSerialized 1", "OnSerializing 1", "OnSerialized 1", "OnSerializing 1", "OnSerialized 1" },
+            log);
+    }
+
+    /// <summary>
+    /// Verifies that a type implementing only one serialize callback has only it called, that a type inheriting the
+    /// callbacks from its base has them called, and that an instance of a derived type implementing them, held by a
+    /// member declared as a base type that does not, has them called, while the base type's own instances do not.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenCallbacksAreInheritedOrPartial_ShouldCallThoseTheRuntimeTypeImplements()
+    {
+        var log = new List<string>();
+
+        _ = YamlSerializer.Serialize(new SerializedOnlyModel(log));
+        _ = YamlSerializer.Serialize(new InheritedCallbackModel(log) { Value = 2 });
+        _ = YamlSerializer.Serialize(new MemberHolder<CallbackBaseModel> { A = new DerivedCallbackModel(log) { Value = 3 } });
+        _ = YamlSerializer.Serialize(new MemberHolder<CallbackBaseModel> { A = new CallbackBaseModel { Value = 4 } });
+
+        CollectionAssert.AreEqual(
+            new[] { "OnSerialized only", "OnSerializing 2", "OnSerialized 2", "OnSerializing derived 3", "OnSerialized derived 3" },
+            log);
+    }
+
+    /// <summary>
     /// Verifies that deserializing a value invokes <see cref="IOnDeserializing.OnDeserializing" /> before
     /// <see cref="IOnDeserialized.OnDeserialized" />, in that order.
     /// </summary>
@@ -131,6 +174,155 @@ public partial class YamlSerializerTests
 
         /// <inheritdoc />
         public void OnSerialized() => _log.Add("OnSerialized");
+    }
+
+    /// <summary>
+    /// A structure that records its serialize callbacks into an externally supplied log, and whose serializing callback
+    /// mutates the copy it is called on.
+    /// </summary>
+    private struct CallbackStructure
+        : IOnSerializing, IOnSerialized
+    {
+        /// <summary>The log that records the callbacks.</summary>
+        private readonly List<string> _log;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="CallbackStructure" /> struct.
+        /// </summary>
+        /// <param name="log">The log that records the callbacks.</param>
+        public CallbackStructure(List<string> log)
+        {
+            _log = log;
+        }
+
+        /// <summary>
+        /// Gets or sets the value.
+        /// </summary>
+        /// <value>The value.</value>
+        public int Value { get; set; }
+
+        /// <inheritdoc />
+        public void OnSerializing()
+        {
+            _log.Add("OnSerializing " + Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Value = 99;
+        }
+
+        /// <inheritdoc />
+        public readonly void OnSerialized() =>
+            _log.Add("OnSerialized " + Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// A model that implements only the serialized callback.
+    /// </summary>
+    private sealed class SerializedOnlyModel
+        : IOnSerialized
+    {
+        /// <summary>The log that records the callback.</summary>
+        private readonly List<string> _log;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="SerializedOnlyModel" /> class.
+        /// </summary>
+        /// <param name="log">The log that records the callback.</param>
+        public SerializedOnlyModel(List<string> log)
+        {
+            _log = log;
+        }
+
+        /// <summary>
+        /// Gets or sets the value.
+        /// </summary>
+        /// <value>The value.</value>
+        public int Value { get; set; }
+
+        /// <inheritdoc />
+        public void OnSerialized() => _log.Add("OnSerialized only");
+    }
+
+    /// <summary>
+    /// A model that implements the serialize callbacks for the types derived from it.
+    /// </summary>
+    private class CallbackImplementingBase
+        : IOnSerializing, IOnSerialized
+    {
+        /// <summary>The log that records the callbacks.</summary>
+        private readonly List<string> _log;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="CallbackImplementingBase" /> class.
+        /// </summary>
+        /// <param name="log">The log that records the callbacks.</param>
+        protected CallbackImplementingBase(List<string> log)
+        {
+            _log = log;
+        }
+
+        /// <summary>
+        /// Gets or sets the value.
+        /// </summary>
+        /// <value>The value.</value>
+        public int Value { get; set; }
+
+        /// <inheritdoc />
+        public void OnSerializing() => _log.Add("OnSerializing " + Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        /// <inheritdoc />
+        public void OnSerialized() => _log.Add("OnSerialized " + Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// A model that inherits the serialize callbacks from its base.
+    /// </summary>
+    private sealed class InheritedCallbackModel
+        : CallbackImplementingBase
+    {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="InheritedCallbackModel" /> class.
+        /// </summary>
+        /// <param name="log">The log that records the callbacks.</param>
+        public InheritedCallbackModel(List<string> log)
+            : base(log)
+        {
+        }
+    }
+
+    /// <summary>
+    /// A base model that implements no callback, declared as the type of a member.
+    /// </summary>
+    private class CallbackBaseModel
+    {
+        /// <summary>
+        /// Gets or sets the value.
+        /// </summary>
+        /// <value>The value.</value>
+        public int Value { get; set; }
+    }
+
+    /// <summary>
+    /// A model derived from <see cref="CallbackBaseModel" /> that implements the serialize callbacks.
+    /// </summary>
+    private sealed class DerivedCallbackModel
+        : CallbackBaseModel, IOnSerializing, IOnSerialized
+    {
+        /// <summary>The log that records the callbacks.</summary>
+        private readonly List<string> _log;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="DerivedCallbackModel" /> class.
+        /// </summary>
+        /// <param name="log">The log that records the callbacks.</param>
+        public DerivedCallbackModel(List<string> log)
+        {
+            _log = log;
+        }
+
+        /// <inheritdoc />
+        public void OnSerializing() => _log.Add("OnSerializing derived " + Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        /// <inheritdoc />
+        public void OnSerialized() => _log.Add("OnSerialized derived " + Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     /// <summary>

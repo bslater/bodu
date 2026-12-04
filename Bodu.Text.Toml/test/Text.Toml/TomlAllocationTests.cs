@@ -6,7 +6,9 @@
 
 using System.Buffers;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
+using Bodu.Test.Diagnostics;
 using Bodu.Text.Toml.Document;
 using Bodu.Text.Toml.Nodes;
 using Bodu.Text.Toml.Reader;
@@ -27,13 +29,13 @@ namespace Bodu.Text.Toml;
 /// </para>
 /// <para>
 /// The multiplier bounds are deliberately loose: they exist to catch order-of-magnitude regressions and to document the
-/// current baseline. The structural parser reuses a per-depth scratch list for key paths, hands its row list to the
-/// document without a final array copy, and packs every scalar into the row - value types unboxed, and a string as the
-/// source span of its content, decoded on demand from the source the document retains in a pooled buffer. So
-/// <c>TomlDocument.Parse</c> sits near eight times the input, the serializer's bind path near twenty-six, and the mutable
-/// node DOM near twenty-two; parsing a string-valued document without reading the values stays in the single digits
-/// because the strings are never decoded. The bind and node paths still build their own representations from the shared
-/// store.
+/// current baseline. The structural parser keeps its workspace per thread, rents its row store and its store of escaped
+/// keys from the shared pools, and packs every scalar into a row that holds no reference - value types unboxed, and a
+/// string as the source span of its content - so the rows go back to the pool as they are. <c>TomlDocument.Parse</c>
+/// takes those buffers and a pooled copy of the source and decodes neither a string nor a key until one is asked for, so
+/// a parse allocates the document alone. The serializer and the mutable node DOM read through a reader that walks the
+/// parser's buffers in place and returns them when the read ends, so what they allocate is what they build: the bound
+/// objects with their strings, and the nodes, whose scalars hold their values unboxed.
 /// </para>
 /// </remarks>
 [TestClass]
@@ -43,6 +45,16 @@ public sealed class TomlAllocationTests
     /// The number of bare key/value lines in the sample document used to measure allocation.
     /// </summary>
     private const int SampleLineCount = 500;
+
+    /// <summary>
+    /// The number of values in the arrays that measure what reading an enumeration value by name allocates.
+    /// </summary>
+    private const int EnumValueCount = 1_000;
+
+    /// <summary>
+    /// The names of the members of <see cref="Level" />, in the order of their values.
+    /// </summary>
+    private static readonly string[] LevelNames = ["Low", "Medium", "High"];
 
     /// <summary>
     /// Verifies that tokenizing a contiguous document with <see cref="Utf8TomlReader" /> performs no per-token heap
@@ -143,6 +155,52 @@ public sealed class TomlAllocationTests
     }
 
     /// <summary>
+    /// Verifies that parsing an array of tables whose tables repeat the same keys allocates nothing per key beyond the
+    /// document's rows, so four hundred more tables of four keys cost nothing at all: each key is decoded once per parse
+    /// and shared by every row it names, and the rows and decoded keys are rented from the shared pools.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TomlDocument_WhenParsingRepeatedKeys_ShouldAllocateNothingPerKeyBeyondTheRows()
+    {
+        static void Parse(byte[] bytes)
+        {
+            using var document = TomlDocument.Parse(bytes);
+            _ = document.RootElement;
+        }
+
+        byte[] fewBytes = BuildItemsKeysDocument(10);
+        byte[] manyBytes = BuildItemsKeysDocument(410);
+        long few = Measure(() => Parse(fewBytes));
+        long many = Measure(() => Parse(manyBytes));
+
+        Assert.IsLessThan(1_024, many - few, $"Parsing 400 more tables of repeated keys allocated {many - few} bytes beyond their rows; a repeated key should not allocate.");
+    }
+
+    /// <summary>
+    /// Verifies that reading an array of tables whose tables repeat the same keys through a
+    /// <see cref="TomlDocumentReader" />, the serializer's and the node tree's path, allocates nothing per key beyond the
+    /// rows the reader parses.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TomlDocumentReader_WhenReadingRepeatedKeys_ShouldAllocateNothingPerKeyBeyondTheRows()
+    {
+        static void Read(byte[] bytes)
+        {
+            var reader = new TomlDocumentReader(bytes);
+            while (reader.Read())
+            {
+            }
+        }
+
+        long few = MeasureBeyondRows(BuildItemsKeysDocument(10), Read);
+        long many = MeasureBeyondRows(BuildItemsKeysDocument(410), Read);
+
+        Assert.IsLessThan(1_024, many - few, $"Reading 400 more tables of repeated keys allocated {many - few} bytes beyond their rows; a repeated key should not allocate.");
+    }
+
+    /// <summary>
     /// Verifies that parsing a document into a mutable <see cref="TomlNode" /> tree stays within the recorded allocation
     /// baseline relative to the input size.
     /// </summary>
@@ -236,6 +294,97 @@ public sealed class TomlAllocationTests
     }
 
     /// <summary>
+    /// Verifies that reading enumeration values written by name allocates nothing per value beyond what reading as many
+    /// integers allocates, so that a string without escapes that is a member's name binds without being decoded into a
+    /// string.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TomlSerializer_WhenDeserializingEnumNames_ShouldNotAllocatePerValue()
+    {
+        byte[] names = Encoding.UTF8.GetBytes(BuildArrayDocument(EnumValueCount, static i => $"\"{LevelNames[i % 3]}\""));
+        byte[] integers = Encoding.UTF8.GetBytes(BuildArrayDocument(EnumValueCount, static i => (i % 3).ToString(CultureInfo.InvariantCulture)));
+
+        long namesAllocated = MeasureMinimum(() => { _ = TomlSerializer.Deserialize<LevelsModel>(names); });
+        long integersAllocated = MeasureMinimum(() => { _ = TomlSerializer.Deserialize<IntegersModel>(integers); });
+
+        Assert.IsLessThan(1_024, namesAllocated - integersAllocated, $"Reading {EnumValueCount} enumeration names allocated {namesAllocated - integersAllocated} bytes more than reading as many integers; a name should bind without allocating.");
+    }
+
+    /// <summary>
+    /// Verifies that serializing an object of scalar members into a reused buffer writer allocates nothing once the
+    /// thread has written a document: the writer's state and the write stack are reused, and each member's key was
+    /// encoded once. The test is inconclusive in a build without optimizations, whose code boxes each value the engine
+    /// tests for null (bslater/bodu#1411).
+    /// </summary>
+    [TestMethod]
+    public void TomlSerializer_WhenSerializingAnObjectToABufferWriter_ShouldNotAllocate()
+    {
+        OptimizedCode.Require(typeof(TomlSerializer).Assembly);
+
+        var model = new FlatModel { Id = "rec-1", Name = "storage", Count = 42, Size = 9_876_543_210, Ratio = 0.25, Enabled = true, Level = Level.High, Rating = 4 };
+        var buffer = new ArrayBufferWriter<byte>(4096);
+
+        long allocated = MeasurePerCall(() =>
+        {
+            buffer.ResetWrittenCount();
+            TomlSerializer.Serialize(buffer, model);
+        });
+
+        Assert.AreEqual(0, allocated, $"Serializing a flat object allocated {allocated} bytes per call.");
+    }
+
+    /// <summary>
+    /// Verifies that serializing rows of objects, each with a nested table, a dictionary and inline arrays, into a
+    /// reused buffer writer allocates nothing per value, written as arrays of tables and sections as they arrive. The
+    /// test is inconclusive in a build without optimizations, whose code boxes each value the engine tests for null
+    /// (bslater/bodu#1411).
+    /// </summary>
+    [TestMethod]
+    public void TomlSerializer_WhenSerializingNestedRowsToABufferWriter_ShouldNotAllocate()
+    {
+        OptimizedCode.Require(typeof(TomlSerializer).Assembly);
+
+        var model = new RowsModel
+        {
+            Rows = [.. Enumerable.Range(0, 200).Select(i => new RowModel
+            {
+                Name = "row " + i.ToString(CultureInfo.InvariantCulture),
+                Tags = ["a", "b"],
+                Sizes = [i, i + 1, i + 2],
+                Attributes = new Dictionary<string, string> { ["color"] = "blue", ["key with space"] = "x" },
+                Child = new ItemModel { Id = i, Name = "child", Flag = i % 2 == 0 },
+            })],
+        };
+        var buffer = new ArrayBufferWriter<byte>(1 << 16);
+
+        long allocated = MeasurePerCall(() =>
+        {
+            buffer.ResetWrittenCount();
+            TomlSerializer.Serialize(buffer, model);
+        });
+
+        Assert.AreEqual(0, allocated, $"Serializing 200 nested rows allocated {allocated} bytes per call.");
+    }
+
+    /// <summary>
+    /// Builds a TOML document whose key <c>Values</c> holds an array of <paramref name="count" /> values, each written by
+    /// <paramref name="value" />.
+    /// </summary>
+    /// <param name="count">The number of values.</param>
+    /// <param name="value">Writes the TOML text of the value at an index.</param>
+    /// <returns>The TOML text.</returns>
+    private static string BuildArrayDocument(int count, Func<int, string> value)
+    {
+        var sb = new StringBuilder("Values = [");
+        for (int i = 0; i < count; i++)
+            sb.Append(i == 0 ? string.Empty : ", ").Append(value(i));
+
+        sb.Append("]\n");
+        return sb.ToString();
+    }
+
+    /// <summary>
     /// Builds a TOML document of <paramref name="count" /> array-of-table rows, each binding to one POCO instance.
     /// </summary>
     /// <param name="count">The number of rows.</param>
@@ -252,6 +401,52 @@ public sealed class TomlAllocationTests
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// An enumeration read by name in the allocation measurements.
+    /// </summary>
+    private enum Level
+    {
+        /// <summary>
+        /// The low level.
+        /// </summary>
+        Low,
+
+        /// <summary>
+        /// The medium level.
+        /// </summary>
+        Medium,
+
+        /// <summary>
+        /// The high level.
+        /// </summary>
+        High,
+    }
+
+    /// <summary>
+    /// A model holding an array of <see cref="Level" /> values, read by name.
+    /// </summary>
+    private sealed class LevelsModel
+    {
+        /// <summary>
+        /// Gets or sets the values.
+        /// </summary>
+        /// <value>The values.</value>
+        public List<Level>? Values { get; set; }
+    }
+
+    /// <summary>
+    /// A model holding an array of integers, the counterpart of <see cref="LevelsModel" /> whose values allocate
+    /// nothing when read.
+    /// </summary>
+    private sealed class IntegersModel
+    {
+        /// <summary>
+        /// Gets or sets the values.
+        /// </summary>
+        /// <value>The values.</value>
+        public List<int>? Values { get; set; }
     }
 
     /// <summary>
@@ -303,6 +498,38 @@ public sealed class TomlAllocationTests
     }
 
     /// <summary>
+    /// Builds a TOML document of <paramref name="count" /> array-of-table rows that repeat the same four keys, the
+    /// header's among them, with integer and Boolean values, so that parsing it decodes no string but its keys.
+    /// </summary>
+    /// <param name="count">The number of rows.</param>
+    /// <returns>The UTF-8 TOML bytes.</returns>
+    private static byte[] BuildItemsKeysDocument(int count)
+    {
+        var sb = new StringBuilder();
+        for (int i = 0; i < count; i++)
+            sb.Append("[[Items]]\nId = ").Append(i).Append("\nCode = ").Append(i * 7).Append("\nFlag = ").Append(i % 2 == 0 ? "true" : "false").Append('\n');
+
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    /// <summary>
+    /// Measures the managed bytes a parse of <paramref name="bytes" /> allocates beyond the row store it keeps, whose
+    /// number of rows a separate parse through <see cref="TomlDocumentBuilder" /> gives: a row, and the reference to the
+    /// decoded key a reader that owns its store keeps for each row.
+    /// </summary>
+    /// <param name="bytes">The UTF-8 TOML bytes.</param>
+    /// <param name="parse">The parse to measure.</param>
+    /// <returns>
+    /// The bytes the parse allocates, less the store's size; it differs between documents by what they allocate beyond
+    /// their rows, since the arrays' own headers are the same for every document.
+    /// </returns>
+    private static long MeasureBeyondRows(byte[] bytes, Action<byte[]> parse)
+    {
+        long rows = new TomlDocumentBuilder(TomlSpecVersion.V1_0, TomlLimits.AbsoluteMaxDepth).Parse(bytes).Length;
+        return Measure(() => parse(bytes)) - (rows * (Unsafe.SizeOf<TomlReaderRow>() + IntPtr.Size));
+    }
+
+    /// <summary>
     /// Measures the managed bytes allocated by running <paramref name="action" /> once, after a warm-up run that absorbs
     /// one-time JIT and static-initialization costs.
     /// </summary>
@@ -314,6 +541,52 @@ public sealed class TomlAllocationTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         action();
         return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
+    /// <summary>
+    /// Measures the fewest managed bytes any of several runs of <paramref name="action" /> allocates, after a warm-up
+    /// run that absorbs one-time JIT and static-initialization costs.
+    /// </summary>
+    /// <param name="action">The operation to measure.</param>
+    /// <returns>The bytes allocated on the current thread by the run that allocated the least.</returns>
+    /// <remarks>
+    /// A run that finds the shared array pool trimmed, as a full collection under memory pressure trims it, rents its
+    /// buffers afresh and so allocates them once more. The fewest bytes any run allocated leaves such a run out, which
+    /// an allocation made for every value, made by every run, cannot be.
+    /// </remarks>
+    private static long MeasureMinimum(Action action)
+    {
+        const int Runs = 5;
+        action();
+
+        long fewest = long.MaxValue;
+        for (int i = 0; i < Runs; i++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            action();
+            fewest = Math.Min(fewest, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        return fewest;
+    }
+
+    /// <summary>
+    /// Runs an operation enough times to absorb one-time initialization and returns what each later run allocates on
+    /// the calling thread, on average.
+    /// </summary>
+    /// <param name="action">The operation to measure.</param>
+    /// <returns>The bytes allocated per run.</returns>
+    private static long MeasurePerCall(Action action)
+    {
+        const int Runs = 64;
+        for (int i = 0; i < 8; i++)
+            action();
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < Runs; i++)
+            action();
+
+        return (GC.GetAllocatedBytesForCurrentThread() - before) / Runs;
     }
 
     /// <summary>
@@ -425,6 +698,114 @@ public sealed class TomlAllocationTests
             builder.Append("key").Append(i).Append(" = \"value ").Append(i).Append(" payload text\"\n");
 
         return builder.ToString();
+    }
+
+    /// <summary>
+    /// An object of scalar members of the kinds most records hold.
+    /// </summary>
+    private sealed class FlatModel
+    {
+        /// <summary>
+        /// Gets or sets the identifier.
+        /// </summary>
+        /// <value>The identifier.</value>
+        public string? Id { get; set; }
+
+        /// <summary>
+        /// Gets or sets the name.
+        /// </summary>
+        /// <value>The name.</value>
+        public string? Name { get; set; }
+
+        /// <summary>
+        /// Gets or sets a count.
+        /// </summary>
+        /// <value>The count.</value>
+        public int Count { get; set; }
+
+        /// <summary>
+        /// Gets or sets a size.
+        /// </summary>
+        /// <value>The size.</value>
+        public long Size { get; set; }
+
+        /// <summary>
+        /// Gets or sets a ratio.
+        /// </summary>
+        /// <value>The ratio.</value>
+        public double Ratio { get; set; }
+
+        /// <summary>
+        /// Gets or sets a flag.
+        /// </summary>
+        /// <value>The flag.</value>
+        public bool Enabled { get; set; }
+
+        /// <summary>
+        /// Gets or sets a level, written by name.
+        /// </summary>
+        /// <value>The level.</value>
+        public Level Level { get; set; }
+
+        /// <summary>
+        /// Gets or sets an optional rating.
+        /// </summary>
+        /// <value>The rating, or <see langword="null" />.</value>
+        public int? Rating { get; set; }
+
+        /// <summary>
+        /// Gets or sets an optional parent, omitted when <see langword="null" />.
+        /// </summary>
+        /// <value>The parent, or <see langword="null" />.</value>
+        public long? Parent { get; set; }
+    }
+
+    /// <summary>
+    /// Rows written as an array of tables.
+    /// </summary>
+    private sealed class RowsModel
+    {
+        /// <summary>
+        /// Gets or sets the rows.
+        /// </summary>
+        /// <value>The rows.</value>
+        public List<RowModel> Rows { get; set; } = [];
+    }
+
+    /// <summary>
+    /// A row with inline arrays, a dictionary written as a section and a nested table.
+    /// </summary>
+    private sealed class RowModel
+    {
+        /// <summary>
+        /// Gets or sets the name.
+        /// </summary>
+        /// <value>The name.</value>
+        public string? Name { get; set; }
+
+        /// <summary>
+        /// Gets or sets the tags.
+        /// </summary>
+        /// <value>The tags.</value>
+        public List<string> Tags { get; set; } = [];
+
+        /// <summary>
+        /// Gets or sets the sizes.
+        /// </summary>
+        /// <value>The sizes.</value>
+        public int[] Sizes { get; set; } = [];
+
+        /// <summary>
+        /// Gets or sets the attributes.
+        /// </summary>
+        /// <value>The attributes.</value>
+        public Dictionary<string, string> Attributes { get; set; } = [];
+
+        /// <summary>
+        /// Gets or sets the nested table.
+        /// </summary>
+        /// <value>The nested table.</value>
+        public ItemModel? Child { get; set; }
     }
 
     /// <summary>

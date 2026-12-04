@@ -256,6 +256,128 @@ public ref struct Utf8IniWriter
         _sink.Flush();
 
     /// <summary>
+    /// Determines whether <see cref="WritePropertyName(string)" /> writes a name rather than refusing it.
+    /// </summary>
+    /// <param name="name">The name to test.</param>
+    /// <returns>
+    /// <see langword="true" /> when the name is not empty, holds no carriage return, line feed or <c>=</c>, neither
+    /// begins nor ends with a space or a tab, and begins with neither U+FEFF nor <c>[</c>, <c>;</c> or <c>#</c>;
+    /// otherwise <see langword="false" />.
+    /// </returns>
+    internal static bool IsKey(string name) =>
+        name.Length > 0
+            && !name.AsSpan().ContainsAny('\r', '\n')
+            && name[0] is not (' ' or '\t' or '\uFEFF' or '[' or ';' or '#')
+            && name[^1] is not (' ' or '\t')
+            && !name.Contains('=');
+
+    /// <summary>
+    /// Determines whether <see cref="WriteString(string)" /> writes a value rather than refusing it.
+    /// </summary>
+    /// <param name="value">The value to test, which is not <see langword="null" />.</param>
+    /// <returns>
+    /// <see langword="true" /> when the value holds no carriage return or line feed and neither begins nor ends with a
+    /// space or a tab; otherwise <see langword="false" />.
+    /// </returns>
+    internal static bool IsWritableValue(string value) =>
+        !value.AsSpan().ContainsAny('\r', '\n')
+            && (value.Length == 0 || (value[0] is not (' ' or '\t') && value[^1] is not (' ' or '\t')));
+
+    /// <summary>
+    /// Determines whether a value is plain ASCII: printable ASCII characters, from a space to <c>~</c>, the first and
+    /// the last of which are not a space.
+    /// </summary>
+    /// <param name="value">The value to test, which is not <see langword="null" />.</param>
+    /// <returns>
+    /// <see langword="true" /> when the value is plain ASCII, the empty value included, which
+    /// <see cref="IsWritableValue(string)" /> accepts and whose UTF-8 is its characters, one byte each; otherwise
+    /// <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// Printable ASCII holds no line break and no tab, and its only white space is the space, so a plain ASCII value
+    /// neither holds a line break nor begins or ends with white space.
+    /// </remarks>
+    internal static bool IsPlainAscii(string value) =>
+        !value.AsSpan().ContainsAnyExceptInRange(' ', '~') && (value.Length == 0 || (value[0] != ' ' && value[^1] != ' '));
+
+    /// <summary>
+    /// Writes one <c>key=value</c> line of a key that <see cref="IsKey(string)" /> accepts, from its UTF-8 bytes, and a
+    /// value that <see cref="IsPlainAscii(string)" /> accepts, narrowing each character of the value to its byte, as
+    /// <see cref="WriteStringEntry(ReadOnlySpan{byte}, string)" /> writes it.
+    /// </summary>
+    /// <param name="utf8Name">The UTF-8 bytes of a name <see cref="IsKey(string)" /> accepts.</param>
+    /// <param name="value">A value <see cref="IsPlainAscii(string)" /> accepts.</param>
+    /// <remarks>
+    /// The line is the same length as the one <see cref="WriteStringEntry(ReadOnlySpan{byte}, string)" /> writes, since
+    /// each character of the value is one byte of UTF-8, so the destination is asked for, and advanced by, the same
+    /// number of bytes.
+    /// </remarks>
+    internal void WriteAsciiEntry(scoped ReadOnlySpan<byte> utf8Name, string value)
+    {
+        int length = utf8Name.Length + value.Length + 2;
+        Span<byte> destination = _sink.GetSpan(length);
+
+        utf8Name.CopyTo(destination);
+        destination[utf8Name.Length] = (byte)'=';
+        _ = Ascii.FromUtf16(value, destination.Slice(utf8Name.Length + 1, value.Length), out _);
+        destination[length - 1] = (byte)'\n';
+        _sink.Advance(length);
+    }
+
+    /// <summary>
+    /// Writes one <c>key=value</c> line of a key that <see cref="IsKey(string)" /> accepts, from its UTF-8 bytes, and a
+    /// value that <see cref="IsWritableValue(string)" /> accepts, as <see cref="WritePropertyName(string)" /> and
+    /// <see cref="WriteString(string)" /> write them, in one write to the destination.
+    /// </summary>
+    /// <param name="utf8Name">The UTF-8 bytes of a name <see cref="IsKey(string)" /> accepts.</param>
+    /// <param name="value">A value <see cref="IsWritableValue(string)" /> accepts.</param>
+    internal void WriteStringEntry(scoped ReadOnlySpan<byte> utf8Name, string value)
+    {
+        int length = utf8Name.Length + Encoding.UTF8.GetByteCount(value) + 2;
+        Span<byte> destination = _sink.GetSpan(length);
+
+        utf8Name.CopyTo(destination);
+        destination[utf8Name.Length] = (byte)'=';
+        int written = Encoding.UTF8.GetBytes(value, destination[(utf8Name.Length + 1)..]);
+        destination[utf8Name.Length + 1 + written] = (byte)'\n';
+        _sink.Advance(length);
+    }
+
+    /// <summary>
+    /// Writes a key that <see cref="IsKey(string)" /> accepts, from its UTF-8 bytes, followed by the <c>=</c>
+    /// assignment, as <see cref="WritePropertyName(string)" /> writes it.
+    /// </summary>
+    /// <param name="utf8Name">The UTF-8 bytes of a name <see cref="IsKey(string)" /> accepts.</param>
+    internal void WriteKeyUtf8(scoped ReadOnlySpan<byte> utf8Name)
+    {
+        Span<byte> destination = _sink.GetSpan(utf8Name.Length + 1);
+
+        utf8Name.CopyTo(destination);
+        destination[utf8Name.Length] = (byte)'=';
+        _sink.Advance(utf8Name.Length + 1);
+    }
+
+    /// <summary>
+    /// Writes one <c>key=value</c> line of a key that <see cref="IsKey(string)" /> accepts and a value that
+    /// <see cref="WriteString(string)" /> accepts, from their UTF-8 bytes, in one write to the destination.
+    /// </summary>
+    /// <param name="utf8Name">The UTF-8 bytes of a name <see cref="IsKey(string)" /> accepts.</param>
+    /// <param name="utf8Value">
+    /// The UTF-8 bytes of a value that holds no line break and neither begins nor ends with a space or a tab.
+    /// </param>
+    internal void WritePlainEntry(scoped ReadOnlySpan<byte> utf8Name, scoped ReadOnlySpan<byte> utf8Value)
+    {
+        int length = utf8Name.Length + utf8Value.Length + 2;
+        Span<byte> destination = _sink.GetSpan(length);
+
+        utf8Name.CopyTo(destination);
+        destination[utf8Name.Length] = (byte)'=';
+        utf8Value.CopyTo(destination[(utf8Name.Length + 1)..]);
+        destination[length - 1] = (byte)'\n';
+        _sink.Advance(length);
+    }
+
+    /// <summary>
     /// Flushes any buffered bytes and releases the writer.
     /// </summary>
     public void Dispose() => Flush();

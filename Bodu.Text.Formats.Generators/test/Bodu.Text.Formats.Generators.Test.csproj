@@ -22,6 +22,7 @@
          set to it. -->
     <Compile Include="..\..\Bodu.Text.Serialization\flat\src\InvariantScalarCodec.cs" Link="Shared\InvariantScalarCodec.cs" />
     <Compile Include="..\..\Bodu.Text.Serialization\flat\src\FlatScalarKind.cs" Link="Shared\FlatScalarKind.cs" />
+    <Compile Include="..\..\Bodu.Text.Serialization\flat\src\RoundTripDateTimeParser.cs" Link="Shared\RoundTripDateTimeParser.cs" />
   </ItemGroup>
 
   <ItemGroup>

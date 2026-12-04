@@ -171,6 +171,7 @@ Malformed payloads surface as `JsonException` on read; the converters never sile
 | Missing `"numerator"` / `"denominator"` (fraction) or a bounded side's `"lower"` / `"upper"` (interval) | `Strict`, `Lenient` | `JsonException` naming the missing property. |
 | Duplicate property (e.g. `"numerator"` twice) | `Strict`, `Lenient` | `JsonException` - duplicates are rejected, never last-wins. |
 | `"denominator": 0` | `Strict`, `Lenient` | `JsonException` - a zero denominator is invalid on the wire. |
+| A `BigDecimal` `"scale"` outside the range `BigDecimal` accepts: a canonical scale above 1,000,000, or a scale below -1,000,000 | `Strict`, `Lenient` | `JsonException`, with the constructor's `ArgumentOutOfRangeException` as its inner exception. Compact text naming such a value fails as any text `TryParse` rejects. |
 | Missing `"lowerInclusive"` / `"upperInclusive"` on a bounded side | `Strict` | `JsonException`; `Lenient` defaults the missing flags to closed. |
 | `{ "empty": true }` carrying extra endpoint or unbounded properties | `Strict`, `Lenient` | `JsonException` - the empty form must stand alone. |
 | Component value that is neither a number nor a parseable numeric string | all | `JsonException` reporting the type mismatch. |

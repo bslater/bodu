@@ -62,7 +62,14 @@ public sealed partial class CachingNotableDateServiceTests
             _ = service.Resolve(new DateOnly(2026, 1, 1), territory);
         }))];
 
+        // Open the gate only once a caller has joined the flight. The joiner is counted when its probe finds the flight,
+        // and while the gate is closed the flight cannot finish, so a caller that reaches the probe can only join it.
+        // Opening the gate as soon as the computation starts lets it finish before the others arrive, and serves them
+        // from the cache instead.
         SpinWait.SpinUntil(() => gated.ResolveCount >= 1, TimeSpan.FromSeconds(30));
+        SpinWait.SpinUntil(
+            () => collector.Sum("bodu.calendar.notable_date_cache.coalesced_flights", "territory", territory) >= 1,
+            TimeSpan.FromSeconds(30));
         gated.Open();
         Task.WaitAll(tasks, TimeSpan.FromSeconds(30));
 

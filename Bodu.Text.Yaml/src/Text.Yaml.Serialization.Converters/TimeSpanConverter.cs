@@ -24,6 +24,17 @@ internal sealed class TimeSpanConverter
             : TimeSpan.Parse(ScalarCoercion.ReaderScalarText(ref reader), CultureInfo.InvariantCulture);
 
     /// <inheritdoc />
-    public override void Write(Utf8YamlWriter writer, TimeSpan value, YamlSerializerOptions options) =>
-        writer.WriteString(value.ToString());
+    /// <remarks>
+    /// The constant-format text is formatted on the stack and written without a string.
+    /// </remarks>
+    public override void Write(Utf8YamlWriter writer, TimeSpan value, YamlSerializerOptions options)
+    {
+        // The constant-format text is at most 26 characters long.
+        Span<char> text = stackalloc char[32];
+        _ = value.TryFormat(text, out int length, default, CultureInfo.InvariantCulture);
+        writer.WriteStringValue(text[..length]);
+    }
+
+    /// <inheritdoc />
+    internal override bool WritesScalar => true;
 }

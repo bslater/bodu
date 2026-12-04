@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -24,6 +25,8 @@ namespace Bodu.Text.Yaml.Serialization.Metadata;
 /// applying the serializer's naming policy, attributes, and converter resolution rules. A member that a more derived
 /// declaration of the same name hides is not a member of the type.
 /// </summary>
+[RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
 internal static class MetadataResolver
 {
     /// <summary>The binding flags used to discover serializable instance fields and constructors.</summary>
@@ -219,7 +222,7 @@ internal static class MetadataResolver
         UnmappedMemberHandling? unmappedMemberHandling = type.GetCustomAttribute<UnmappedMemberHandlingAttribute>(inherit: false)?.UnmappedMemberHandling;
         ObjectCreationHandling? typeCreationHandling = type.GetCustomAttribute<ObjectCreationHandlingAttribute>(inherit: false)?.Handling;
 
-        return new TypeMetadata(type, ordered, byWireName, constructor, constructorParameters, constructorDefaults, extensionData)
+        return new TypeMetadata(type, ordered, byWireName, options.PropertyNameCaseInsensitive, constructor, constructorParameters, constructorDefaults, extensionData)
         {
             UnmappedMemberHandling = unmappedMemberHandling,
             CreationHandling = typeCreationHandling,
@@ -403,6 +406,8 @@ internal static class MetadataResolver
     /// Holds the intermediate state for a single member while metadata is resolved, before constructor binding is
     /// known.
     /// </summary>
+    [RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
     private sealed class Draft
     {
         /// <summary>

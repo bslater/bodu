@@ -4,7 +4,11 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Unicode;
 using Bodu.Financial.Currencies;
 
 namespace Bodu.Financial.Serialization.Json;
@@ -22,6 +26,30 @@ public partial class MoneyJsonConverterTests
 
         Assert.AreEqual("{\"amount\":19.99,\"currency\":\"USD\"}", json);
         Assert.AreEqual(new Money(19.99m, CurrencyCode.USD), JsonSerializer.Deserialize<Money>(json, OptionsFor(FinancialJsonPolicy.Strict)));
+    }
+
+    /// <summary>
+    /// Verifies that the property names and the currency code are escaped as the writer's encoder escapes text, so an
+    /// encoder that escapes even ASCII letters escapes them, as it does text written as a string.
+    /// </summary>
+    [TestMethod]
+    public void Strict_WhenEncoderEscapesLetters_ShouldEscapeNamesAndCurrencyAsTheEncoderDoes()
+    {
+        JavaScriptEncoder encoder = JavaScriptEncoder.Create(UnicodeRanges.None);
+        var options = new JsonSerializerOptions { Encoder = encoder }.AddFinancialJsonConverters();
+
+        var expected = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(expected, new JsonWriterOptions { Encoder = encoder }))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("amount", 19.99m);
+            writer.WriteString("currency", "USD");
+            writer.WriteEndObject();
+        }
+
+        string json = JsonSerializer.Serialize(new Money(19.99m, CurrencyCode.USD), options);
+
+        Assert.AreEqual(Encoding.UTF8.GetString(expected.WrittenSpan), json);
     }
 
     /// <summary>

@@ -160,17 +160,20 @@ public partial class BigDecimalTests
     }
 
     /// <summary>
-    /// Verifies that multiplying two values whose scales sum past <see cref="int.MaxValue" /> throws
-    /// <see cref="OverflowException" /> instead of wrapping the scale in unchecked <see cref="int" /> addition: two
-    /// scales of <see cref="int.MaxValue" /> wrap to −2, which normalization silently folds into the mantissa,
-    /// producing an astronomically wrong value (100 instead of 10^−4294967294).
+    /// Verifies that multiplying two values of the largest scale, whose scales sum to 2,000,000, throws
+    /// <see cref="OverflowException" /> instead of creating a value beyond the largest scale. A scale can no longer
+    /// reach <see cref="int.MaxValue" />, so the sum of two scales can no longer wrap in <see cref="int" /> addition
+    /// and fold into the mantissa as an astronomically wrong value.
     /// </summary>
     [TestMethod]
-    public void Multiply_WhenScaleSumOverflowsInt_ShouldThrowOverflowException()
+    public void Multiply_WhenBothScalesAreMaximum_ShouldThrowOverflowException()
     {
-        var value = new BigDecimal(System.Numerics.BigInteger.One, int.MaxValue);
+        var value = new BigDecimal(System.Numerics.BigInteger.One, 1_000_000);
 
-        Assert.ThrowsExactly<OverflowException>(() => _ = value * value);
+        Assert.ThrowsExactly<OverflowException>(() =>
+        {
+            _ = value * value;
+        });
     }
 
     /// <summary>
@@ -184,5 +187,135 @@ public partial class BigDecimalTests
         BigDecimal value = BD(2, 0);
 
         Assert.ThrowsExactly<OverflowException>(() => _ = BigDecimal.Pow(value, int.MinValue));
+    }
+
+    /// <summary>
+    /// Verifies that multiplying two values whose product's canonical scale exceeds 1,000,000 throws
+    /// <see cref="OverflowException" />, as a scale sum outside the <see cref="int" /> range does, rather than creating
+    /// a value whose formatting and arithmetic grow with its scale (bslater/bodu#1408).
+    /// </summary>
+    [TestMethod]
+    public void Multiply_WhenProductScaleExceedsMaximum_ShouldThrowOverflowException()
+    {
+        BigDecimal left = BD(1, 1_000_000);
+        BigDecimal right = BD(3, 1);
+
+        Assert.ThrowsExactly<OverflowException>(() =>
+        {
+            _ = left * right;
+        });
+    }
+
+    /// <summary>
+    /// Verifies that multiplying two values whose scales sum past 1,000,000 returns the product when its canonical
+    /// scale, once the product's trailing zeros are taken, is 1,000,000: <c>5E-1000000 × 0.2 = 1E-1000000</c>.
+    /// </summary>
+    [TestMethod]
+    public void Multiply_WhenTrailingZerosBringProductScaleToMaximum_ShouldReturnCanonicalProduct()
+    {
+        BigDecimal product = BD(5, 1_000_000) * BD(2, 1);
+
+        Assert.AreEqual(BD(1, 1_000_000), product);
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="BigDecimal.Pow(BigDecimal, int)" /> throws <see cref="OverflowException" /> when the
+    /// power's scale exceeds 1,000,000, rather than creating a value whose formatting and arithmetic grow with its
+    /// scale (bslater/bodu#1408). The base is a power of ten, so the power itself is cheap.
+    /// </summary>
+    /// <param name="exponent">The exponent.</param>
+    [TestMethod]
+    [DataRow(1_000_001, DisplayName = "one past the maximum")]
+    [DataRow(2_000_000_000, DisplayName = "within the int range")]
+    public void Pow_WhenResultScaleExceedsMaximum_ShouldThrowOverflowException(int exponent)
+    {
+        BigDecimal value = BD(1, 1);
+
+        Assert.ThrowsExactly<OverflowException>(() =>
+        {
+            _ = BigDecimal.Pow(value, exponent);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="BigDecimal.Pow(BigDecimal, int)" /> returns a power whose scale is exactly 1,000,000.
+    /// </summary>
+    [TestMethod]
+    public void Pow_WhenResultScaleIsMaximum_ShouldReturnPower()
+    {
+        Assert.AreEqual(BD(1, 1_000_000), BigDecimal.Pow(BD(1, 1), 1_000_000));
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="BigDecimal.Divide(BigDecimal, BigDecimal, int, MidpointRounding)" /> throws
+    /// <see cref="ArgumentOutOfRangeException" /> for a requested scale above 1,000,000, rather than computing a power
+    /// of ten of that size and returning a value whose formatting and arithmetic grow with its scale
+    /// (bslater/bodu#1408).
+    /// </summary>
+    [TestMethod]
+    public void Divide_WhenScaleExceedsMaximum_ShouldThrowArgumentOutOfRangeException()
+    {
+        var ex = Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
+        {
+            _ = BigDecimal.Divide(BD(1, 0), BD(3, 0), 1_000_001, MidpointRounding.ToEven);
+        });
+
+        Assert.AreEqual("scale", ex.ParamName);
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="BigDecimal.Divide(BigDecimal, BigDecimal, int, MidpointRounding)" /> rounds to a
+    /// requested scale of exactly 1,000,000.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void Divide_WhenScaleIsMaximum_ShouldRoundToThatScale()
+    {
+        BigDecimal quotient = BigDecimal.Divide(BD(1, 0), BD(3, 0), 1_000_000, MidpointRounding.ToEven);
+
+        Assert.AreEqual(1_000_000, quotient.Scale);
+        Assert.AreEqual(System.Numerics.BigInteger.Pow(10, 1_000_000) / 3, quotient.UnscaledValue);
+    }
+
+    /// <summary>
+    /// Verifies that an exact quotient rounded to a scale of half a million, whose unscaled value then ends in all but
+    /// one of those places as zeros, is normalized quickly rather than with one division by ten for each zero
+    /// (bslater/bodu#1409): <c>1 / 2</c> is <c>0.5</c>.
+    /// </summary>
+    [TestMethod]
+    [Timeout(ManyZerosTimeout)]
+    public void Divide_WhenExactQuotientEndsInManyZeros_ShouldNormalizeQuickly()
+    {
+        BigDecimal half = BigDecimal.Divide(BD(1, 0), BD(2, 0), ManyZeros, MidpointRounding.ToEven);
+
+        Assert.AreEqual(BD(5, 1), half);
+    }
+
+    /// <summary>
+    /// Verifies that a sum whose unscaled value ends in half a million zeros, <c>0.999…9 + 0.000…1</c>, is normalized
+    /// quickly rather than with one division by ten for each zero (bslater/bodu#1409).
+    /// </summary>
+    [TestMethod]
+    [Timeout(ManyZerosTimeout)]
+    public void Add_WhenSumEndsInManyZeros_ShouldNormalizeQuickly()
+    {
+        var almostOne = new BigDecimal(System.Numerics.BigInteger.Pow(10, ManyZeros) - 1, ManyZeros);
+        var smallest = new BigDecimal(System.Numerics.BigInteger.One, ManyZeros);
+
+        Assert.AreEqual(BigDecimal.One, almostOne + smallest);
+    }
+
+    /// <summary>
+    /// Verifies that a product whose unscaled value ends in half a million zeros, <c>2^n × 5^n</c>, is normalized
+    /// quickly rather than with one division by ten for each zero (bslater/bodu#1409).
+    /// </summary>
+    [TestMethod]
+    [Timeout(ManyZerosTimeout)]
+    public void Multiply_WhenProductEndsInManyZeros_ShouldNormalizeQuickly()
+    {
+        var twos = new BigDecimal(System.Numerics.BigInteger.Pow(2, ManyZeros), 1);
+        var fives = new BigDecimal(System.Numerics.BigInteger.Pow(5, ManyZeros), ManyZeros);
+
+        Assert.AreEqual(BD(1, 1), twos * fives);
     }
 }

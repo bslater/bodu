@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using Bodu.Text.Serialization;
 using Bodu.Text.Yaml.Serialization.Converters;
 
@@ -22,6 +23,12 @@ namespace Bodu.Text.Yaml.Serialization;
 /// the member name regardless of <see cref="YamlSerializerOptions.WriteEnumsAsStrings" />. An integer accepted on read
 /// must lie within the range of the enumeration's underlying type; one outside it throws
 /// <see cref="YamlSerializationException" /> rather than being narrowed into that type.
+/// </para>
+/// <para>
+/// Because it reads the members of each enumeration it converts, and creates that enumeration's converter, at run time,
+/// the factory carries <see cref="RequiresUnreferencedCodeAttribute" /> and <see cref="RequiresDynamicCodeAttribute" />,
+/// so the trimming and native AOT analyzers report the code that creates it.
+/// <see cref="YamlStringEnumConverter{TEnum}" /> names its enumeration at compile time and needs neither.
 /// </para>
 /// <para>
 /// Names are matched as System.Text.Json's <c>JsonStringEnumConverter</c> matches them. A member's wire name, from
@@ -54,6 +61,8 @@ namespace Bodu.Text.Yaml.Serialization;
 ///]]>
 /// </code>
 /// </example>
+[RequiresUnreferencedCode(YamlTrimming.StringEnumConverterMessage)]
+[RequiresDynamicCode(YamlTrimming.StringEnumConverterMessage)]
 public sealed class YamlStringEnumConverter
     : YamlConverterFactory
 {

@@ -4,10 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
-using System.Buffers;
 using System.Globalization;
 using System.Numerics;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -39,8 +37,8 @@ namespace Bodu.Numerics.Serialization.Json;
 /// <item>
 /// <description>
 /// <see cref="NumericsJsonPolicy.Compact" /> - string form <c>"3/4"</c>; reads delegate to
-/// <see cref="Fraction{T}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out Fraction{T})" /> and writes call
-/// <see cref="Fraction{T}.ToString(string?, IFormatProvider?)" /> with the invariant culture.
+/// <see cref="Fraction{T}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out Fraction{T})" /> and writes the text
+/// <see cref="Fraction{T}.ToString(string?, IFormatProvider?)" /> returns for the invariant culture.
 /// </description>
 /// </item>
 /// </list>
@@ -49,6 +47,21 @@ public sealed class FractionJsonConverter<T>
     : JsonConverter<Fraction<T>>
     where T : IBinaryInteger<T>
 {
+    /// <summary>The index of <c>"numerator"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int NumeratorProperty = 0;
+
+    /// <summary>The index of <c>"denominator"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int DenominatorProperty = 1;
+
+    /// <summary>The <c>"numerator"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_numeratorName = JsonEncodedText.Encode("numerator");
+
+    /// <summary>The <c>"denominator"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_denominatorName = JsonEncodedText.Encode("denominator");
+
+    /// <summary>The property names the object form reads, compared ignoring case and indexed by the constants above.</summary>
+    private static readonly JsonEncodedText[] s_propertyNames = [s_numeratorName, s_denominatorName];
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;
 
@@ -91,15 +104,15 @@ public sealed class FractionJsonConverter<T>
 
         if (_policy == NumericsJsonPolicy.Compact)
         {
-            writer.WriteStringValue(value.ToString(null, CultureInfo.InvariantCulture));
+            JsonCompactWriter.WriteFraction(writer, value);
             return;
         }
 
         writer.WriteStartObject();
-        writer.WritePropertyName("numerator");
-        WriteIntegerValue(writer, value.Numerator);
-        writer.WritePropertyName("denominator");
-        WriteIntegerValue(writer, value.Denominator);
+        writer.WritePropertyName(JsonTokenWriter.EncodedFor(writer, s_numeratorName));
+        JsonNumberWriter.WriteNumberValue(writer, value.Numerator);
+        writer.WritePropertyName(JsonTokenWriter.EncodedFor(writer, s_denominatorName));
+        JsonNumberWriter.WriteNumberValue(writer, value.Denominator);
         writer.WriteEndObject();
     }
 
@@ -123,15 +136,14 @@ public sealed class FractionJsonConverter<T>
                     typeof(T).Name));
         }
 
-        string text = reader.GetString()!;
-        return !Fraction<T>.TryParse(text.AsSpan(), CultureInfo.InvariantCulture, out Fraction<T> result)
-            ? throw new JsonException(
+        return JsonTokenReader.TryParseString(ref reader, out Fraction<T> result)
+            ? result
+            : throw new JsonException(
                 string.Format(
                     CultureInfo.CurrentCulture,
                     NumericsJsonResourceStrings.Json_Invalid_CompactFractionForm,
-                    text,
-                    typeof(T).Name))
-            : result;
+                    reader.GetString(),
+                    typeof(T).Name));
     }
 
     /// <summary>
@@ -153,37 +165,29 @@ public sealed class FractionJsonConverter<T>
         bool numeratorSeen = false;
         bool denominatorSeen = false;
 
-        while (reader.Read())
+        while (JsonTokenReader.TryReadProperty(ref reader, s_propertyNames, out int property))
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                break;
-
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_ExpectedPropertyName);
-
-            string propertyName = reader.GetString()!;
-            if (!reader.Read())
-                throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_UnexpectedEnd);
-
-            if (string.Equals(propertyName, "numerator", StringComparison.OrdinalIgnoreCase))
+            switch (property)
             {
-                if (numeratorSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateNumerator);
-                numeratorSeen = true;
+                case NumeratorProperty:
+                    if (numeratorSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateNumerator);
+                    numeratorSeen = true;
 
-                numerator = ReadIntegerValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_NumeratorMustBeNumber);
-            }
-            else if (string.Equals(propertyName, "denominator", StringComparison.OrdinalIgnoreCase))
-            {
-                if (denominatorSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateDenominator);
-                denominatorSeen = true;
+                    numerator = ReadIntegerValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_NumeratorMustBeNumber);
+                    break;
 
-                denominator = ReadIntegerValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_DenominatorMustBeNumber);
-            }
-            else
-            {
-                reader.Skip();
+                case DenominatorProperty:
+                    if (denominatorSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateDenominator);
+                    denominatorSeen = true;
+
+                    denominator = ReadIntegerValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_DenominatorMustBeNumber);
+                    break;
+
+                default:
+                    reader.Skip();
+                    break;
             }
         }
 
@@ -214,43 +218,8 @@ public sealed class FractionJsonConverter<T>
     /// </param>
     /// <returns>The parsed <typeparamref name="T" /> value.</returns>
     /// <exception cref="JsonException">The token is neither a number nor a parseable integer string.</exception>
-    private static T ReadIntegerValue(ref Utf8JsonReader reader, string typeMismatchMessage)
-    {
-        if (reader.TokenType == JsonTokenType.Number)
-        {
-            // The raw value span is ASCII (JSON number tokens are digits, optional sign, optional fractional and
-            // exponent parts), so a 1:1 byte-to-char decode is safe and allows BigInteger-sized values to flow
-            // through without losing precision via reader.GetInt64() / GetDecimal().
-            string text = reader.HasValueSequence
-                ? Encoding.UTF8.GetString(reader.ValueSequence.ToArray())
-                : Encoding.UTF8.GetString(reader.ValueSpan);
-
-            return T.TryParse(text.AsSpan(), NumberStyles.Integer, CultureInfo.InvariantCulture, out T? parsed)
-                ? parsed
-                : throw new JsonException(typeMismatchMessage);
-        }
-
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            string? stringValue = reader.GetString();
-            return stringValue is not null
-                && T.TryParse(stringValue.AsSpan(), NumberStyles.Integer, CultureInfo.InvariantCulture, out T? parsed)
-                ? parsed
-                : throw new JsonException(typeMismatchMessage);
-        }
-
-        throw new JsonException(typeMismatchMessage);
-    }
-
-    /// <summary>
-    /// Writes a <typeparamref name="T" />-typed integer value as a raw JSON number using the invariant culture, so
-    /// <see cref="BigInteger" />-magnitude values are not truncated by the writer's primitive overloads.
-    /// </summary>
-    /// <param name="writer">The writer that receives the value.</param>
-    /// <param name="value">The integer value to write.</param>
-    private static void WriteIntegerValue(Utf8JsonWriter writer, T value)
-    {
-        string text = ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture);
-        writer.WriteRawValue(text);
-    }
+    private static T ReadIntegerValue(ref Utf8JsonReader reader, string typeMismatchMessage) =>
+        JsonTokenReader.TryParseNumber<T>(ref reader, NumberStyles.Integer, out T? parsed)
+            ? parsed
+            : throw new JsonException(typeMismatchMessage);
 }

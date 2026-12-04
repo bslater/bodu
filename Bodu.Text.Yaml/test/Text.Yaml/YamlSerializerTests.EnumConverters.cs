@@ -1730,4 +1730,403 @@ public partial class YamlSerializerTests
         Assert.AreEqual("Value: " + digits + "\n", text);
         Assert.AreEqual((UInt64BasedLevel)value, DeserializeUnsignedValue(text, numberConverter));
     }
+
+    /// <summary>
+    /// Verifies that a member is written by name exactly as a string of that name is written, plain or quoted and
+    /// escaped, whatever the name holds.
+    /// </summary>
+    /// <param name="name">The member's wire name.</param>
+    [TestMethod]
+    [DataRow("plain", DisplayName = "a plain name")]
+    [DataRow("true", DisplayName = "a Boolean keyword")]
+    [DataRow("null", DisplayName = "the null keyword")]
+    [DataRow("123", DisplayName = "an integer")]
+    [DataRow("1:30", DisplayName = "a YAML 1.1 sexagesimal number")]
+    [DataRow("<<", DisplayName = "the merge key")]
+    [DataRow("a: b", DisplayName = "a mapping indicator")]
+    [DataRow(" pad ", DisplayName = "white space at both ends")]
+    [DataRow("", DisplayName = "the empty name")]
+    [DataRow("line\nbreak", DisplayName = "a line break")]
+    [DataRow("quote\"s", DisplayName = "a quotation mark")]
+    [DataRow("café", DisplayName = "a character beyond ASCII")]
+    public void Serialize_WhenMemberIsWrittenByName_ShouldWriteItAsAStringOfThatName(string name)
+    {
+        var options = new YamlSerializerOptions();
+        options.Converters.Add(new YamlStringEnumConverter(new FixedNamePolicy(name), allowIntegerValues: true));
+
+        string written = YamlSerializer.Serialize(new WireNameModel<SingleMember> { Value = SingleMember.Only }, options);
+
+        Assert.AreEqual(YamlSerializer.Serialize(new TextValueModel { Value = name }), written);
+    }
+
+    /// <summary>
+    /// Verifies that a name a naming policy ends with a lone surrogate is refused on write, as the writer refuses any
+    /// string that holds one.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenPolicyNameHoldsLoneSurrogate_ShouldThrowArgumentException()
+    {
+        var options = new YamlSerializerOptions();
+        options.Converters.Add(new YamlStringEnumConverter(new LoneSurrogateSuffixPolicy(), allowIntegerValues: true));
+
+        ArgumentException ex = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            _ = YamlSerializer.Serialize(new WireNameModel<SingleMember> { Value = SingleMember.Only }, options);
+        });
+
+        Assert.AreEqual("value", ex.ParamName);
+    }
+
+    /// <summary>
+    /// Verifies that every member of enumerations whose members' values lie within, at the edge of and beyond 63 -
+    /// including a member of a signed type below zero and members of a 64-bit type - is written as its name and read
+    /// back, and that a value naming no member, inside and beyond the members' range, is written as its decimal text
+    /// and read back.
+    /// </summary>
+    [TestMethod]
+    public void SerializeDeserialize_WhenMemberValuesLieAroundSixtyThree_ShouldWriteNamesAndDecimalText()
+    {
+        AssertEnumRoundTrips(IndexEdge.Zero, "Zero");
+        AssertEnumRoundTrips(IndexEdge.SixtyThree, "SixtyThree");
+        AssertEnumRoundTrips((IndexEdge)5, "\"5\"");
+        AssertEnumRoundTrips((IndexEdge)64, "\"64\"");
+        AssertEnumRoundTrips(PastIndexEdge.Zero, "Zero");
+        AssertEnumRoundTrips(PastIndexEdge.SixtyFour, "SixtyFour");
+        AssertEnumRoundTrips((PastIndexEdge)63, "\"63\"");
+        AssertEnumRoundTrips(SignedLevel.Below, "Below");
+        AssertEnumRoundTrips(SignedLevel.Zero, "Zero");
+        AssertEnumRoundTrips((SignedLevel)5, "\"5\"");
+        AssertEnumRoundTrips(WideLevel.Small, "Small");
+        AssertEnumRoundTrips(WideLevel.Largest, "Largest");
+        AssertEnumRoundTrips((WideLevel)2, "\"2\"");
+        AssertEnumRoundTrips(SparseLevel.Five, "Five");
+        AssertEnumRoundTrips(SparseLevel.Forty, "Forty");
+        AssertEnumRoundTrips((SparseLevel)20, "\"20\"");
+        AssertEnumRoundTrips(Aliased.First, "First");
+        AssertEnumRoundTrips(Aliased.Third, "Third");
+    }
+
+    /// <summary>
+    /// Verifies that a name the enumeration has, read as a plain or quoted string, binds its member: names of 64 and 65
+    /// bytes of UTF-8, names beyond ASCII, a name a second member shares as an alias of the same value, a name two
+    /// members share through a naming policy, which binds the member the name table holds for it, and a name in a case
+    /// the member's own differs from.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenStringIsAWireName_ShouldBindItsMember()
+    {
+        Assert.AreEqual(LongNames.SixtyFour, ReadEnum<LongNames>(new string('a', 64)));
+        Assert.AreEqual(LongNames.SixtyFive, ReadEnum<LongNames>(new string('a', 65)));
+        Assert.AreEqual(LongNames.Accented, ReadEnum<LongNames>(new string('é', 32)));
+        Assert.AreEqual(LongNames.AccentedPastLimit, ReadEnum<LongNames>(new string('é', 33)));
+        Assert.AreEqual(LongNames.Emoji, ReadEnum<LongNames>("\U0001F600"));
+        Assert.AreEqual(Aliased.First, ReadEnum<Aliased>("Second"));
+        Assert.AreEqual(Aliased.First, ReadEnum<Aliased>("\"First\""));
+        Assert.AreEqual(Status.Active, ReadEnum<Status>("active"));
+        Assert.AreEqual(Status.Active, ReadEnum<Status>("'Active'"));
+
+        var options = new YamlSerializerOptions();
+        options.Converters.Add(new YamlStringEnumConverter(new FixedNamePolicy("foo"), allowIntegerValues: true));
+        Assert.AreEqual(SharedWireName.FOO, YamlSerializer.Deserialize<WireNameModel<SharedWireName>>("Value: foo\n", options)!.Value);
+        Assert.AreEqual("Value: foo\n", YamlSerializer.Serialize(new WireNameModel<SharedWireName> { Value = SharedWireName.Foo }, options));
+        Assert.AreEqual("Value: foo\n", YamlSerializer.Serialize(new WireNameModel<SharedWireName> { Value = SharedWireName.FOO }, options));
+    }
+
+    /// <summary>
+    /// Verifies that members named for the Boolean and null keywords bind from those keywords whether they are read
+    /// as plain scalars, which resolve to a Boolean or null, or as quoted strings.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenMemberIsNamedForAKeyword_ShouldBindItPlainOrQuoted()
+    {
+        Assert.AreEqual(Keywords.@true, ReadEnum<Keywords>("true"));
+        Assert.AreEqual(Keywords.@true, ReadEnum<Keywords>("\"true\""));
+        Assert.AreEqual(Keywords.@false, ReadEnum<Keywords>("false"));
+        Assert.AreEqual(Keywords.@false, ReadEnum<Keywords>("'false'"));
+        Assert.AreEqual(Keywords.@null, ReadEnum<Keywords>("\"null\""));
+        Assert.AreEqual(default, ReadEnum<Keywords>("null"));
+        Assert.AreEqual("Value: \"true\"\n", YamlSerializer.Serialize(new WireNameModel<Keywords> { Value = Keywords.@true }));
+    }
+
+    /// <summary>
+    /// Asserts that an enumeration value is written, as a member and at the root, as the given scalar, and is read back
+    /// from both.
+    /// </summary>
+    /// <typeparam name="TEnum">The enumeration type.</typeparam>
+    /// <param name="value">The value.</param>
+    /// <param name="scalar">The scalar the value is written as.</param>
+    private static void AssertEnumRoundTrips<TEnum>(TEnum value, string scalar)
+        where TEnum : struct, Enum
+    {
+        string member = YamlSerializer.Serialize(new WireNameModel<TEnum> { Value = value });
+        string root = YamlSerializer.Serialize(value);
+
+        Assert.AreEqual("Value: " + scalar + "\n", member, value.ToString());
+        Assert.AreEqual(scalar + "\n", root, value.ToString());
+        Assert.AreEqual(value, YamlSerializer.Deserialize<WireNameModel<TEnum>>(member)!.Value, value.ToString());
+        Assert.AreEqual(value, YamlSerializer.Deserialize<TEnum>(root), value.ToString());
+    }
+
+    /// <summary>
+    /// Reads an enumeration value from a scalar, as a member's value and at the root, and asserts both read the same.
+    /// </summary>
+    /// <typeparam name="TEnum">The enumeration type.</typeparam>
+    /// <param name="scalar">The scalar's text.</param>
+    /// <returns>The value read.</returns>
+    private static TEnum ReadEnum<TEnum>(string scalar)
+        where TEnum : struct, Enum
+    {
+        TEnum member = YamlSerializer.Deserialize<WireNameModel<TEnum>>("Value: " + scalar + "\n")!.Value;
+        TEnum root = YamlSerializer.Deserialize<TEnum>(scalar);
+        Assert.AreEqual(member, root, scalar);
+        return member;
+    }
+
+    /// <summary>
+    /// An enumeration whose largest member's value is 63.
+    /// </summary>
+    private enum IndexEdge
+    {
+        /// <summary>
+        /// The member at zero.
+        /// </summary>
+        Zero = 0,
+
+        /// <summary>
+        /// The member at 63.
+        /// </summary>
+        SixtyThree = 63,
+    }
+
+    /// <summary>
+    /// An enumeration whose largest member's value is 64.
+    /// </summary>
+    private enum PastIndexEdge
+    {
+        /// <summary>
+        /// The member at zero.
+        /// </summary>
+        Zero = 0,
+
+        /// <summary>
+        /// The member at 64.
+        /// </summary>
+        SixtyFour = 64,
+    }
+
+    /// <summary>
+    /// An enumeration of a signed byte with a member below zero.
+    /// </summary>
+    private enum SignedLevel : sbyte
+    {
+        /// <summary>
+        /// The member at minus one.
+        /// </summary>
+        Below = -1,
+
+        /// <summary>
+        /// The member at zero.
+        /// </summary>
+        Zero = 0,
+    }
+
+    /// <summary>
+    /// An enumeration of a 64-bit integer with a member at its largest value.
+    /// </summary>
+    private enum WideLevel : long
+    {
+        /// <summary>
+        /// The member at one.
+        /// </summary>
+        Small = 1,
+
+        /// <summary>
+        /// The member at the largest value.
+        /// </summary>
+        Largest = long.MaxValue,
+    }
+
+    /// <summary>
+    /// An enumeration whose members' values leave values between them unnamed.
+    /// </summary>
+    private enum SparseLevel
+    {
+        /// <summary>
+        /// The member at five.
+        /// </summary>
+        Five = 5,
+
+        /// <summary>
+        /// The member at forty.
+        /// </summary>
+        Forty = 40,
+    }
+
+    /// <summary>
+    /// An enumeration whose second member is an alias of the first.
+    /// </summary>
+    private enum Aliased
+    {
+        /// <summary>
+        /// The member at one.
+        /// </summary>
+        First = 1,
+
+        /// <summary>
+        /// An alias of <see cref="First" />.
+        /// </summary>
+        Second = First,
+
+        /// <summary>
+        /// The member at two.
+        /// </summary>
+        Third = 2,
+    }
+
+    /// <summary>
+    /// An enumeration whose members are renamed to names either side of 64 bytes of UTF-8.
+    /// </summary>
+    private enum LongNames
+    {
+        /// <summary>
+        /// A member named with 64 ASCII letters.
+        /// </summary>
+        [StringEnumMemberName("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+        SixtyFour,
+
+        /// <summary>
+        /// A member named with 65 ASCII letters.
+        /// </summary>
+        [StringEnumMemberName("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+        SixtyFive,
+
+        /// <summary>
+        /// A member named with 32 accented letters, 64 bytes of UTF-8.
+        /// </summary>
+        [StringEnumMemberName("éééééééééééééééééééééééééééééééé")]
+        Accented,
+
+        /// <summary>
+        /// A member named with 33 accented letters, 66 bytes of UTF-8.
+        /// </summary>
+        [StringEnumMemberName("ééééééééééééééééééééééééééééééééé")]
+        AccentedPastLimit,
+
+        /// <summary>
+        /// A member named with one character beyond the Basic Multilingual Plane.
+        /// </summary>
+        [StringEnumMemberName("\U0001F600")]
+        Emoji,
+    }
+
+    /// <summary>
+    /// An enumeration whose two members a naming policy gives the same name.
+    /// </summary>
+    private enum SharedWireName
+    {
+        /// <summary>
+        /// The first member named <c>foo</c>.
+        /// </summary>
+        Foo,
+
+        /// <summary>
+        /// The second member named <c>foo</c>, which the name table binds the name to.
+        /// </summary>
+        FOO,
+    }
+
+    /// <summary>
+    /// An enumeration whose members are named for the Boolean and null keywords.
+    /// </summary>
+    private enum Keywords
+    {
+        /// <summary>
+        /// A member named for no keyword, the default.
+        /// </summary>
+        none,
+
+        /// <summary>
+        /// A member named <c>true</c>.
+        /// </summary>
+        @true,
+
+        /// <summary>
+        /// A member named <c>false</c>.
+        /// </summary>
+        @false,
+
+        /// <summary>
+        /// A member named <c>null</c>.
+        /// </summary>
+        @null,
+    }
+
+    /// <summary>
+    /// An enumeration of one member, named by the naming policy a test gives.
+    /// </summary>
+    private enum SingleMember
+    {
+        /// <summary>
+        /// The only member.
+        /// </summary>
+        Only,
+    }
+
+    /// <summary>
+    /// A model carrying one value of an enumeration under the key <c>Value</c>.
+    /// </summary>
+    /// <typeparam name="TEnum">The enumeration type.</typeparam>
+    private sealed class WireNameModel<TEnum>
+        where TEnum : struct, Enum
+    {
+        /// <summary>
+        /// Gets or sets the value.
+        /// </summary>
+        /// <value>The value.</value>
+        public TEnum Value { get; set; }
+    }
+
+    /// <summary>
+    /// A model carrying one string under the key <c>Value</c>, the counterpart of <see cref="WireNameModel{TEnum}" />.
+    /// </summary>
+    private sealed class TextValueModel
+    {
+        /// <summary>
+        /// Gets or sets the value.
+        /// </summary>
+        /// <value>The value.</value>
+        public string? Value { get; set; }
+    }
+
+    /// <summary>
+    /// A naming policy that gives every member the same name.
+    /// </summary>
+    private sealed class FixedNamePolicy : NamingPolicy
+    {
+        /// <summary>The name every member is given.</summary>
+        private readonly string _name;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="FixedNamePolicy" /> class.
+        /// </summary>
+        /// <param name="name">The name every member is given.</param>
+        public FixedNamePolicy(string name)
+        {
+            _name = name;
+        }
+
+        /// <inheritdoc />
+        public override string ConvertName(string name) =>
+            _name;
+    }
+
+    /// <summary>
+    /// A naming policy that ends each name with a lone high surrogate, which no UTF-8 encoding carries.
+    /// </summary>
+    private sealed class LoneSurrogateSuffixPolicy : NamingPolicy
+    {
+        /// <inheritdoc />
+        public override string ConvertName(string name) =>
+            name + "\uD800";
+    }
 }

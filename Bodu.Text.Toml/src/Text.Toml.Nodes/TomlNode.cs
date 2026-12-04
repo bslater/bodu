@@ -174,6 +174,9 @@ public abstract class TomlNode
     /// Writes the normalized TOML encoding of this node to the supplied writer.
     /// </summary>
     /// <param name="writer">The destination writer.</param>
+    /// <exception cref="ArgumentException">
+    /// Thrown when a string or key in the subtree rooted at this node contains an unpaired surrogate.
+    /// </exception>
     /// <exception cref="TomlSerializationException">
     /// Thrown when the subtree rooted at this node contains a <see langword="null" /> entry, which has no TOML
     /// representation.
@@ -189,6 +192,9 @@ public abstract class TomlNode
     /// Serializes this node to a new normalized TOML byte array.
     /// </summary>
     /// <returns>The UTF-8 TOML encoding of this node.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when a string or key in the subtree rooted at this node contains an unpaired surrogate.
+    /// </exception>
     /// <exception cref="TomlSerializationException">
     /// Thrown when this node's root is not a <see cref="TomlObject" />, or the subtree rooted at this node contains a
     /// <see langword="null" /> entry, which has no TOML representation.
@@ -237,12 +243,21 @@ public abstract class TomlNode
     /// </remarks>
     public static TomlNode? Parse(ReadOnlySpan<byte> utf8Toml, TomlNodeOptions options)
     {
-        // A case-insensitive parse records where each key starts, so a collision is reported at the second key.
-        var reader = new TomlDocumentReader(utf8Toml, default, recordKeyOffsets: options.PropertyNameCaseInsensitive);
-        if (!reader.Read())
-            throw new TomlFormatException(TomlResourceStrings.Format_Invalid_TomlExpectedValue);
+        // A case-insensitive parse records where each key starts, so a collision is reported at the second key. The
+        // reader walks the parse's pooled buffers in place, and the tree it builds holds none of them, so they go back
+        // to the pools when the tree is built, or when building it fails.
+        var reader = new TomlDocumentReader(utf8Toml, default, recordKeyOffsets: options.PropertyNameCaseInsensitive, pooled: true);
+        try
+        {
+            if (!reader.Read())
+                throw new TomlFormatException(TomlResourceStrings.Format_Invalid_TomlExpectedValue);
 
-        return ReadFrom(ref reader, options);
+            return Materialize(ref reader, reader.CurrentRowIndex, options);
+        }
+        finally
+        {
+            reader.Release();
+        }
     }
 
     /// <summary>
@@ -305,7 +320,9 @@ public abstract class TomlNode
 
             case TomlTokenType.StartArray:
             {
+                // The reader knows how many elements the array has, so the array reserves their room before it reads them.
                 var array = new TomlArray();
+                array.EnsureCapacity(reader.ChildCount);
                 while (reader.Read() && reader.TokenType != TomlTokenType.EndArray)
                     array.Add(ReadFrom(ref reader, options));
 
@@ -314,7 +331,8 @@ public abstract class TomlNode
 
             case TomlTokenType.StartTable:
             {
-                var obj = new TomlObject(options);
+                // The reader knows how many members the table has, so the table reserves their room before it reads them.
+                var obj = new TomlObject(options, reader.ChildCount);
                 while (reader.Read() && reader.TokenType != TomlTokenType.EndTable)
                 {
                     // The reader rejects a repeated key, so a key the table already holds differs from the earlier one
@@ -327,7 +345,7 @@ public abstract class TomlNode
                     }
 
                     reader.Read();
-                    obj.Add(key, ReadFrom(ref reader, options));
+                    obj.AddParsed(key, ReadFrom(ref reader, options));
                 }
 
                 return obj;
@@ -336,6 +354,78 @@ public abstract class TomlNode
             default:
                 throw new TomlSerializationException(
                     string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_ExpectedValue, reader.TokenType));
+        }
+    }
+
+    /// <summary>
+    /// Builds the node of a row of a parsed document's store, and the nodes of everything beneath it, reading the rows
+    /// directly rather than through the reader's token stream.
+    /// </summary>
+    /// <param name="reader">The reader over the store, which the method does not move.</param>
+    /// <param name="row">The index of the row of the value to build.</param>
+    /// <param name="options">The node options controlling property-name case sensitivity.</param>
+    /// <returns>The node built for the row.</returns>
+    /// <exception cref="TomlFormatException">
+    /// Thrown when <paramref name="options" /> selects case-insensitive lookups and a table holds two keys that differ
+    /// only in case.
+    /// </exception>
+    /// <remarks>
+    /// The tree is the one <see cref="ReadFrom(ref TomlDocumentReader, TomlNodeOptions)" /> builds from the same rows
+    /// through the token stream, which visits the rows in the same order: each table and array is created with room for
+    /// its children, which are read and added in order, each key decoded before its value is built, and a key that
+    /// collides with an earlier one ignoring case is reported where it starts, as the stream's property name reports
+    /// it.
+    /// </remarks>
+    private static TomlNode Materialize(ref TomlDocumentReader reader, int row, TomlNodeOptions options)
+    {
+        TomlReaderRow[] rows = reader.Rows;
+        switch (rows[row].Kind)
+        {
+            case TomlReaderNodeKind.Table:
+            {
+                var obj = new TomlObject(options, rows[row].ChildCount);
+                for (int child = rows[row].FirstChild; child >= 0; child = rows[child].NextSibling)
+                {
+                    // The parse rejects a repeated key, so a key the table already holds differs from the earlier one
+                    // only in case: keeping either value would silently lose the other.
+                    string key = reader.GetKeyString(child);
+                    if (options.PropertyNameCaseInsensitive && obj.ContainsKey(key))
+                    {
+                        throw reader.CreatePropertyNameFormatException(
+                            child,
+                            string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Format_Invalid_TomlKeyCaseCollision, key));
+                    }
+
+                    obj.AddParsed(key, Materialize(ref reader, child, options));
+                }
+
+                return obj;
+            }
+
+            case TomlReaderNodeKind.Array:
+            {
+                var array = new TomlArray();
+                array.EnsureCapacity(rows[row].ChildCount);
+                for (int child = rows[row].FirstChild; child >= 0; child = rows[child].NextSibling)
+                    array.AddParsed(Materialize(ref reader, child, options));
+
+                return array;
+            }
+
+            default:
+                return rows[row].TokenType switch
+                {
+                    TomlTokenType.String => TomlValue.Create(reader.GetStringOfRow(row)),
+                    TomlTokenType.Integer => TomlValue.Create(rows[row].AsInt64()),
+                    TomlTokenType.Float => TomlValue.Create(rows[row].AsDouble()),
+                    TomlTokenType.Boolean => TomlValue.Create(rows[row].AsBoolean()),
+                    TomlTokenType.OffsetDateTime => TomlValue.Create(rows[row].AsDateTimeOffset()),
+                    TomlTokenType.LocalDateTime => TomlValue.Create(rows[row].AsDateTime()),
+                    TomlTokenType.LocalDate => TomlValue.Create(rows[row].AsDateOnly()),
+                    TomlTokenType.LocalTime => TomlValue.Create(rows[row].AsTimeOnly()),
+                    _ => throw new TomlSerializationException(
+                        string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_ExpectedValue, rows[row].TokenType)),
+                };
         }
     }
 

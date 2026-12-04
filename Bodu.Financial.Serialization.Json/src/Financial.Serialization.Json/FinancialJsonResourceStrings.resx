@@ -149,7 +149,7 @@
   <data name="Json_Invalid_MissingCurrency" xml:space="preserve">
     <value>The JSON object is missing the required 'currency' property.</value>
   </data>
-  <data name="Json_Invalid_MissingRequiredProperty" xml:space="preserve">
+  <data name="Json_Invalid_MissingProperty" xml:space="preserve">
     <value>The JSON object is missing the required '{0}' property.</value>
   </data>
   <data name="Json_Invalid_PropertyMustBeBoolean" xml:space="preserve">

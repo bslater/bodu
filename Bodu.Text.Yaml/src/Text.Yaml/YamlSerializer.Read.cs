@@ -5,7 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
-using System.Text;
+using System.Reflection;
 using Bodu.Text.Yaml.Reader;
 using Bodu.Text.Yaml.Serialization.Converters;
 
@@ -15,10 +15,18 @@ namespace Bodu.Text.Yaml;
 /// Deserialization for <see cref="YamlSerializer" />.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Deserialization consumes the forward-only <see cref="Utf8YamlReader" /> token stream directly rather than a
 /// materialized document object model. The reader resolves anchors and aliases, expands merge keys, applies the
 /// duplicate-key policy, and enforces the alias-expansion budget during its parse, so the converters observe a fully
 /// composed stream and each of these behaviors is inherited unchanged.
+/// </para>
+/// <para>
+/// The reader parses into a store each thread reuses: its source copy, rows and decoded text are rented from the shared
+/// pools and returned when the deserialization ends, whether it succeeds or fails, so that a steady stream of
+/// deserializations allocates nothing for the parse. A document or element the result holds views the store, which is
+/// then left to it rather than reused.
+/// </para>
 /// </remarks>
 public static partial class YamlSerializer
 {
@@ -39,7 +47,13 @@ public static partial class YamlSerializer
     public static T? Deserialize<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(string yaml, YamlSerializerOptions? options = null)
     {
         ThrowHelper.ThrowIfNull(yaml);
-        return Deserialize<T>(Encoding.UTF8.GetBytes(yaml), options);
+
+        // The text is encoded straight into the rented source buffer the parse reads, so it is not copied again.
+        YamlSerializerOptions o = options ?? s_defaultOptions;
+        o.MakeReadOnly();
+        YamlReaderStore store = YamlReaderStore.Rent();
+        store.EncodeSource(yaml);
+        return (T?)DeserializeCore(store, typeof(T), o);
     }
 
     /// <summary>
@@ -81,35 +95,9 @@ public static partial class YamlSerializer
 
         YamlSerializerOptions o = options ?? s_defaultOptions;
         o.MakeReadOnly();
-        var reader = new Utf8YamlReader(utf8Yaml, new YamlReaderOptions
-        {
-            SpecVersion = o.SpecVersion,
-            DuplicateKeyBehavior = o.DuplicateKeyBehavior,
-            MergeKeyBehavior = o.MergeKeyBehavior,
-            MaxDepth = o.MaxDepth,
-        });
-
-        // An empty document deserializes to the type's default rather than failing, so the converter - which requires
-        // a positioned token - is resolved only once the document is known to carry a value.
-        if (!reader.Read())
-            return returnType.IsValueType ? Activator.CreateInstance(returnType) : null;
-
-        try
-        {
-            return o.GetConverter(returnType).ReadAsObject(ref reader, returnType, o);
-        }
-        catch (YamlSerializationException ex)
-        {
-            // A failure of the root value itself carries no position yet, so it takes the root token's.
-            reader.StampPosition(ex);
-            throw;
-        }
-        catch (Exception ex) when (ex is (FormatException and not YamlFormatException) or OverflowException or InvalidCastException or ArgumentException)
-        {
-            // A conversion failure of the root value is a binding failure, as it is one level down, but at the root,
-            // which no key names, so it carries no path.
-            throw ChildBinder.Wrap(ref reader, returnType, ex, segment: null);
-        }
+        YamlReaderStore store = YamlReaderStore.Rent();
+        store.CopySource(utf8Yaml);
+        return DeserializeCore(store, returnType, o);
     }
 
     /// <summary>
@@ -140,7 +128,7 @@ public static partial class YamlSerializer
 
         using var memory = new MemoryStream();
         source.CopyTo(memory);
-        return Deserialize<T>(memory.GetBuffer().AsSpan(0, (int)memory.Length), options);
+        return DeserializeBuffered<T>(memory, options);
     }
 
     /// <summary>
@@ -174,6 +162,159 @@ public static partial class YamlSerializer
 
         using var memory = new MemoryStream();
         await source.CopyToAsync(memory, cancellationToken).ConfigureAwait(false);
-        return Deserialize<T>(memory.GetBuffer().AsSpan(0, (int)memory.Length), options);
+        return DeserializeBuffered<T>(memory, options);
     }
+
+    /// <summary>
+    /// Deserializes a value of type <typeparamref name="T" /> from the UTF-8 YAML a stream was copied into, parsing the
+    /// memory stream's own buffer rather than a copy of it.
+    /// </summary>
+    /// <typeparam name="T">The target type.</typeparam>
+    /// <param name="memory">The memory stream holding the copied bytes.</param>
+    /// <param name="options">The serializer options, or <see langword="null" /> for the defaults.</param>
+    /// <returns>The deserialized value.</returns>
+    /// <exception cref="YamlFormatException">The bytes are not valid YAML.</exception>
+    /// <exception cref="YamlSerializationException">
+    /// The bytes are valid YAML, but cannot be bound to <typeparamref name="T" />.
+    /// </exception>
+    [RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
+    private static T? DeserializeBuffered<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(MemoryStream memory, YamlSerializerOptions? options)
+    {
+        YamlSerializerOptions o = options ?? s_defaultOptions;
+        o.MakeReadOnly();
+        YamlReaderStore store = YamlReaderStore.Rent();
+        store.SetSource(memory.GetBuffer(), (int)memory.Length);
+        return (T?)DeserializeCore(store, typeof(T), o);
+    }
+
+    /// <summary>
+    /// Parses the source a rented store holds and binds it to a value of the specified type, returning the store when
+    /// the deserialization ends, whether it succeeds or fails.
+    /// </summary>
+    /// <param name="store">The store <see cref="YamlReaderStore.Rent" /> returned, holding the source.</param>
+    /// <param name="returnType">The target type.</param>
+    /// <param name="options">The serializer options, made read-only.</param>
+    /// <returns>The deserialized value.</returns>
+    /// <exception cref="YamlFormatException">The source is not valid YAML.</exception>
+    /// <exception cref="YamlSerializationException">
+    /// The source is valid YAML, but cannot be bound to <paramref name="returnType" />.
+    /// </exception>
+    [RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
+    private static object? DeserializeCore(
+        YamlReaderStore store,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type returnType,
+        YamlSerializerOptions options)
+    {
+        Utf8YamlReader reader = default;
+        try
+        {
+            reader = new Utf8YamlReader(store, new YamlReaderOptions
+            {
+                SpecVersion = options.SpecVersion,
+                DuplicateKeyBehavior = options.DuplicateKeyBehavior,
+                MergeKeyBehavior = options.MergeKeyBehavior,
+                MaxDepth = options.MaxDepth,
+            });
+
+            // An empty document deserializes to the type's default rather than failing, so the converter - which
+            // requires a positioned token - is resolved only once the document is known to carry a value.
+            if (!reader.Read())
+                return returnType.IsValueType ? Activator.CreateInstance(returnType) : null;
+
+            object? value;
+            try
+            {
+                value = options.GetRootConverter(returnType).ReadAsObject(ref reader, returnType, options);
+            }
+            catch (YamlSerializationException ex)
+            {
+                // A failure of the root value itself carries no position yet, so it takes the root token's.
+                reader.StampPosition(ex);
+                throw;
+            }
+            catch (Exception ex) when (ex is (FormatException and not YamlFormatException) or OverflowException or InvalidCastException or ArgumentException)
+            {
+                // A conversion failure of the root value is a binding failure, as it is one level down, but at the
+                // root, which no key names, so it carries no path.
+                throw ChildBinder.Wrap(ref reader, returnType, ex, segment: null);
+            }
+
+            // A converter with no typed form returns an object that need not be of the return type: it is converted as
+            // the generic overloads' cast converts it, or reported as the root value's conversion failure, as a
+            // member's is.
+            return IsValueOfType(value, returnType) ? value : ConvertRootValue(ref reader, value, returnType);
+        }
+        finally
+        {
+            // No copy of the reader outlives this call, so the store can serve the next one.
+            YamlReaderStore.Return(store);
+        }
+    }
+
+    /// <summary>
+    /// Determines whether a value the root converter returned is a value of the return type as it stands.
+    /// </summary>
+    /// <param name="value">The value the root converter returned.</param>
+    /// <param name="returnType">The return type.</param>
+    /// <returns>
+    /// <see langword="true" /> when <paramref name="value" /> is an instance of <paramref name="returnType" />, or is
+    /// <see langword="null" /> and <paramref name="returnType" /> is a reference type or a nullable value type;
+    /// otherwise <see langword="false" />.
+    /// </returns>
+    private static bool IsValueOfType(object? value, Type returnType) =>
+        value is null
+            ? !returnType.IsValueType || Nullable.GetUnderlyingType(returnType) is not null
+            : returnType.IsInstanceOfType(value);
+
+    /// <summary>
+    /// Converts a value the root converter returned that is not a value of the return type as it stands, as a cast of
+    /// the boxed value converts it, or reports it as the root value's conversion failure.
+    /// </summary>
+    /// <param name="reader">The reader, on the last token of the root value.</param>
+    /// <param name="value">The value the root converter returned.</param>
+    /// <param name="returnType">The return type.</param>
+    /// <returns>The value the cast produces, boxed as <paramref name="returnType" />.</returns>
+    /// <exception cref="YamlSerializationException">
+    /// <paramref name="value" /> is <see langword="null" /> and <paramref name="returnType" /> is a value type that is
+    /// not nullable, the cast fails, or <paramref name="returnType" /> cannot be a type argument, such as a byref-like
+    /// or open generic type, and so has no value <paramref name="value" /> could be.
+    /// </exception>
+    /// <remarks>
+    /// The cast is <see cref="CastRootValue{T}(object)" /> constructed for the return type, so it takes exactly what
+    /// the generic overloads' cast takes, an enumeration's value of its underlying type among them, which a type test
+    /// refuses.
+    /// </remarks>
+    [RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
+    private static object ConvertRootValue(ref Utf8YamlReader reader, object? value, Type returnType)
+    {
+        if (value is null) throw ValueConversionFailure.Create(ref reader, returnType, innerException: null);
+
+        try
+        {
+            return typeof(YamlSerializer).GetMethod(nameof(CastRootValue), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(returnType)
+                .Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, [value], culture: null)!;
+        }
+        catch (Exception ex) when (ex is InvalidCastException or ArgumentException or InvalidOperationException)
+        {
+            // The cast fails, or the method cannot be constructed for the return type (an ArgumentException) or invoked
+            // once constructed (an InvalidOperationException, for an open generic type).
+            throw ValueConversionFailure.Create(ref reader, returnType, ex);
+        }
+    }
+
+    /// <summary>
+    /// Casts a value the root converter returned to the return type.
+    /// </summary>
+    /// <typeparam name="T">The return type.</typeparam>
+    /// <param name="value">The value to cast.</param>
+    /// <returns><paramref name="value" />, cast to <typeparamref name="T" />.</returns>
+    /// <exception cref="InvalidCastException">
+    /// <paramref name="value" /> cannot be cast to <typeparamref name="T" />.
+    /// </exception>
+    private static object? CastRootValue<T>(object value) =>
+        (T)value;
 }

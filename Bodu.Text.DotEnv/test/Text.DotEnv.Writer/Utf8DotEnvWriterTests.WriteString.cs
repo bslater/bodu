@@ -45,4 +45,60 @@ public partial class Utf8DotEnvWriterTests
         Assert.IsTrue(text.StartsWith("KEY=\"", StringComparison.Ordinal), text);
         Assert.AreEqual(value, readBack);
     }
+
+    /// <summary>
+    /// Verifies that every value of up to three characters over the characters the quoting rules treat specially is
+    /// written exactly as the replaced scalar rules of <see cref="DotEnvQuotingReference" /> write it.
+    /// </summary>
+    [TestMethod]
+    public void WriteString_WhenValueIsShort_ShouldWriteAsTheReplacedRulesDo()
+    {
+        List<string> failures = CheckWriteString(CreateShortValues(3));
+
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures.Take(12)));
+    }
+
+    /// <summary>
+    /// Verifies that seeded random values of up to sixty-four characters, long enough for the vectorized searches, are
+    /// written exactly as the replaced scalar rules of <see cref="DotEnvQuotingReference" /> write them.
+    /// </summary>
+    [TestMethod]
+    public void WriteString_WhenValueIsRandom_ShouldWriteAsTheReplacedRulesDo()
+    {
+        List<string> failures = CheckWriteString(CreateRandomValues(2000));
+
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures.Take(12)));
+    }
+
+    /// <summary>
+    /// Verifies that every value of up to four characters over the characters the quoting rules treat specially, and
+    /// many more seeded random values, are written exactly as the replaced scalar rules write them.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void WriteString_WhenValueIsShortOrRandom_ForAWideSweep_ShouldWriteAsTheReplacedRulesDo()
+    {
+        List<string> failures = CheckWriteString([.. CreateShortValues(4), .. CreateRandomValues(100_000)]);
+
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures.Take(12)));
+    }
+
+    /// <summary>
+    /// Checks that each value is written as the replaced rules write it, followed by a line feed.
+    /// </summary>
+    /// <param name="values">The values.</param>
+    /// <returns>A description of each value written differently.</returns>
+    private static List<string> CheckWriteString(List<string> values)
+    {
+        var failures = new List<string>();
+        foreach (string value in values)
+        {
+            byte[] actual = WriteWith((ref Utf8DotEnvWriter writer) => writer.WriteString(value), export: false);
+            byte[] expected = Encoding.UTF8.GetBytes(DotEnvQuotingReference.ValueText(value) + "\n");
+            if (!actual.AsSpan().SequenceEqual(expected))
+                failures.Add($"{Convert.ToHexString(Encoding.UTF8.GetBytes(value))}: {Convert.ToHexString(actual)}, expected {Convert.ToHexString(expected)}");
+        }
+
+        return failures;
+    }
 }

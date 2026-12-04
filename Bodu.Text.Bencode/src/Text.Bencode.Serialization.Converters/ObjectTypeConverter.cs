@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using Bodu.Text.Bencode.Document;
 using Bodu.Text.Bencode.Reader;
 using Bodu.Text.Bencode.Writer;
@@ -26,6 +27,8 @@ namespace Bodu.Text.Bencode.Serialization.Converters;
 /// so the element never requires disposal.
 /// </para>
 /// </remarks>
+[RequiresUnreferencedCode(BencodeTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(BencodeTrimming.RequiresDynamicCodeMessage)]
 internal sealed class ObjectTypeConverter
     : BencodeConverter<object>
 {

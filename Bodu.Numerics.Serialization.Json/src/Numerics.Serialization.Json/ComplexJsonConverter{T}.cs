@@ -4,10 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
-using System.Buffers;
 using System.Globalization;
 using System.Numerics;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -40,8 +38,8 @@ namespace Bodu.Numerics.Serialization.Json;
 /// <item>
 /// <description>
 /// <see cref="NumericsJsonPolicy.Compact" /> - string form <c>"&lt;3; 4&gt;"</c>; reads delegate to
-/// <see cref="Complex{T}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out Complex{T})" /> and writes call
-/// <see cref="Complex{T}.ToString(string?, IFormatProvider?)" /> with the invariant culture.
+/// <see cref="Complex{T}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out Complex{T})" /> and writes the text
+/// <see cref="Complex{T}.ToString(string?, IFormatProvider?)" /> returns for the invariant culture.
 /// </description>
 /// </item>
 /// </list>
@@ -50,6 +48,21 @@ public sealed class ComplexJsonConverter<T>
     : JsonConverter<Complex<T>>
     where T : IFloatingPointIeee754<T>
 {
+    /// <summary>The index of <c>"real"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int RealProperty = 0;
+
+    /// <summary>The index of <c>"imaginary"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int ImaginaryProperty = 1;
+
+    /// <summary>The <c>"real"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_realName = JsonEncodedText.Encode("real");
+
+    /// <summary>The <c>"imaginary"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_imaginaryName = JsonEncodedText.Encode("imaginary");
+
+    /// <summary>The property names the object form reads, compared ignoring case and indexed by the constants above.</summary>
+    private static readonly JsonEncodedText[] s_propertyNames = [s_realName, s_imaginaryName];
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;
 
@@ -92,15 +105,15 @@ public sealed class ComplexJsonConverter<T>
 
         if (_policy == NumericsJsonPolicy.Compact)
         {
-            writer.WriteStringValue(value.ToString(null, CultureInfo.InvariantCulture));
+            JsonCompactWriter.WriteComplex(writer, value);
             return;
         }
 
         writer.WriteStartObject();
-        writer.WritePropertyName("real");
-        WriteComponent(writer, value.Real);
-        writer.WritePropertyName("imaginary");
-        WriteComponent(writer, value.Imaginary);
+        writer.WritePropertyName(JsonTokenWriter.EncodedFor(writer, s_realName));
+        JsonNumberWriter.WriteNumberValue(writer, value.Real);
+        writer.WritePropertyName(JsonTokenWriter.EncodedFor(writer, s_imaginaryName));
+        JsonNumberWriter.WriteNumberValue(writer, value.Imaginary);
         writer.WriteEndObject();
     }
 
@@ -118,11 +131,10 @@ public sealed class ComplexJsonConverter<T>
         if (reader.TokenType != JsonTokenType.String)
             throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_ExpectedCompactString_Complex);
 
-        string text = reader.GetString()!;
-        return Complex<T>.TryParse(text.AsSpan(), CultureInfo.InvariantCulture, out Complex<T> result)
+        return JsonTokenReader.TryParseString(ref reader, out Complex<T> result)
             ? result
             : throw new JsonException(
-                string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_CompactComplexForm, text));
+                string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_CompactComplexForm, reader.GetString()));
     }
 
     /// <summary>
@@ -144,43 +156,35 @@ public sealed class ComplexJsonConverter<T>
         bool realSeen = false;
         bool imaginarySeen = false;
 
-        while (reader.Read())
+        while (JsonTokenReader.TryReadProperty(ref reader, s_propertyNames, out int property))
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                break;
-
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_ExpectedPropertyName);
-
-            string propertyName = reader.GetString()!;
-            if (!reader.Read())
-                throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_UnexpectedEnd);
-
-            if (string.Equals(propertyName, "real", StringComparison.OrdinalIgnoreCase))
+            switch (property)
             {
-                if (realSeen)
-                    throw Duplicate("real");
-                realSeen = true;
-                real = ReadComponent(ref reader, "real");
-            }
-            else if (string.Equals(propertyName, "imaginary", StringComparison.OrdinalIgnoreCase))
-            {
-                if (imaginarySeen)
-                    throw Duplicate("imaginary");
-                imaginarySeen = true;
-                imaginary = ReadComponent(ref reader, "imaginary");
-            }
-            else
-            {
-                reader.Skip();
+                case RealProperty:
+                    if (realSeen)
+                        throw JsonTokenReader.DuplicateProperty("real");
+                    realSeen = true;
+                    real = ReadComponent(ref reader, "real");
+                    break;
+
+                case ImaginaryProperty:
+                    if (imaginarySeen)
+                        throw JsonTokenReader.DuplicateProperty("imaginary");
+                    imaginarySeen = true;
+                    imaginary = ReadComponent(ref reader, "imaginary");
+                    break;
+
+                default:
+                    reader.Skip();
+                    break;
             }
         }
 
         if (!realSeen)
-            throw Missing("real");
+            throw JsonTokenReader.MissingProperty("real");
 
         if (!imaginarySeen)
-            throw Missing("imaginary");
+            throw JsonTokenReader.MissingProperty("imaginary");
 
         return new Complex<T>(real, imaginary);
     }
@@ -193,70 +197,8 @@ public sealed class ComplexJsonConverter<T>
     /// <param name="propertyName">The property name, used in the error message.</param>
     /// <returns>The parsed <typeparamref name="T" /> component.</returns>
     /// <exception cref="JsonException">The token is neither a number nor a parseable numeric string.</exception>
-    private static T ReadComponent(ref Utf8JsonReader reader, string propertyName)
-    {
-        if (reader.TokenType == JsonTokenType.Number)
-        {
-            // The raw number token is ASCII, so a 1:1 byte-to-char decode is safe and lets an arbitrary-magnitude
-            // value flow through without the precision loss of reader.GetDouble().
-            string text = reader.HasValueSequence
-                ? Encoding.UTF8.GetString(reader.ValueSequence.ToArray())
-                : Encoding.UTF8.GetString(reader.ValueSpan);
-
-            return T.TryParse(text.AsSpan(), NumberStyles.Float, CultureInfo.InvariantCulture, out T? parsed)
-                ? parsed
-                : throw MustBeNumber(propertyName);
-        }
-
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            string? text = reader.GetString();
-            return text is not null
-                && T.TryParse(text.AsSpan(), NumberStyles.Float, CultureInfo.InvariantCulture, out T? parsed)
-                ? parsed
-                : throw MustBeNumber(propertyName);
-        }
-
-        throw MustBeNumber(propertyName);
-    }
-
-    /// <summary>
-    /// Writes a <typeparamref name="T" />-typed component, as a raw JSON number when finite and as a named string
-    /// literal (<c>"NaN"</c>, <c>"Infinity"</c>, or <c>"-Infinity"</c>) when non-finite, using the invariant culture.
-    /// </summary>
-    /// <param name="writer">The writer that receives the value.</param>
-    /// <param name="value">The component to write.</param>
-    private static void WriteComponent(Utf8JsonWriter writer, T value)
-    {
-        string text = ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture);
-
-        if (T.IsFinite(value))
-            writer.WriteRawValue(text);
-        else
-            writer.WriteStringValue(text);
-    }
-
-    /// <summary>
-    /// Creates the missing-property exception for <paramref name="propertyName" />.
-    /// </summary>
-    /// <param name="propertyName">The missing property name.</param>
-    /// <returns>The exception to throw.</returns>
-    private static JsonException Missing(string propertyName) =>
-        new(string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_MissingProperty, propertyName));
-
-    /// <summary>
-    /// Creates the duplicate-property exception for <paramref name="propertyName" />.
-    /// </summary>
-    /// <param name="propertyName">The duplicated property name.</param>
-    /// <returns>The exception to throw.</returns>
-    private static JsonException Duplicate(string propertyName) =>
-        new(string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_DuplicateProperty, propertyName));
-
-    /// <summary>
-    /// Creates the type-mismatch exception for <paramref name="propertyName" />.
-    /// </summary>
-    /// <param name="propertyName">The offending property name.</param>
-    /// <returns>The exception to throw.</returns>
-    private static JsonException MustBeNumber(string propertyName) =>
-        new(string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_PropertyMustBeNumber, propertyName));
+    private static T ReadComponent(ref Utf8JsonReader reader, string propertyName) =>
+        JsonTokenReader.TryParseNumber<T>(ref reader, NumberStyles.Float, out T? parsed)
+            ? parsed
+            : throw JsonTokenReader.PropertyMustBeNumber(propertyName);
 }

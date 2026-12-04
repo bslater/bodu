@@ -36,4 +36,27 @@ public sealed partial class FlatBindingTests
 
         Assert.AreEqual(type.Name, ex.Message);
     }
+
+    /// <summary>
+    /// Verifies that the verdict on whether a type can be created, found once and kept, gives each later call the same
+    /// outcome as the first: a new instance each time, or the caller's exception each time.
+    /// </summary>
+    [TestMethod]
+    public void CreateInstance_WhenCalledRepeatedly_ShouldGiveEachCallTheFirstCallsOutcome()
+    {
+        object first = FlatBinding.CreateInstance(typeof(CreatableSample), CreateNotCreatableException);
+        object second = FlatBinding.CreateInstance(typeof(CreatableSample), CreateNotCreatableException);
+
+        for (int call = 0; call < 2; call++)
+        {
+            var ex = Assert.ThrowsExactly<InvalidOperationException>(() =>
+            {
+                _ = FlatBinding.CreateInstance(typeof(ConstructedSample), CreateNotCreatableException);
+            });
+
+            Assert.AreEqual(nameof(ConstructedSample), ex.Message);
+        }
+
+        Assert.AreNotSame(first, second);
+    }
 }

@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Bodu.Text.Bencode.Reader;
 using Bodu.Text.Bencode.Writer;
@@ -30,30 +31,12 @@ namespace Bodu.Text.Bencode.Serialization.Converters;
 /// in either direction.
 /// </para>
 /// </remarks>
-internal sealed class CollectionConverter<TCollection, TElement>
+internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TCollection, TElement>
     : BencodeConverter<TCollection>
     where TCollection : class
 {
-    /// <summary>The converter for the element type.</summary>
-    private readonly BencodeConverter _elementConverter;
-
-    /// <summary>The strategy used to materialize the collection when reading.</summary>
-    private readonly CollectionStrategy _strategy;
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="CollectionConverter{TCollection, TElement}" /> class.
-    /// </summary>
-    /// <param name="elementConverter">The converter for the element type.</param>
-    /// <param name="strategy">The strategy used to materialize the collection.</param>
-    /// <exception cref="ArgumentNullException">
-    /// Thrown when <paramref name="elementConverter" /> is <see langword="null" />.
-    /// </exception>
-    public CollectionConverter(BencodeConverter elementConverter, CollectionStrategy strategy)
-    {
-        ThrowHelper.ThrowIfNull(elementConverter);
-        _elementConverter = elementConverter;
-        _strategy = strategy;
-    }
+    /// <summary>Whether the elements' converter takes part in speculative writes: <c>1</c> when it does, <c>-1</c> when it does not, and <c>0</c> until a speculative write first asks.</summary>
+    private int _elementSupportsSpeculation;
 
     /// <inheritdoc />
     public override TCollection Read(ref Utf8BencodeReader reader, Type typeToConvert, BencodeSerializerOptions options)
@@ -65,36 +48,56 @@ internal sealed class CollectionConverter<TCollection, TElement>
                 reader.TokenStartIndex);
         }
 
-        List<TElement> items = [];
+        List<TElement> items = RentItems();
         while (reader.Read() && reader.TokenType != BencodeTokenType.EndList)
-            items.Add((TElement)_elementConverter.ReadAsObject(ref reader, typeof(TElement), options)!);
+            items.Add(_elementConverter.Read(ref reader, options));
 
-        return Materialize(items);
+        return Complete(items);
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Inside a speculative write the collection is written only when its enumeration is the framework's own - it is
+    /// exactly an array or a <see cref="List{T}" /> - and its elements' converter takes part in speculative writes; a
+    /// <see langword="null" /> element abandons the write rather than failing it, so the declaration-order write that
+    /// follows fails where it always has.
+    /// </remarks>
     public override void Write(Utf8BencodeWriter writer, TCollection value, BencodeSerializerOptions options)
     {
         ThrowHelper.ThrowIfNull(value);
 
-        BencodeWriteStack? state = writer.WriteStack;
-        if (state is { HasFailure: true })
+        BencodeWriteStack state = writer.WriteStack;
+        if (state.HasFailure)
             return;
 
-        if (state is not null && writer.CurrentDepth >= writer.EffectiveMaxDepth)
+        if (state.IsAttached && writer.CurrentDepth >= writer.EffectiveMaxDepth)
         {
             state.SetFailure(string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Op_Invalid_WriterMaxDepthExceeded, writer.EffectiveMaxDepth));
             return;
         }
 
+        if (state.IsSpeculating && !CanWriteSpeculatively(value, options))
+        {
+            state.AbandonSpeculation();
+            return;
+        }
+
         writer.WriteStartList();
-        foreach (TElement element in (IEnumerable<TElement>)value)
+        foreach (TElement element in new ElementEnumerator<TElement>((IEnumerable<TElement>)value))
         {
             if (element is null)
-                throw new BencodeSerializationException(BencodeResourceStrings.Op_NotSupported_NullCollectionElement);
+            {
+                if (state.IsSpeculating)
+                {
+                    state.AbandonSpeculation();
+                    return;
+                }
 
-            _elementConverter.WriteAsObject(writer, element, options);
-            if (state is { HasFailure: true })
+                throw new BencodeSerializationException(BencodeResourceStrings.Op_NotSupported_NullCollectionElement);
+            }
+
+            _elementConverter.Write(writer, element, options);
+            if (state.HasFailure)
                 return;
         }
 
@@ -102,114 +105,26 @@ internal sealed class CollectionConverter<TCollection, TElement>
     }
 
     /// <summary>
-    /// Materializes the declared collection type from the read elements.
+    /// Determines whether the collection may be written inside a speculative write: it is exactly an array or a
+    /// <see cref="List{T}" />, whose enumeration is the framework's own, and its elements' converter takes part in
+    /// speculative writes.
     /// </summary>
-    /// <param name="items">The read elements.</param>
-    /// <returns>The materialized collection.</returns>
-    private TCollection Materialize(List<TElement> items) =>
-        _strategy switch
-        {
-            CollectionStrategy.Array => (TCollection)(object)items.ToArray(),
-            CollectionStrategy.ListAssignable => (TCollection)(object)items,
-            CollectionStrategy.Queue => MaterializeQueue(items),
-            CollectionStrategy.Stack => MaterializeStack(items),
-            CollectionStrategy.ConcurrentQueue => MaterializeConcurrentQueue(items),
-            CollectionStrategy.ConcurrentStack => MaterializeConcurrentStack(items),
-            CollectionStrategy.ConcurrentBag => MaterializeConcurrentBag(items),
-            _ => MaterializeConcrete(items),
-        };
-
-    /// <summary>
-    /// Materializes a concrete collection by creating an instance and adding each element.
-    /// </summary>
-    /// <param name="items">The read elements.</param>
-    /// <returns>The materialized collection.</returns>
-    private static TCollection MaterializeConcrete(List<TElement> items)
+    /// <param name="value">The collection.</param>
+    /// <param name="options">The serializer options.</param>
+    /// <returns><see langword="true" /> when the collection may be written speculatively.</returns>
+    [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode", Justification = "The elements' converter was resolved by the options' converter pipeline, which requires unreferenced code itself, when this converter was created; a nullable elements' converter is asked for the underlying type's converter, which that pipeline resolved and cached then.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = "The elements' converter was resolved by the options' converter pipeline, which requires dynamic code itself, when this converter was created; a nullable elements' converter is asked for the underlying type's converter, which that pipeline resolved and cached then.")]
+    private bool CanWriteSpeculatively(TCollection value, BencodeSerializerOptions options)
     {
-        TCollection instance = Activator.CreateInstance<TCollection>()!;
-        var collection = (ICollection<TElement>)instance;
-        foreach (TElement element in items)
-            collection.Add(element);
+        Type type = value.GetType();
+        if (type != typeof(TElement[]) && type != typeof(List<TElement>))
+            return false;
 
-        return instance;
-    }
+        // The answer depends only on the element converter and the options, which resolved it, so it is kept.
+        int supported = _elementSupportsSpeculation;
+        if (supported == 0)
+            _elementSupportsSpeculation = supported = SpeculativeWrite.Supports(_elementConverter.Converter, options) ? 1 : -1;
 
-    /// <summary>
-    /// Materializes a <see cref="Queue{T}" /> (or subclass) by enqueuing each element in document order.
-    /// </summary>
-    /// <param name="items">The read elements.</param>
-    /// <returns>The materialized queue.</returns>
-    private static TCollection MaterializeQueue(List<TElement> items)
-    {
-        TCollection instance = Activator.CreateInstance<TCollection>()!;
-        var queue = (Queue<TElement>)(object)instance;
-        foreach (TElement element in items)
-            queue.Enqueue(element);
-
-        return instance;
-    }
-
-    /// <summary>
-    /// Materializes a <see cref="Stack{T}" /> (or subclass) by pushing each element in document order, so enumeration
-    /// yields the elements in reverse document order.
-    /// </summary>
-    /// <param name="items">The read elements.</param>
-    /// <returns>The materialized stack.</returns>
-    private static TCollection MaterializeStack(List<TElement> items)
-    {
-        TCollection instance = Activator.CreateInstance<TCollection>()!;
-        var stack = (Stack<TElement>)(object)instance;
-        foreach (TElement element in items)
-            stack.Push(element);
-
-        return instance;
-    }
-
-    /// <summary>
-    /// Materializes a <see cref="System.Collections.Concurrent.ConcurrentQueue{T}" /> (or subclass) by enqueuing each
-    /// element in document order.
-    /// </summary>
-    /// <param name="items">The read elements.</param>
-    /// <returns>The materialized queue.</returns>
-    private static TCollection MaterializeConcurrentQueue(List<TElement> items)
-    {
-        TCollection instance = Activator.CreateInstance<TCollection>()!;
-        var queue = (System.Collections.Concurrent.ConcurrentQueue<TElement>)(object)instance;
-        foreach (TElement element in items)
-            queue.Enqueue(element);
-
-        return instance;
-    }
-
-    /// <summary>
-    /// Materializes a <see cref="System.Collections.Concurrent.ConcurrentStack{T}" /> (or subclass) by pushing each
-    /// element in document order, so enumeration yields the elements in reverse document order.
-    /// </summary>
-    /// <param name="items">The read elements.</param>
-    /// <returns>The materialized stack.</returns>
-    private static TCollection MaterializeConcurrentStack(List<TElement> items)
-    {
-        TCollection instance = Activator.CreateInstance<TCollection>()!;
-        var stack = (System.Collections.Concurrent.ConcurrentStack<TElement>)(object)instance;
-        foreach (TElement element in items)
-            stack.Push(element);
-
-        return instance;
-    }
-
-    /// <summary>
-    /// Materializes a <see cref="System.Collections.Concurrent.ConcurrentBag{T}" /> (or subclass) by adding each
-    /// element.
-    /// </summary>
-    /// <param name="items">The read elements.</param>
-    /// <returns>The materialized bag.</returns>
-    private static TCollection MaterializeConcurrentBag(List<TElement> items)
-    {
-        TCollection instance = Activator.CreateInstance<TCollection>()!;
-        var bag = (System.Collections.Concurrent.ConcurrentBag<TElement>)(object)instance;
-        foreach (TElement element in items)
-            bag.Add(element);
-
-        return instance;
+        return supported > 0;
     }
 }

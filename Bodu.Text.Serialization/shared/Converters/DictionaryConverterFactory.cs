@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
+
 #if BENCODE
 namespace Bodu.Text.Bencode.Serialization.Converters;
 #elif TOML
@@ -24,6 +26,8 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// <see cref="char" /> - the key types whose text form round-trips cleanly through the format's string key. A
 /// dictionary with any other key type is not claimed by this factory and falls through to the later converters.
 /// </remarks>
+[RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+[RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
 internal sealed class DictionaryConverterFactory
     : FormatConverterFactory
 {

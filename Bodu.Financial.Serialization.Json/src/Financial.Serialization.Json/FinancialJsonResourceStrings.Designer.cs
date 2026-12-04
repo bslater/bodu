@@ -315,9 +315,9 @@ namespace Bodu.Financial.Serialization.Json {
         /// <summary>
         ///   Looks up a localized string similar to The JSON object is missing the required '{0}' property..
         /// </summary>
-        internal static string Json_Invalid_MissingRequiredProperty {
+        internal static string Json_Invalid_MissingProperty {
             get {
-                return ResourceManager.GetString("Json_Invalid_MissingRequiredProperty", resourceCulture);
+                return ResourceManager.GetString("Json_Invalid_MissingProperty", resourceCulture);
             }
         }
 

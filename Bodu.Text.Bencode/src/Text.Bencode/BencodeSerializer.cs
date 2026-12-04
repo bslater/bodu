@@ -262,6 +262,8 @@ public static class BencodeSerializer
     /// Thrown when <paramref name="value" /> is <see langword="null" />, which no Bencode document can hold, or when a
     /// value cannot be represented in Bencode.
     /// </exception>
+    [RequiresUnreferencedCode(BencodeTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(BencodeTrimming.RequiresDynamicCodeMessage)]
     private static void SerializeCore<T>(IBufferWriter<byte> destination, T value, BencodeSerializerOptions effective)
     {
         if (value is null)

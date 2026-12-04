@@ -3,6 +3,7 @@
     <!-- Build configuration and NuGet package metadata. -->
     <PropertyGroup>
         <TargetFrameworks>$(BoduNetTargets)</TargetFrameworks>
+        <IsAotCompatible Condition="'$(BoduTfmIsNetCore)' == 'true'">true</IsAotCompatible>
         <RootNamespace>Bodu</RootNamespace>
         <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
         <Title>Bodu - YAML</Title>
@@ -25,6 +26,13 @@
         <Compile Include="..\..\Bodu.Text.Serialization\shared\**\*.cs"
                  Exclude="..\..\Bodu.Text.Serialization\shared\SerializerEngine.cs;..\..\Bodu.Text.Serialization\shared\SerializationThrowHelper.cs;..\..\Bodu.Text.Serialization\shared\Converters\StringConverter.cs;..\..\Bodu.Text.Serialization\shared\Converters\IntegerConverter{T}.cs;..\..\Bodu.Text.Serialization\shared\Converters\IntegerConverterFactory.cs;..\..\Bodu.Text.Serialization\shared\Converters\EnumConverter{T}.cs;..\..\Bodu.Text.Serialization\shared\Converters\EnumNumberConverter{T}.cs;..\..\Bodu.Text.Serialization\shared\Converters\EnumConverterFactory.cs;..\..\Bodu.Text.Serialization\shared\Converters\NullableConverter{T}.cs"
                  Link="shared\%(RecursiveDir)%(Filename)%(Extension)" />
+    </ItemGroup>
+
+    <!-- The round-trip date and time parser of the line formats' shared source (Bodu.Text.Serialization/flat/src), which
+         the date converters read a scalar's UTF-8 with; under the YAML symbol it is declared in the converters'
+         namespace. -->
+    <ItemGroup>
+        <Compile Include="..\..\Bodu.Text.Serialization\flat\src\RoundTripDateTimeParser.cs" Link="shared\flat\RoundTripDateTimeParser.cs" />
     </ItemGroup>
 
     <!-- Grant the companion test project access to internal members. -->

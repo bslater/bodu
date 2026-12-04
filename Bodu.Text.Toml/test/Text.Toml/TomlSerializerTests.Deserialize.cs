@@ -1157,4 +1157,191 @@ public partial class TomlSerializerTests
         public static FactoryOnlyModel Create(int value) =>
             new(value);
     }
+
+    /// <summary>
+    /// Verifies that a custom converter of a reference type is passed that type, the instance <c>typeof</c> gives, as
+    /// the type to convert whenever it reads a member, an array element or a table value.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenCustomConverterReadsMemberElementAndEntry_ShouldPassTheDeclaredType()
+    {
+        var converter = new DeclaredTypeRecordingConverter();
+        var options = new TomlSerializerOptions { Converters = { converter } };
+
+        DeclaredTypeModel model = TomlSerializer.Deserialize<DeclaredTypeModel>("Member = 1\nElements = [2, 3]\n\n[Entries]\na = 4\n", options);
+
+        Assert.IsNotNull(model);
+        Assert.AreEqual(4, converter.Types.Count, "The number of reads.");
+        foreach (Type type in converter.Types)
+            Assert.AreSame(typeof(DeclaredTypeValue), type);
+    }
+
+    /// <summary>
+    /// Verifies that a root value that a converter with no typed form returns as another type than the one it claims
+    /// throws <see cref="TomlSerializationException" />, as the same value one level down does, naming the type, at the
+    /// root value, with no path, and with the failed cast as its inner exception (bslater/bodu#1412).
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsAnotherType_ShouldThrowTomlSerializationException()
+    {
+        var options = new TomlSerializerOptions { Converters = { new RootResultConverter(typeof(int), "text") } };
+
+        TomlSerializationException ex = Assert.ThrowsExactly<TomlSerializationException>(() =>
+        {
+            _ = TomlSerializer.Deserialize<int>("x = 1", options);
+        });
+
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.IsNull(ex.Path, "Path");
+        Assert.AreEqual(1, ex.LineNumber, "LineNumber");
+        Assert.AreEqual(1, ex.ColumnNumber, "ColumnNumber");
+        Assert.AreEqual(0, ex.Offset, "Offset");
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
+    }
+
+    /// <summary>
+    /// Verifies that <see langword="null" />, returned for a root value type that is not nullable by a converter with
+    /// no typed form, throws <see cref="TomlSerializationException" /> naming the type, at the root value, with no path
+    /// and no inner exception (bslater/bodu#1412).
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsNullForAValueType_ShouldThrowTomlSerializationException()
+    {
+        var options = new TomlSerializerOptions { Converters = { new RootResultConverter(typeof(int), null) } };
+
+        TomlSerializationException ex = Assert.ThrowsExactly<TomlSerializationException>(() =>
+        {
+            _ = TomlSerializer.Deserialize<int>("x = 1", options);
+        });
+
+        Assert.AreEqual("The value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.IsNull(ex.Path, "Path");
+        Assert.AreEqual(1, ex.LineNumber, "LineNumber");
+        Assert.AreEqual(1, ex.ColumnNumber, "ColumnNumber");
+        Assert.AreEqual(0, ex.Offset, "Offset");
+        Assert.IsNull(ex.InnerException);
+    }
+
+    /// <summary>
+    /// Verifies that a root enumeration value that a converter with no typed form returns as its underlying value is
+    /// cast to the enumeration, as a cast of the boxed value takes it.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsTheUnderlyingValueOfAnEnumeration_ShouldReturnTheEnumerationValue()
+    {
+        var options = new TomlSerializerOptions { Converters = { new RootResultConverter(typeof(RootKind), 1) } };
+
+        RootKind value = TomlSerializer.Deserialize<RootKind>("x = 1", options);
+
+        Assert.AreEqual(RootKind.One, value);
+    }
+
+    /// <summary>
+    /// Verifies that <see langword="null" />, returned for a root nullable value type by a converter with no typed
+    /// form, is returned as <see langword="null" />.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootConverterReturnsNullForANullableValueType_ShouldReturnNull()
+    {
+        var options = new TomlSerializerOptions { Converters = { new RootResultConverter(typeof(int?), null) } };
+
+        int? value = TomlSerializer.Deserialize<int?>("x = 1", options);
+
+        Assert.IsNull(value);
+    }
+
+    /// <summary>A value a custom converter reads from an integer.</summary>
+    private sealed class DeclaredTypeValue
+    {
+        /// <summary>Gets or sets the integer read for it.</summary>
+        /// <value>The integer.</value>
+        public long Value { get; set; }
+    }
+
+    /// <summary>A model holding a <see cref="DeclaredTypeValue" /> as a member, as array elements and as table values.</summary>
+    private sealed class DeclaredTypeModel
+    {
+        /// <summary>Gets or sets the member value.</summary>
+        /// <value>The member value.</value>
+        public DeclaredTypeValue? Member { get; set; }
+
+        /// <summary>Gets or sets the array elements.</summary>
+        /// <value>The elements.</value>
+        public List<DeclaredTypeValue> Elements { get; set; } = [];
+
+        /// <summary>Gets or sets the table values.</summary>
+        /// <value>The entries.</value>
+        public Dictionary<string, DeclaredTypeValue> Entries { get; set; } = [];
+    }
+
+    /// <summary>Reads a <see cref="DeclaredTypeValue" /> from an integer and records the type it is asked to convert.</summary>
+    private sealed class DeclaredTypeRecordingConverter
+        : TomlConverter<DeclaredTypeValue>
+    {
+        /// <summary>Gets the types the converter was asked to convert, in the order of its reads.</summary>
+        /// <value>The types.</value>
+        public List<Type> Types { get; } = [];
+
+        /// <inheritdoc />
+        public override DeclaredTypeValue Read(ref TomlDocumentReader reader, Type typeToConvert, TomlSerializerOptions options)
+        {
+            Types.Add(typeToConvert);
+            return new DeclaredTypeValue { Value = reader.GetInt64() };
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8TomlWriter writer, DeclaredTypeValue value, TomlSerializerOptions options) =>
+            writer.WriteInteger(value.Value);
+    }
+
+    /// <summary>An enumeration a converter returns as its underlying value.</summary>
+    private enum RootKind
+    {
+        /// <summary>The value zero.</summary>
+        None,
+
+        /// <summary>The value one.</summary>
+        One,
+    }
+
+    /// <summary>
+    /// Claims one type and reads it only as an object, skipping the value and returning a fixed result that need not be
+    /// of that type.
+    /// </summary>
+    private sealed class RootResultConverter
+        : TomlConverter<object>
+    {
+        /// <summary>The type the converter claims.</summary>
+        private readonly Type _claimedType;
+
+        /// <summary>The value every read returns.</summary>
+        private readonly object? _result;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="RootResultConverter" /> class.
+        /// </summary>
+        /// <param name="claimedType">The type the converter claims.</param>
+        /// <param name="result">The value every read returns.</param>
+        public RootResultConverter(Type claimedType, object? result)
+        {
+            _claimedType = claimedType;
+            _result = result;
+        }
+
+        /// <inheritdoc />
+        public override bool CanConvert(Type typeToConvert) =>
+            typeToConvert == _claimedType;
+
+        /// <inheritdoc />
+        public override object Read(ref TomlDocumentReader reader, Type typeToConvert, TomlSerializerOptions options)
+        {
+            reader.Skip();
+            return _result!;
+        }
+
+        /// <inheritdoc />
+        public override void Write(Utf8TomlWriter writer, object value, TomlSerializerOptions options) =>
+            throw new NotSupportedException();
+    }
 }

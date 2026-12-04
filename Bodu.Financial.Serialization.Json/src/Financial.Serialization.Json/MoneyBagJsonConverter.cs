@@ -32,6 +32,15 @@ namespace Bodu.Financial.Serialization.Json;
 public sealed class MoneyBagJsonConverter
     : JsonConverter<MoneyBag>
 {
+    /// <summary>The index of <c>"balances"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int BalancesProperty = 0;
+
+    /// <summary>The <c>"balances"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_balancesName = JsonEncodedText.Encode("balances");
+
+    /// <summary>The property names the wrapped form reads, compared ignoring case and indexed by the constants above.</summary>
+    private static readonly JsonEncodedText[] s_propertyNames = [s_balancesName];
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly FinancialJsonPolicy _policy;
 
@@ -77,15 +86,15 @@ public sealed class MoneyBagJsonConverter
         {
             writer.WriteStartObject();
             foreach (Money balance in value)
-                writer.WriteNumber(balance.Code.ToString(), balance.Amount);
+                writer.WriteNumber(IsoCurrencyCodes.GetName(balance.Code), balance.Amount);
             writer.WriteEndObject();
             return;
         }
 
         writer.WriteStartObject();
-        writer.WriteStartObject("balances");
+        writer.WriteStartObject(JsonTokenWriter.EncodedFor(writer, s_balancesName));
         foreach (Money balance in value)
-            writer.WriteNumber(balance.Code.ToString(), balance.Amount);
+            writer.WriteNumber(IsoCurrencyCodes.GetName(balance.Code), balance.Amount);
         writer.WriteEndObject();
         writer.WriteEndObject();
     }
@@ -103,37 +112,22 @@ public sealed class MoneyBagJsonConverter
         List<Money> entries = new();
         bool balancesSeen = false;
 
-        while (reader.Read())
+        while (JsonTokenReader.TryReadProperty(ref reader, s_propertyNames, out int property))
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                break;
-
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedPropertyName);
-
-            string propertyName = reader.GetString()!;
-            if (!reader.Read())
-                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_UnexpectedEnd);
-
-            if (string.Equals(propertyName, "balances", StringComparison.OrdinalIgnoreCase))
-            {
-                if (balancesSeen)
-                {
-                    throw new JsonException(
-                        string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_DuplicateProperty, "balances"));
-                }
-
-                balancesSeen = true;
-
-                if (reader.TokenType != JsonTokenType.StartObject)
-                    throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_BalancesMustBeObject);
-
-                ReadBalanceMap(ref reader, entries);
-            }
-            else
+            if (property != BalancesProperty)
             {
                 reader.Skip();
+                continue;
             }
+
+            if (balancesSeen)
+                throw JsonTokenReader.DuplicateProperty("balances");
+            balancesSeen = true;
+
+            if (reader.TokenType != JsonTokenType.StartObject)
+                throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_BalancesMustBeObject);
+
+            ReadBalanceMap(ref reader, entries);
         }
 
         return new MoneyBag(entries);
@@ -165,8 +159,9 @@ public sealed class MoneyBagJsonConverter
     /// </exception>
     private void ReadBalanceMap(ref Utf8JsonReader reader, List<Money> entries)
     {
-        // Every policy rejects a repeated currency: summing the repeated balances would misreport the bag.
-        HashSet<CurrencyCode> seen = new();
+        bool lenient = _policy == FinancialJsonPolicy.Lenient;
+        int first = entries.Count;
+        Span<char> buffer = stackalloc char[JsonTokenReader.StackBufferLength];
 
         while (reader.Read())
         {
@@ -176,43 +171,31 @@ public sealed class MoneyBagJsonConverter
             if (reader.TokenType != JsonTokenType.PropertyName)
                 throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_ExpectedPropertyNameInBalances);
 
-            string iso = reader.GetString()!;
+            Span<char> name = JsonTokenReader.CopyString(in reader, buffer);
             if (!reader.Read())
                 throw new JsonException(FinancialJsonResourceStrings.Json_Invalid_UnexpectedEndInBalances);
 
-            decimal amount;
-            if (reader.TokenType == JsonTokenType.Number)
-            {
-                amount = reader.GetDecimal();
-            }
-            else if (reader.TokenType == JsonTokenType.String)
-            {
-                string? text = reader.GetString();
-                if (text is null || !decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out amount))
-                {
-                    throw new JsonException(
-                        string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_BalanceMustBeNumber, iso));
-                }
-            }
-            else
+            if (!FinancialJsonReader.TryReadDecimal(ref reader, out decimal amount))
             {
                 throw new JsonException(
-                    string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_BalanceMustBeNumber, iso));
+                    string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_BalanceMustBeNumber, name.ToString()));
             }
 
-            if (_policy == FinancialJsonPolicy.Lenient)
-                iso = iso.Trim().ToUpperInvariant();
+            if (lenient)
+                name = name[..LenientIsoCode.Normalize(name, name)];
 
-            if (!CurrencyInfo.TryGetCurrencyCode(iso, out CurrencyCode code))
+            string iso = IsoCurrencyCodes.Resolve(name, out CurrencyCode code);
+            if (code == CurrencyCode.None)
             {
                 throw new JsonException(
                     string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Arg_Invalid_UnknownCurrencyRejected, iso));
             }
 
-            if (!seen.Add(code))
+            // Every policy rejects a repeated currency: summing the repeated balances would misreport the bag.
+            for (int i = first; i < entries.Count; i++)
             {
-                throw new JsonException(
-                    string.Format(CultureInfo.CurrentCulture, FinancialJsonResourceStrings.Json_Invalid_DuplicateProperty, iso));
+                if (entries[i].Code == code)
+                    throw JsonTokenReader.DuplicateProperty(iso);
             }
 
             entries.Add(new Money(amount, code));

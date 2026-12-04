@@ -98,7 +98,7 @@ internal static class TomlCanonicalWriter
     /// <param name="arrayOfTables">
     /// <see langword="true" /> to write an <c>[[array-of-tables]]</c> header; otherwise a <c>[table]</c> header.
     /// </param>
-    private static void WriteHeaderLine(ref TomlUtf8Emitter emitter, List<string> path, bool arrayOfTables)
+    internal static void WriteHeaderLine(ref TomlUtf8Emitter emitter, List<string> path, bool arrayOfTables)
     {
         if (emitter.HasContent)
             emitter.Append((byte)'\n');
@@ -123,7 +123,7 @@ internal static class TomlCanonicalWriter
     /// <see langword="true" /> when <paramref name="value" /> is an array of tables; otherwise,
     /// <see langword="false" />.
     /// </returns>
-    private static bool IsArrayOfTables(TomlWriterNode value)
+    internal static bool IsArrayOfTables(TomlWriterNode value)
     {
         if (value is not TomlArrayWriterNode array || array.Items.Count == 0)
             return false;
@@ -143,7 +143,7 @@ internal static class TomlCanonicalWriter
     /// <param name="emitter">The destination emitter.</param>
     /// <param name="value">The value to write.</param>
     /// <exception cref="NotSupportedException">Thrown when the value is of an unrecognized node kind.</exception>
-    private static void WriteInlineValue(ref TomlUtf8Emitter emitter, TomlWriterNode value)
+    internal static void WriteInlineValue(ref TomlUtf8Emitter emitter, TomlWriterNode value)
     {
         switch (value)
         {
@@ -174,40 +174,40 @@ internal static class TomlCanonicalWriter
         switch (scalar.TokenType)
         {
             case TomlTokenType.String:
-                WriteBasicString(ref emitter, (string)scalar.Value);
+                WriteBasicString(ref emitter, scalar.AsString());
                 break;
 
             case TomlTokenType.Integer:
-                _ = ((long)scalar.Value).TryFormat(buffer, out written, default, CultureInfo.InvariantCulture);
+                _ = scalar.AsInt64().TryFormat(buffer, out written, default, CultureInfo.InvariantCulture);
                 emitter.AppendAscii(buffer[..written]);
                 break;
 
             case TomlTokenType.Float:
-                WriteFloat(ref emitter, (double)scalar.Value);
+                WriteFloat(ref emitter, scalar.AsDouble());
                 break;
 
             case TomlTokenType.Boolean:
-                emitter.Append((bool)scalar.Value ? "true"u8 : "false"u8);
+                emitter.Append(scalar.AsBoolean() ? "true"u8 : "false"u8);
                 break;
 
             case TomlTokenType.OffsetDateTime:
-                WriteOffsetDateTime(ref emitter, (DateTimeOffset)scalar.Value);
+                WriteOffsetDateTime(ref emitter, scalar.AsDateTimeOffset());
                 break;
 
             case TomlTokenType.LocalDateTime:
-                var localDateTime = (DateTime)scalar.Value;
+                DateTime localDateTime = scalar.AsDateTime();
                 _ = localDateTime.TryFormat(buffer, out written, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
                 emitter.AppendAscii(buffer[..written]);
                 WriteFraction(ref emitter, localDateTime.Ticks);
                 break;
 
             case TomlTokenType.LocalDate:
-                _ = ((DateOnly)scalar.Value).TryFormat(buffer, out written, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                _ = scalar.AsDateOnly().TryFormat(buffer, out written, "yyyy-MM-dd", CultureInfo.InvariantCulture);
                 emitter.AppendAscii(buffer[..written]);
                 break;
 
             default:
-                var localTime = (TimeOnly)scalar.Value;
+                TimeOnly localTime = scalar.AsTimeOnly();
                 _ = localTime.TryFormat(buffer, out written, "HH:mm:ss", CultureInfo.InvariantCulture);
                 emitter.AppendAscii(buffer[..written]);
                 WriteFraction(ref emitter, localTime.Ticks);

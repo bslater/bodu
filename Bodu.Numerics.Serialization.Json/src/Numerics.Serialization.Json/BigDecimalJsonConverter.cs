@@ -4,10 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
-using System.Buffers;
 using System.Globalization;
 using System.Numerics;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -45,6 +43,21 @@ namespace Bodu.Numerics.Serialization.Json;
 public sealed class BigDecimalJsonConverter
     : JsonConverter<BigDecimal>
 {
+    /// <summary>The index of <c>"unscaledValue"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int UnscaledValueProperty = 0;
+
+    /// <summary>The index of <c>"scale"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int ScaleProperty = 1;
+
+    /// <summary>The <c>"unscaledValue"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_unscaledValueName = JsonEncodedText.Encode("unscaledValue");
+
+    /// <summary>The <c>"scale"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_scaleName = JsonEncodedText.Encode("scale");
+
+    /// <summary>The property names the object form reads, compared ignoring case and indexed by the constants above.</summary>
+    private static readonly JsonEncodedText[] s_propertyNames = [s_unscaledValueName, s_scaleName];
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;
 
@@ -87,20 +100,20 @@ public sealed class BigDecimalJsonConverter
 
         if (_policy == NumericsJsonPolicy.Compact)
         {
-            writer.WriteStringValue(value.ToString(null, CultureInfo.InvariantCulture));
+            JsonCompactWriter.WriteBigDecimal(writer, value);
             return;
         }
 
         writer.WriteStartObject();
-        writer.WritePropertyName("unscaledValue");
-        writer.WriteRawValue(value.UnscaledValue.ToString(CultureInfo.InvariantCulture));
-        writer.WriteNumber("scale", value.Scale);
+        writer.WritePropertyName(JsonTokenWriter.EncodedFor(writer, s_unscaledValueName));
+        JsonNumberWriter.WriteNumberValue(writer, value.UnscaledValue);
+        writer.WriteNumber(JsonTokenWriter.EncodedFor(writer, s_scaleName), value.Scale);
         writer.WriteEndObject();
     }
 
     /// <summary>
     /// Reads the compact string form (for example <c>"12.34"</c>) via
-    /// <see cref="BigDecimal.TryParse(string, IFormatProvider, out BigDecimal)" />.
+    /// <see cref="BigDecimal.TryParse(ReadOnlySpan{char}, IFormatProvider, out BigDecimal)" />.
     /// </summary>
     /// <param name="reader">The reader positioned at the value to convert.</param>
     /// <returns>The deserialized value.</returns>
@@ -112,11 +125,10 @@ public sealed class BigDecimalJsonConverter
         if (reader.TokenType != JsonTokenType.String)
             throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_ExpectedCompactString_BigDecimal);
 
-        string text = reader.GetString()!;
-        return BigDecimal.TryParse(text, CultureInfo.InvariantCulture, out BigDecimal result)
+        return JsonTokenReader.TryParseString(ref reader, out BigDecimal result)
             ? result
             : throw new JsonException(
-                string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_CompactBigDecimalForm, text));
+                string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_CompactBigDecimalForm, reader.GetString()));
     }
 
     /// <summary>
@@ -125,8 +137,8 @@ public sealed class BigDecimalJsonConverter
     /// <param name="reader">The reader positioned at the value to convert.</param>
     /// <returns>The deserialized value.</returns>
     /// <exception cref="JsonException">
-    /// The JSON is not an object, is missing a required property, declares a duplicate property, or carries a value
-    /// that cannot be parsed.
+    /// The JSON is not an object, is missing a required property, declares a duplicate property, carries a value that
+    /// cannot be parsed, or carries a scale outside the range <see cref="BigDecimal" /> accepts.
     /// </exception>
     private static BigDecimal ReadObject(ref Utf8JsonReader reader)
     {
@@ -138,45 +150,48 @@ public sealed class BigDecimalJsonConverter
         bool unscaledSeen = false;
         bool scaleSeen = false;
 
-        while (reader.Read())
+        while (JsonTokenReader.TryReadProperty(ref reader, s_propertyNames, out int property))
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                break;
-
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_ExpectedPropertyName);
-
-            string propertyName = reader.GetString()!;
-            if (!reader.Read())
-                throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_UnexpectedEnd);
-
-            if (string.Equals(propertyName, "unscaledValue", StringComparison.OrdinalIgnoreCase))
+            switch (property)
             {
-                if (unscaledSeen)
-                    throw Duplicate("unscaledValue");
-                unscaledSeen = true;
-                unscaledValue = ReadBigInteger(ref reader, "unscaledValue");
-            }
-            else if (string.Equals(propertyName, "scale", StringComparison.OrdinalIgnoreCase))
-            {
-                if (scaleSeen)
-                    throw Duplicate("scale");
-                scaleSeen = true;
-                scale = ReadInt32(ref reader, "scale");
-            }
-            else
-            {
-                reader.Skip();
+                case UnscaledValueProperty:
+                    if (unscaledSeen)
+                        throw JsonTokenReader.DuplicateProperty("unscaledValue");
+                    unscaledSeen = true;
+                    unscaledValue = ReadBigInteger(ref reader, "unscaledValue");
+                    break;
+
+                case ScaleProperty:
+                    if (scaleSeen)
+                        throw JsonTokenReader.DuplicateProperty("scale");
+                    scaleSeen = true;
+                    scale = ReadInt32(ref reader, "scale");
+                    break;
+
+                default:
+                    reader.Skip();
+                    break;
             }
         }
 
         if (!unscaledSeen)
-            throw Missing("unscaledValue");
+            throw JsonTokenReader.MissingProperty("unscaledValue");
 
         if (!scaleSeen)
-            throw Missing("scale");
+            throw JsonTokenReader.MissingProperty("scale");
 
-        return new BigDecimal(unscaledValue, scale);
+        // The constructor bounds the scale in both directions (a canonical scale above 1,000,000, a negative scale
+        // below -1,000,000); a payload outside that range is a value this converter cannot read, as malformed text is.
+        try
+        {
+            return new BigDecimal(unscaledValue, scale);
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            throw new JsonException(
+                string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_BigDecimalScale, scale),
+                ex);
+        }
     }
 
     /// <summary>
@@ -186,29 +201,10 @@ public sealed class BigDecimalJsonConverter
     /// <param name="propertyName">The property name, used in the error message.</param>
     /// <returns>The parsed value.</returns>
     /// <exception cref="JsonException">The token is neither a number nor a parseable numeric string.</exception>
-    private static BigInteger ReadBigInteger(ref Utf8JsonReader reader, string propertyName)
-    {
-        if (reader.TokenType == JsonTokenType.Number)
-        {
-            string text = reader.HasValueSequence
-                ? Encoding.UTF8.GetString(reader.ValueSequence.ToArray())
-                : Encoding.UTF8.GetString(reader.ValueSpan);
-
-            return BigInteger.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out BigInteger parsed)
-                ? parsed
-                : throw MustBeNumber(propertyName);
-        }
-
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            string? text = reader.GetString();
-            return text is not null && BigInteger.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out BigInteger parsed)
-                ? parsed
-                : throw MustBeNumber(propertyName);
-        }
-
-        throw MustBeNumber(propertyName);
-    }
+    private static BigInteger ReadBigInteger(ref Utf8JsonReader reader, string propertyName) =>
+        JsonTokenReader.TryParseNumber(ref reader, NumberStyles.Integer, out BigInteger parsed)
+            ? parsed
+            : throw JsonTokenReader.PropertyMustBeNumber(propertyName);
 
     /// <summary>
     /// Reads a 32-bit integer from a JSON number token.
@@ -220,29 +216,5 @@ public sealed class BigDecimalJsonConverter
     private static int ReadInt32(ref Utf8JsonReader reader, string propertyName) =>
         reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int value)
             ? value
-            : throw MustBeNumber(propertyName);
-
-    /// <summary>
-    /// Creates the missing-property exception for <paramref name="propertyName" />.
-    /// </summary>
-    /// <param name="propertyName">The missing property name.</param>
-    /// <returns>The exception to throw.</returns>
-    private static JsonException Missing(string propertyName) =>
-        new(string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_MissingProperty, propertyName));
-
-    /// <summary>
-    /// Creates the duplicate-property exception for <paramref name="propertyName" />.
-    /// </summary>
-    /// <param name="propertyName">The duplicated property name.</param>
-    /// <returns>The exception to throw.</returns>
-    private static JsonException Duplicate(string propertyName) =>
-        new(string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_DuplicateProperty, propertyName));
-
-    /// <summary>
-    /// Creates the type-mismatch exception for <paramref name="propertyName" />.
-    /// </summary>
-    /// <param name="propertyName">The offending property name.</param>
-    /// <returns>The exception to throw.</returns>
-    private static JsonException MustBeNumber(string propertyName) =>
-        new(string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_PropertyMustBeNumber, propertyName));
+            : throw JsonTokenReader.PropertyMustBeNumber(propertyName);
 }

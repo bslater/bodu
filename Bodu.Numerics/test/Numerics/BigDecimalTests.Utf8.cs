@@ -25,6 +25,17 @@ public partial class BigDecimalTests
     }
 
     /// <summary>
+    /// Verifies that <c>TryParse</c> returns false for UTF-8 text whose canonical scale exceeds 1,000,000, as for the
+    /// same text given as characters (bslater/bodu#1408).
+    /// </summary>
+    [TestMethod]
+    public void TryParse_WhenUtf8CanonicalScaleExceedsMaximum_ShouldReturnFalse()
+    {
+        Assert.IsFalse(BigDecimal.TryParse("1E-2147483647"u8, CultureInfo.InvariantCulture, out _));
+        Assert.IsFalse(BigDecimal.TryParse("1E-1000001"u8, CultureInfo.InvariantCulture, out _));
+    }
+
+    /// <summary>
     /// Verifies that <c>TryParse</c> succeeds for a valid UTF-8 byte span.
     /// </summary>
     [TestMethod]

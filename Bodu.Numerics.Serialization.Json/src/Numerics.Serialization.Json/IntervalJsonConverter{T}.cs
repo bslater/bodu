@@ -4,10 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
-using System.Buffers;
 using System.Globalization;
 using System.Numerics;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -49,9 +47,9 @@ namespace Bodu.Numerics.Serialization.Json;
 /// <description>
 /// <see cref="NumericsJsonPolicy.Compact" /> - string form in ISO 31-11 bracket notation (for example <c>"[1, 5)"</c>)
 /// or the empty-set glyph <c>"∅"</c>. Reads delegate to
-/// <see cref="Interval{T}.TryParse(string?, IFormatProvider?, out Interval{T})" /> and writes call
-/// <see cref="Interval{T}.ToString(string?, IFormatProvider?)" /> with the invariant culture, so an infinite endpoint
-/// on an open side reads back as an unbounded side, as the text form does.
+/// <see cref="Interval{T}.TryParse(string?, IFormatProvider?, out Interval{T})" /> and writes the text
+/// <see cref="Interval{T}.ToString(string?, IFormatProvider?)" /> returns for the invariant culture, so an infinite
+/// endpoint on an open side reads back as an unbounded side, as the text form does.
 /// </description>
 /// </item>
 /// </list>
@@ -66,6 +64,74 @@ public sealed class IntervalJsonConverter<T>
     : JsonConverter<Interval<T>>
     where T : INumber<T>
 {
+    /// <summary>The index of <c>"lower"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int LowerProperty = 0;
+
+    /// <summary>The index of <c>"upper"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int UpperProperty = 1;
+
+    /// <summary>The index of <c>"lowerInclusive"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int LowerInclusiveProperty = 2;
+
+    /// <summary>The index of <c>"upperInclusive"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int UpperInclusiveProperty = 3;
+
+    /// <summary>The index of <c>"lowerUnbounded"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int LowerUnboundedProperty = 4;
+
+    /// <summary>The index of <c>"upperUnbounded"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int UpperUnboundedProperty = 5;
+
+    /// <summary>The index of <c>"empty"</c> in <see cref="s_propertyNames" />.</summary>
+    private const int EmptyProperty = 6;
+
+    /// <summary>The index of <c>"min"</c>, the <see cref="NumericsJsonPolicy.Lenient" /> alias of <c>"lower"</c>, in <see cref="s_propertyNames" />.</summary>
+    private const int MinProperty = 7;
+
+    /// <summary>The index of <c>"max"</c>, the <see cref="NumericsJsonPolicy.Lenient" /> alias of <c>"upper"</c>, in <see cref="s_propertyNames" />.</summary>
+    private const int MaxProperty = 8;
+
+    /// <summary>The <c>"lower"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_lowerName = JsonEncodedText.Encode("lower");
+
+    /// <summary>The <c>"upper"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_upperName = JsonEncodedText.Encode("upper");
+
+    /// <summary>The <c>"lowerInclusive"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_lowerInclusiveName = JsonEncodedText.Encode("lowerInclusive");
+
+    /// <summary>The <c>"upperInclusive"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_upperInclusiveName = JsonEncodedText.Encode("upperInclusive");
+
+    /// <summary>The <c>"lowerUnbounded"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_lowerUnboundedName = JsonEncodedText.Encode("lowerUnbounded");
+
+    /// <summary>The <c>"upperUnbounded"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_upperUnboundedName = JsonEncodedText.Encode("upperUnbounded");
+
+    /// <summary>The <c>"empty"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_emptyName = JsonEncodedText.Encode("empty");
+
+    /// <summary>The <c>"min"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_minName = JsonEncodedText.Encode("min");
+
+    /// <summary>The <c>"max"</c> property name, encoded once.</summary>
+    private static readonly JsonEncodedText s_maxName = JsonEncodedText.Encode("max");
+
+    /// <summary>The property names the object form reads, compared ignoring case and indexed by the constants above; the aliases are honored only under <see cref="NumericsJsonPolicy.Lenient" />.</summary>
+    private static readonly JsonEncodedText[] s_propertyNames =
+    [
+        s_lowerName,
+        s_upperName,
+        s_lowerInclusiveName,
+        s_upperInclusiveName,
+        s_lowerUnboundedName,
+        s_upperUnboundedName,
+        s_emptyName,
+        s_minName,
+        s_maxName,
+    ];
+
     /// <summary>The policy used by this converter instance.</summary>
     private readonly NumericsJsonPolicy _policy;
 
@@ -108,14 +174,14 @@ public sealed class IntervalJsonConverter<T>
 
         if (_policy == NumericsJsonPolicy.Compact)
         {
-            writer.WriteStringValue(value.ToString(null, CultureInfo.InvariantCulture));
+            JsonCompactWriter.WriteInterval(writer, value);
             return;
         }
 
         if (value.IsEmpty)
         {
             writer.WriteStartObject();
-            writer.WriteBoolean("empty", true);
+            writer.WriteBoolean(JsonTokenWriter.EncodedFor(writer, s_emptyName), true);
             writer.WriteEndObject();
             return;
         }
@@ -127,36 +193,36 @@ public sealed class IntervalJsonConverter<T>
         // only its marker - an infinite endpoint has no value and no inclusion.
         if (value.LowerUnbounded)
         {
-            writer.WriteBoolean("lowerUnbounded", true);
+            writer.WriteBoolean(JsonTokenWriter.EncodedFor(writer, s_lowerUnboundedName), true);
         }
         else
         {
-            writer.WritePropertyName("lower");
-            WriteEndpointValue(writer, value.Lower);
+            writer.WritePropertyName(JsonTokenWriter.EncodedFor(writer, s_lowerName));
+            JsonNumberWriter.WriteNumberValue(writer, value.Lower);
         }
 
         if (value.UpperUnbounded)
         {
-            writer.WriteBoolean("upperUnbounded", true);
+            writer.WriteBoolean(JsonTokenWriter.EncodedFor(writer, s_upperUnboundedName), true);
         }
         else
         {
-            writer.WritePropertyName("upper");
-            WriteEndpointValue(writer, value.Upper);
+            writer.WritePropertyName(JsonTokenWriter.EncodedFor(writer, s_upperName));
+            JsonNumberWriter.WriteNumberValue(writer, value.Upper);
         }
 
         if (!value.LowerUnbounded)
-            writer.WriteBoolean("lowerInclusive", value.LowerInclusive);
+            writer.WriteBoolean(JsonTokenWriter.EncodedFor(writer, s_lowerInclusiveName), value.LowerInclusive);
 
         if (!value.UpperUnbounded)
-            writer.WriteBoolean("upperInclusive", value.UpperInclusive);
+            writer.WriteBoolean(JsonTokenWriter.EncodedFor(writer, s_upperInclusiveName), value.UpperInclusive);
 
         writer.WriteEndObject();
     }
 
     /// <summary>
     /// Reads the compact string form (e.g. <c>"[1, 5)"</c> or <c>"∅"</c>) and constructs the interval via
-    /// <see cref="Interval{T}.TryParse(string?, IFormatProvider?, out Interval{T})" />.
+    /// <see cref="Interval{T}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out Interval{T})" />.
     /// </summary>
     /// <param name="reader">The reader positioned at the value to convert.</param>
     /// <returns>The deserialized interval.</returns>
@@ -174,15 +240,14 @@ public sealed class IntervalJsonConverter<T>
                     typeof(T).Name));
         }
 
-        string text = reader.GetString()!;
-        return !Interval<T>.TryParse(text, CultureInfo.InvariantCulture, out Interval<T> result)
-            ? throw new JsonException(
+        return JsonTokenReader.TryParseString(ref reader, out Interval<T> result)
+            ? result
+            : throw new JsonException(
                 string.Format(
                     CultureInfo.CurrentCulture,
                     NumericsJsonResourceStrings.Json_Invalid_CompactIntervalForm,
-                    text,
-                    typeof(T).Name))
-            : result;
+                    reader.GetString(),
+                    typeof(T).Name));
     }
 
     /// <summary>
@@ -216,70 +281,66 @@ public sealed class IntervalJsonConverter<T>
         bool upperUnboundedSeen = false;
         bool emptySeen = false;
 
-        while (reader.Read())
+        bool lenient = _policy == NumericsJsonPolicy.Lenient;
+
+        while (JsonTokenReader.TryReadProperty(ref reader, s_propertyNames, out int property))
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                break;
+            switch (property)
+            {
+                case LowerProperty:
+                case MinProperty when lenient:
+                    if (lowerSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateLower);
+                    lowerSeen = true;
+                    lower = ReadEndpointValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_LowerMustBeNumber);
+                    break;
 
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_ExpectedPropertyName);
+                case UpperProperty:
+                case MaxProperty when lenient:
+                    if (upperSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateUpper);
+                    upperSeen = true;
+                    upper = ReadEndpointValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_UpperMustBeNumber);
+                    break;
 
-            string propertyName = reader.GetString()!;
-            if (!reader.Read())
-                throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_UnexpectedEnd);
+                case LowerInclusiveProperty:
+                    if (lowerInclusiveSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateLowerInclusive);
+                    lowerInclusiveSeen = true;
+                    lowerInclusive = JsonTokenReader.ReadBoolean(ref reader, "lowerInclusive");
+                    break;
 
-            if (IsLowerPropertyName(propertyName))
-            {
-                if (lowerSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateLower);
-                lowerSeen = true;
-                lower = ReadEndpointValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_LowerMustBeNumber);
-            }
-            else if (IsUpperPropertyName(propertyName))
-            {
-                if (upperSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateUpper);
-                upperSeen = true;
-                upper = ReadEndpointValue(ref reader, NumericsJsonResourceStrings.Json_Invalid_UpperMustBeNumber);
-            }
-            else if (string.Equals(propertyName, "lowerInclusive", StringComparison.OrdinalIgnoreCase))
-            {
-                if (lowerInclusiveSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateLowerInclusive);
-                lowerInclusiveSeen = true;
-                lowerInclusive = ReadBooleanValue(ref reader, "lowerInclusive");
-            }
-            else if (string.Equals(propertyName, "upperInclusive", StringComparison.OrdinalIgnoreCase))
-            {
-                if (upperInclusiveSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateUpperInclusive);
-                upperInclusiveSeen = true;
-                upperInclusive = ReadBooleanValue(ref reader, "upperInclusive");
-            }
-            else if (string.Equals(propertyName, "lowerUnbounded", StringComparison.OrdinalIgnoreCase))
-            {
-                if (lowerUnboundedSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateLowerUnbounded);
-                lowerUnboundedSeen = true;
-                lowerUnbounded = ReadBooleanValue(ref reader, "lowerUnbounded");
-            }
-            else if (string.Equals(propertyName, "upperUnbounded", StringComparison.OrdinalIgnoreCase))
-            {
-                if (upperUnboundedSeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateUpperUnbounded);
-                upperUnboundedSeen = true;
-                upperUnbounded = ReadBooleanValue(ref reader, "upperUnbounded");
-            }
-            else if (string.Equals(propertyName, "empty", StringComparison.OrdinalIgnoreCase))
-            {
-                if (emptySeen)
-                    throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateEmpty);
-                emptySeen = true;
-                empty = ReadBooleanValue(ref reader, "empty");
-            }
-            else
-            {
-                reader.Skip();
+                case UpperInclusiveProperty:
+                    if (upperInclusiveSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateUpperInclusive);
+                    upperInclusiveSeen = true;
+                    upperInclusive = JsonTokenReader.ReadBoolean(ref reader, "upperInclusive");
+                    break;
+
+                case LowerUnboundedProperty:
+                    if (lowerUnboundedSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateLowerUnbounded);
+                    lowerUnboundedSeen = true;
+                    lowerUnbounded = JsonTokenReader.ReadBoolean(ref reader, "lowerUnbounded");
+                    break;
+
+                case UpperUnboundedProperty:
+                    if (upperUnboundedSeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateUpperUnbounded);
+                    upperUnboundedSeen = true;
+                    upperUnbounded = JsonTokenReader.ReadBoolean(ref reader, "upperUnbounded");
+                    break;
+
+                case EmptyProperty:
+                    if (emptySeen)
+                        throw new JsonException(NumericsJsonResourceStrings.Json_Invalid_DuplicateEmpty);
+                    emptySeen = true;
+                    empty = JsonTokenReader.ReadBoolean(ref reader, "empty");
+                    break;
+
+                default:
+                    reader.Skip();
+                    break;
             }
         }
 
@@ -314,7 +375,7 @@ public sealed class IntervalJsonConverter<T>
 
         if (!lowerIsUnbounded)
         {
-            if (_policy == NumericsJsonPolicy.Lenient)
+            if (lenient)
             {
                 resolvedLowerInclusive = !lowerInclusiveSeen || lowerInclusive;
             }
@@ -328,7 +389,7 @@ public sealed class IntervalJsonConverter<T>
 
         if (!upperIsUnbounded)
         {
-            if (_policy == NumericsJsonPolicy.Lenient)
+            if (lenient)
             {
                 resolvedUpperInclusive = !upperInclusiveSeen || upperInclusive;
             }
@@ -361,28 +422,6 @@ public sealed class IntervalJsonConverter<T>
         string.Format(CultureInfo.CurrentCulture, NumericsJsonResourceStrings.Json_Invalid_IntervalEndpointNaN, propertyName);
 
     /// <summary>
-    /// Determines whether <paramref name="propertyName" /> matches the lower-endpoint property name, accepting the
-    /// <c>"min"</c> alias when the active policy is <see cref="NumericsJsonPolicy.Lenient" />.
-    /// </summary>
-    /// <param name="propertyName">The property name read from the JSON object.</param>
-    /// <returns><see langword="true" /> when the name matches; otherwise <see langword="false" />.</returns>
-    private bool IsLowerPropertyName(string propertyName) =>
-        string.Equals(propertyName, "lower", StringComparison.OrdinalIgnoreCase)
-        || (_policy == NumericsJsonPolicy.Lenient
-            && string.Equals(propertyName, "min", StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>
-    /// Determines whether <paramref name="propertyName" /> matches the upper-endpoint property name, accepting the
-    /// <c>"max"</c> alias when the active policy is <see cref="NumericsJsonPolicy.Lenient" />.
-    /// </summary>
-    /// <param name="propertyName">The property name read from the JSON object.</param>
-    /// <returns><see langword="true" /> when the name matches; otherwise <see langword="false" />.</returns>
-    private bool IsUpperPropertyName(string propertyName) =>
-        string.Equals(propertyName, "upper", StringComparison.OrdinalIgnoreCase)
-        || (_policy == NumericsJsonPolicy.Lenient
-            && string.Equals(propertyName, "max", StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>
     /// Reads a <typeparamref name="T" />-typed endpoint value from either a JSON number or a JSON string token, using
     /// the invariant culture so wide-magnitude or high-precision values round-trip without loss.
     /// </summary>
@@ -392,69 +431,8 @@ public sealed class IntervalJsonConverter<T>
     /// </param>
     /// <returns>The parsed <typeparamref name="T" /> value.</returns>
     /// <exception cref="JsonException">The token is neither a number nor a parseable numeric string.</exception>
-    private static T ReadEndpointValue(ref Utf8JsonReader reader, string typeMismatchMessage)
-    {
-        if (reader.TokenType == JsonTokenType.Number)
-        {
-            // JSON number tokens are ASCII (digits, sign, fractional and exponent parts), so a 1:1 byte-to-char
-            // decode is safe and allows arbitrary-precision numeric backings to flow through without precision loss.
-            string text = reader.HasValueSequence
-                ? Encoding.UTF8.GetString(reader.ValueSequence.ToArray())
-                : Encoding.UTF8.GetString(reader.ValueSpan);
-
-            return T.TryParse(text.AsSpan(), NumberStyles.Any, CultureInfo.InvariantCulture, out T? parsed)
-                ? parsed
-                : throw new JsonException(typeMismatchMessage);
-        }
-
-        if (reader.TokenType == JsonTokenType.String)
-        {
-            string? stringValue = reader.GetString();
-            return stringValue is not null
-                && T.TryParse(stringValue.AsSpan(), NumberStyles.Any, CultureInfo.InvariantCulture, out T? parsed)
-                ? parsed
-                : throw new JsonException(typeMismatchMessage);
-        }
-
-        throw new JsonException(typeMismatchMessage);
-    }
-
-    /// <summary>
-    /// Reads a boolean property value, reporting a contract violation when the token is not a JSON boolean.
-    /// </summary>
-    /// <param name="reader">The reader positioned at the value to convert.</param>
-    /// <param name="propertyName">The property name being read, embedded in the error message.</param>
-    /// <returns>The boolean value.</returns>
-    /// <exception cref="JsonException">The token is not <c>true</c> or <c>false</c>.</exception>
-    private static bool ReadBooleanValue(ref Utf8JsonReader reader, string propertyName)
-    {
-        if (reader.TokenType == JsonTokenType.True)
-            return true;
-
-        return reader.TokenType == JsonTokenType.False
-            ? false
-            : throw new JsonException(
-            string.Format(
-                CultureInfo.CurrentCulture,
-                NumericsJsonResourceStrings.Json_Invalid_PropertyMustBeBoolean,
-                propertyName));
-    }
-
-    /// <summary>
-    /// Writes a <typeparamref name="T" />-typed endpoint value as a raw JSON number using the invariant culture, so
-    /// wide-magnitude or high-precision values are not truncated by the writer's primitive overloads. An infinite
-    /// value, which JSON has no number for, is written as a string (<c>"Infinity"</c> or <c>"-Infinity"</c>), as
-    /// <c>System.Text.Json</c> writes its named floating-point literals; the readers accept it back.
-    /// </summary>
-    /// <param name="writer">The writer that receives the value.</param>
-    /// <param name="value">The endpoint value to write.</param>
-    private static void WriteEndpointValue(Utf8JsonWriter writer, T value)
-    {
-        string text = ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture);
-
-        if (T.IsFinite(value))
-            writer.WriteRawValue(text);
-        else
-            writer.WriteStringValue(text);
-    }
+    private static T ReadEndpointValue(ref Utf8JsonReader reader, string typeMismatchMessage) =>
+        JsonTokenReader.TryParseNumber<T>(ref reader, NumberStyles.Any, out T? parsed)
+            ? parsed
+            : throw new JsonException(typeMismatchMessage);
 }
