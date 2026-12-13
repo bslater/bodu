@@ -22,6 +22,13 @@ namespace Bodu.Text.Toml;
 public sealed partial class KeyStringCacheTests
 {
     /// <summary>
+    /// Computes the hash by which a <see cref="KeyStringCache" /> finds a key, as its private <c>Hash</c> method does.
+    /// </summary>
+    /// <param name="utf8">The UTF-8 text of the key, of one byte or more.</param>
+    /// <returns>The hash of the bytes, under the seed the cache chose for this process.</returns>
+    private delegate int KeyHash(ReadOnlySpan<byte> utf8);
+
+    /// <summary>
     /// Measures the bytes the current thread allocates while running an action.
     /// </summary>
     /// <param name="action">The action to measure.</param>

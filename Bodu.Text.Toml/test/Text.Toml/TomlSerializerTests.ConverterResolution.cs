@@ -117,6 +117,23 @@ public partial class TomlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a registered converter that claims a member's type through a converter base of another type,
+    /// which gives it no typed form for that type, writes the member's value.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenRegisteredConverterClaimsMemberTypeThroughAnotherType_ShouldWriteThroughIt()
+    {
+        var options = new TomlSerializerOptions();
+        options.Converters.Add(new PlainCodeAsObjectConverter());
+
+        var model = new PlainCodeHostModel { Code = new PlainCode(5) };
+        string text = TomlSerializer.Serialize(model, options);
+
+        // The object converter writes ten times the value; the built-in object converter would have written a table.
+        Assert.AreEqual("Code = 50\n", text);
+    }
+
+    /// <summary>
     /// Verifies that constructing <see cref="ConverterAttribute" /> with a <see langword="null" /> converter
     /// type throws <see cref="ArgumentNullException" /> with <c>ParamName</c> <c>converterType</c>.
     /// </summary>
@@ -268,6 +285,26 @@ public partial class TomlSerializerTests
         /// <inheritdoc />
         public override void Write(Utf8TomlWriter writer, Code value, TomlSerializerOptions options) =>
             writer.WriteInteger(value.Value);
+    }
+
+    /// <summary>
+    /// A converter of <see cref="object" /> that claims <see cref="PlainCode" /> alone and writes it as a TOML integer
+    /// of ten times its value, so it has no typed form for the type it converts.
+    /// </summary>
+    private sealed class PlainCodeAsObjectConverter
+        : TomlConverter<object>
+    {
+        /// <inheritdoc />
+        public override bool CanConvert(Type typeToConvert) =>
+            typeToConvert == typeof(PlainCode);
+
+        /// <inheritdoc />
+        public override object Read(ref TomlDocumentReader reader, Type typeToConvert, TomlSerializerOptions options) =>
+            new PlainCode((int)reader.GetInt64() / 10);
+
+        /// <inheritdoc />
+        public override void Write(Utf8TomlWriter writer, object value, TomlSerializerOptions options) =>
+            writer.WriteInteger(((PlainCode)value).Value * 10);
     }
 
     /// <summary>

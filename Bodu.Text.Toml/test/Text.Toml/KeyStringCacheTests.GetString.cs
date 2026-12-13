@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Reflection;
 using System.Text;
 using Bodu.Text.Toml.Reader;
 
@@ -282,6 +283,50 @@ public sealed partial class KeyStringCacheTests
         long allocated = AllocatedByReadingAgain(cache, DistinctKeys(1, length: 10, first)[0]);
 
         Assert.AreEqual(0L, allocated, $"A bypass ran past {KeyStringCache.MaxBypassLength} keys; a key read again after it allocated {allocated} bytes.");
+    }
+
+    /// <summary>
+    /// Verifies that a key for which no slot is free within <see cref="KeyStringCache.MaxProbes" /> slots of the one it
+    /// hashes to, once the table has grown, is decoded without being kept, while the keys that fill those slots stay
+    /// kept.
+    /// </summary>
+    /// <remarks>
+    /// The hash is seeded at random once per process, so the keys are found by hashing candidates through the cache's
+    /// own hash: <see cref="KeyStringCache.MaxProbes" /> + 1 keys that all hash to the first slot of a 256-slot table,
+    /// the table the cache grows to when it holds <see cref="KeyStringCache.MaxProbes" /> keys.
+    /// </remarks>
+    [TestMethod]
+    public void GetString_WhenNoSlotIsFreeWithinTheProbeLimit_ShouldDecodeTheKeyWithoutKeepingIt()
+    {
+        KeyHash hash = typeof(KeyStringCache)
+            .GetMethod("Hash", BindingFlags.NonPublic | BindingFlags.Static)!
+            .CreateDelegate<KeyHash>();
+        var colliding = new List<byte[]>(KeyStringCache.MaxProbes + 1);
+        for (int first = 0; colliding.Count <= KeyStringCache.MaxProbes && first < 10_000_000; first += 1_000)
+        {
+            foreach (byte[] candidate in DistinctKeys(1_000, length: 10, first))
+            {
+                if ((hash(candidate) & 255) == 0 && colliding.Count <= KeyStringCache.MaxProbes)
+                    colliding.Add(candidate);
+            }
+        }
+
+        Assert.HasCount(KeyStringCache.MaxProbes + 1, colliding);
+        byte[] overflowing = colliding[^1];
+        var cache = new KeyStringCache();
+        foreach (byte[] key in colliding)
+            Assert.AreEqual(Encoding.UTF8.GetString(key), cache.GetString(key));
+
+        long allocatedByOverflowing = Allocated(() => _ = cache.GetString(overflowing));
+        byte[][] kept = colliding.GetRange(0, KeyStringCache.MaxProbes).ToArray();
+        long allocatedByKept = Allocated(() =>
+        {
+            foreach (byte[] key in kept)
+                _ = cache.GetString(key);
+        });
+
+        Assert.IsGreaterThan(0L, allocatedByOverflowing, "The key past the probe limit was kept.");
+        Assert.AreEqual(0L, allocatedByKept, $"Reading the {KeyStringCache.MaxProbes} kept keys again allocated {allocatedByKept} bytes.");
     }
 
     /// <summary>

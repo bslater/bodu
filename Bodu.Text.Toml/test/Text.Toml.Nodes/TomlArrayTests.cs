@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Collections;
 using Bodu.Test.Assertions;
 
 namespace Bodu.Text.Toml.Nodes;
@@ -256,6 +257,25 @@ public partial class TomlArrayTests
     }
 
     /// <summary>
+    /// Verifies that <see cref="TomlArray.RemoveAt(int)" /> removes a stored <see langword="null" /> entry, leaving the
+    /// elements after it in order.
+    /// </summary>
+    [TestMethod]
+    public void RemoveAt_WhenEntryIsNull_ShouldRemoveIt()
+    {
+        var array = new TomlArray();
+        array.Add(1);
+        array.Add(null);
+        array.Add(2);
+
+        array.RemoveAt(1);
+
+        Assert.AreEqual(2, array.Count);
+        Assert.AreEqual(1L, (long)array[0]!);
+        Assert.AreEqual(2L, (long)array[1]!);
+    }
+
+    /// <summary>
     /// Verifies that <see cref="TomlArray.RemoveAt(int)" /> throws <see cref="ArgumentOutOfRangeException" /> when the
     /// index is outside the bounds of the list.
     /// </summary>
@@ -290,6 +310,24 @@ public partial class TomlArrayTests
         Assert.AreEqual(0, array.Count);
         Assert.IsNull(first.Parent);
         Assert.IsNull(second.Parent);
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="TomlArray.Clear" /> removes stored <see langword="null" /> entries along with the
+    /// elements, detaching each element.
+    /// </summary>
+    [TestMethod]
+    public void Clear_WhenArrayHoldsNullEntry_ShouldRemoveEveryEntry()
+    {
+        var element = TomlValue.Create(1L);
+        var array = new TomlArray();
+        array.Add(element);
+        array.Add(null);
+
+        array.Clear();
+
+        Assert.AreEqual(0, array.Count);
+        Assert.IsNull(element.Parent);
     }
 
     /// <summary>
@@ -386,6 +424,28 @@ public partial class TomlArrayTests
         root["a"] = new TomlArray(3, 1, 2);
 
         Assert.AreEqual("a = [3, 1, 2]\n", root.ToString());
+    }
+
+    /// <summary>
+    /// Verifies that enumerating the array through the non-generic <see cref="IEnumerable" /> interface yields every
+    /// entry in order, a stored <see langword="null" /> included.
+    /// </summary>
+    [TestMethod]
+    public void GetEnumerator_WhenEnumeratedAsNonGenericEnumerable_ShouldYieldEveryEntryInOrder()
+    {
+        var first = TomlValue.Create(1L);
+        var array = new TomlArray();
+        array.Add(first);
+        array.Add(null);
+        IEnumerable enumerable = array;
+
+        var entries = new List<object?>();
+        foreach (object? entry in enumerable)
+            entries.Add(entry);
+
+        Assert.HasCount(2, entries);
+        Assert.AreSame(first, entries[0]);
+        Assert.IsNull(entries[1]);
     }
 
     /// <summary>
