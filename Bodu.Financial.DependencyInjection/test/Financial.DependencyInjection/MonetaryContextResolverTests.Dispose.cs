@@ -41,4 +41,19 @@ public sealed partial class MonetaryContextResolverTests
 
         Assert.AreSame(MidpointRoundingStrategy.AwayFromZero, resolver.Default.Rounding);
     }
+
+    /// <summary>
+    /// Verifies that disposing a resolver whose options monitor returned no change subscription completes without
+    /// throwing and keeps serving the contexts it built.
+    /// </summary>
+    [TestMethod]
+    public void Dispose_WhenMonitorReturnedNoSubscription_ShouldKeepServingTheContexts()
+    {
+        var monitor = new ManualOptionsMonitor(OptionsRounding(MonetaryRoundingMode.AwayFromZero), subscription: null);
+        var resolver = new MonetaryContextResolver(monitor, new ServiceCollection().BuildServiceProvider(), logger: null);
+
+        resolver.Dispose();
+
+        Assert.AreSame(MidpointRoundingStrategy.AwayFromZero, resolver.Default.Rounding);
+    }
 }

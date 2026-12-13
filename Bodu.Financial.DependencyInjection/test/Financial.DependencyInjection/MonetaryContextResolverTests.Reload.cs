@@ -114,4 +114,34 @@ public sealed partial class MonetaryContextResolverTests
 
         Assert.AreSame(MidpointRoundingStrategy.AwayFromZero, resolver.Default.Rounding);
     }
+
+    /// <summary>
+    /// Verifies that a change to a named options instance, which does not configure the contexts, leaves the contexts
+    /// built before in effect.
+    /// </summary>
+    [TestMethod]
+    public void Reload_WhenNamedOptionsInstanceChanges_ShouldKeepThePreviousContexts()
+    {
+        var monitor = new ManualOptionsMonitor(OptionsRounding(MonetaryRoundingMode.AwayFromZero), subscription: null);
+        var resolver = new MonetaryContextResolver(monitor, new ServiceCollection().BuildServiceProvider(), logger: null);
+
+        monitor.RaiseChange(OptionsRounding(MonetaryRoundingMode.ToZero), "Other");
+
+        Assert.AreSame(MidpointRoundingStrategy.AwayFromZero, resolver.Default.Rounding);
+    }
+
+    /// <summary>
+    /// Verifies that a change notification that carries no options instance name is treated as a change to the unnamed
+    /// instance and rebuilds the contexts.
+    /// </summary>
+    [TestMethod]
+    public void Reload_WhenChangeCarriesNoName_ShouldServeTheRebuiltContext()
+    {
+        var monitor = new ManualOptionsMonitor(OptionsRounding(MonetaryRoundingMode.AwayFromZero), subscription: null);
+        var resolver = new MonetaryContextResolver(monitor, new ServiceCollection().BuildServiceProvider(), logger: null);
+
+        monitor.RaiseChange(OptionsRounding(MonetaryRoundingMode.ToZero), name: null);
+
+        Assert.AreEqual(MidpointRounding.ToZero, ((MidpointRoundingStrategy)resolver.Default.Rounding).Mode);
+    }
 }
