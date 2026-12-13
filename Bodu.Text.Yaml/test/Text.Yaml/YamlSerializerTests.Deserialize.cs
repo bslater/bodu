@@ -94,6 +94,31 @@ public partial class YamlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a document whose root is the null scalar deserializes to <see langword="null" /> for a class
+    /// that binds as a mapping.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenRootIsNullScalar_ForObjectType_ShouldReturnNull()
+    {
+        Person? person = YamlSerializer.Deserialize<Person>("~\n");
+
+        Assert.IsNull(person);
+    }
+
+    /// <summary>
+    /// Verifies that the null scalar given for a member of a class type that binds as a mapping sets the member to
+    /// <see langword="null" />, replacing the instance it was initialized with.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenMemberIsNullScalar_ForObjectType_ShouldSetItToNull()
+    {
+        NullableChildModel model = YamlSerializer.Deserialize<NullableChildModel>("Id: 1\nChild: null\n")!;
+
+        Assert.AreEqual(1, model.Id);
+        Assert.IsNull(model.Child);
+    }
+
+    /// <summary>
     /// Verifies that a missing required member is reported with the dotted path to it, as other binding failures are:
     /// its name at the root, and its path through nested mappings and sequences below it.
     /// </summary>
@@ -462,6 +487,21 @@ public partial class YamlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a member's enumeration value that a converter with no typed form returns as its underlying value is
+    /// accepted when it is read and assigned to the member, as a cast of the boxed value takes it.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenMemberConverterReturnsTheUnderlyingValueOfAnEnumeration_ShouldAssignTheEnumerationValue()
+    {
+        var options = new YamlSerializerOptions { Converters = { new RootResultConverter(typeof(RootKind), 1) } };
+
+        RootKindHolder holder = YamlSerializer.Deserialize<RootKindHolder>("Kind: 1\nCount: 2\n", options)!;
+
+        Assert.AreEqual(RootKind.One, holder.Kind);
+        Assert.AreEqual(2, holder.Count);
+    }
+
+    /// <summary>
     /// Verifies that the overload taking the return type as a <see cref="Type" /> returns a root enumeration value that
     /// a converter with no typed form returns as its underlying value boxed as the enumeration, a value of the return
     /// type (bslater/bodu#1412).
@@ -554,6 +594,18 @@ public partial class YamlSerializerTests
         One,
     }
 
+    /// <summary>A model of a member of <see cref="RootKind" /> and an integer after it.</summary>
+    private sealed class RootKindHolder
+    {
+        /// <summary>Gets or sets the kind.</summary>
+        /// <value>The kind.</value>
+        public RootKind Kind { get; set; }
+
+        /// <summary>Gets or sets the count.</summary>
+        /// <value>The count.</value>
+        public int Count { get; set; }
+    }
+
     /// <summary>
     /// Claims one type and reads it only as an object, skipping the value and returning a fixed result that need not be
     /// of that type.
@@ -592,5 +644,20 @@ public partial class YamlSerializerTests
         /// <inheritdoc />
         public override void Write(Utf8YamlWriter writer, object value, YamlSerializerOptions options) =>
             throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// A model whose member of a class type is initialized with an instance, so that a read that sets it to
+    /// <see langword="null" /> is observable.
+    /// </summary>
+    private sealed class NullableChildModel
+    {
+        /// <summary>Gets or sets the identifier.</summary>
+        /// <value>The identifier.</value>
+        public int Id { get; set; }
+
+        /// <summary>Gets or sets the child, initialized with an instance.</summary>
+        /// <value>The child.</value>
+        public Person? Child { get; set; } = new();
     }
 }
