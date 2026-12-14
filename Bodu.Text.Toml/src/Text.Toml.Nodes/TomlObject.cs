@@ -402,6 +402,13 @@ public sealed partial class TomlObject
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentException">
+    /// Thrown when a string or key in the subtree rooted at this table contains an unpaired surrogate.
+    /// </exception>
+    /// <exception cref="TomlSerializationException">
+    /// Thrown when the subtree rooted at this table contains a <see langword="null" /> entry, which has no TOML
+    /// representation.
+    /// </exception>
     public override string ToString() =>
         Encoding.UTF8.GetString(ToUtf8Bytes());
 

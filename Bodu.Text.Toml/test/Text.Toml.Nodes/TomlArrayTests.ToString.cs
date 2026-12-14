@@ -63,4 +63,37 @@ public partial class TomlArrayTests
         Assert.IsTrue(document.EndsWith('\n'), document);
         Assert.AreEqual(document[4..^1], array.ToString());
     }
+
+    /// <summary>
+    /// Verifies that an array holding a <see langword="null" /> entry, here inside a nested array, throws
+    /// <see cref="TomlSerializationException" />, as its documentation states, because the entry has no TOML
+    /// representation (bslater/bodu#1419).
+    /// </summary>
+    [TestMethod]
+    public void ToString_WhenArrayHoldsNullEntry_ShouldThrowTomlSerializationException()
+    {
+        var inner = new TomlArray();
+        inner.Add(null);
+        var array = new TomlArray(1, inner);
+
+        _ = Assert.ThrowsExactly<TomlSerializationException>(() =>
+        {
+            _ = array.ToString();
+        });
+    }
+
+    /// <summary>
+    /// Verifies that an array holding a string with an unpaired surrogate throws <see cref="ArgumentException" />, as
+    /// its documentation states, because the string has no UTF-8 encoding.
+    /// </summary>
+    [TestMethod]
+    public void ToString_WhenStringHoldsUnpairedSurrogate_ShouldThrowArgumentException()
+    {
+        var array = new TomlArray("bad\uD800");
+
+        _ = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            _ = array.ToString();
+        });
+    }
 }
