@@ -471,6 +471,12 @@ public abstract class TomlNode
     /// Returns a string representation of this node.
     /// </summary>
     /// <returns>A textual rendering of this node.</returns>
+    /// <remarks>
+    /// A <see cref="TomlObject" /> renders as the document <see cref="ToUtf8Bytes" /> writes for it. A
+    /// <see cref="TomlArray" />, which cannot be a document's root, renders as the inline array a document writes for
+    /// it after a member's key, such as <c>[1, "two", { a = 3 }]</c>. A <see cref="TomlValue" /> renders as the text of
+    /// its value.
+    /// </remarks>
     public abstract override string ToString();
 
     /// <summary>

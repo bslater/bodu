@@ -8,6 +8,9 @@
 // close them and in how ToString renders the encoded bytes. FormatArray, FormatNode, FormatValueKind, and FormatWriter
 // are each package's array node, node base, value kind, and writer.
 #if BENCODE || TOML
+#if TOML
+using System.Buffers;
+#endif
 using System.Collections;
 using System.Text;
 
@@ -279,12 +282,26 @@ public sealed class TomlArray
         return clone;
     }
 
+#if BENCODE
     /// <inheritdoc />
     public override string ToString() =>
-#if BENCODE
         Encoding.Latin1.GetString(ToByteArray());
 #else
-        Encoding.UTF8.GetString(ToUtf8Bytes());
+    /// <inheritdoc />
+    /// <remarks>
+    /// The array is rendered in the inline form a document writes for it after a member's key, <c>[v1, v2]</c> with
+    /// every element inline, rather than through <see cref="TomlNode.ToUtf8Bytes" />, which rejects it because a TOML
+    /// document's root must be a table.
+    /// </remarks>
+    public override string ToString()
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new FormatWriter(buffer);
+        writer.WriteStartInlineValue();
+        WriteTo(writer);
+        writer.WriteEndInlineValue();
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
 #endif
 
     /// <inheritdoc />
