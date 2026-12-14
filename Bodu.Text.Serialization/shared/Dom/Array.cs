@@ -293,6 +293,13 @@ public sealed class TomlArray
     /// every element inline, rather than through <see cref="TomlNode.ToUtf8Bytes" />, which rejects it because a TOML
     /// document's root must be a table.
     /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// Thrown when a string or key in the subtree rooted at this array contains an unpaired surrogate.
+    /// </exception>
+    /// <exception cref="TomlSerializationException">
+    /// Thrown when the subtree rooted at this array contains a <see langword="null" /> entry, which has no TOML
+    /// representation.
+    /// </exception>
     public override string ToString()
     {
         var buffer = new ArrayBufferWriter<byte>();

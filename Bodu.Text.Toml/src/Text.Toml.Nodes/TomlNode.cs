@@ -475,7 +475,12 @@ public abstract class TomlNode
     /// A <see cref="TomlObject" /> renders as the document <see cref="ToUtf8Bytes" /> writes for it. A
     /// <see cref="TomlArray" />, which cannot be a document's root, renders as the inline array a document writes for
     /// it after a member's key, such as <c>[1, "two", { a = 3 }]</c>. A <see cref="TomlValue" /> renders as the text of
-    /// its value.
+    /// its value, and never throws.
+    /// <para>
+    /// A table or array is rendered by writing it as TOML, so its <see cref="ToString" /> throws, as
+    /// <see cref="ToUtf8Bytes" /> does, when the subtree rooted at it holds a <see langword="null" /> entry, which has
+    /// no TOML representation, or a string or key with an unpaired surrogate, which has no UTF-8 encoding.
+    /// </para>
     /// </remarks>
     public abstract override string ToString();
 
