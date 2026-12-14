@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
+using System.Diagnostics;
 using System.Globalization;
 using Bodu.Text.Toml.Serialization;
 
@@ -657,5 +658,43 @@ public ref partial struct Utf8TomlWriter
             state.Committed += emitter.BytesWritten;
         else
             state.Pending += emitter.BytesWritten;
+    }
+
+    /// <summary>
+    /// Opens a value written on its own rather than as a document, so that the node written next, of any kind, is built
+    /// as it is under a member's key and then written in its inline form by <see cref="WriteEndInlineValue" />.
+    /// </summary>
+    /// <remarks>
+    /// The writer must be new, must write to a buffer writer, and must not be writing a serializer's document. The
+    /// value is held as a document's root table holds a member's value, so it is checked, and counted against the depth
+    /// limit, exactly as it is there, and an array may be written although a document's root must be a table.
+    /// </remarks>
+    internal readonly void WriteStartInlineValue()
+    {
+        State state = _state;
+        Debug.Assert(state.Stream is null && !state.Rendering && state.Frames.Count == 0 && state.Root is null, "Only a new writer over a buffer writer writes an inline value.");
+
+        state.Frames.Add(new InlineValueFrame());
+    }
+
+    /// <summary>
+    /// Closes the value <see cref="WriteStartInlineValue" /> opened and writes it in the inline form a document writes
+    /// after a member's key: a scalar in its TOML form, an array as <c>[v1, v2]</c> and a table as <c>{ k = v }</c>,
+    /// with every element and member inline, completing the writer.
+    /// </summary>
+    internal readonly void WriteEndInlineValue()
+    {
+        State state = _state;
+        List<Frame> frames = state.Frames;
+        Debug.Assert(frames.Count == 1 && frames[0] is InlineValueFrame { Value: not null }, "One value has been written, and every container in it closed.");
+
+        TomlWriterNode value = ((InlineValueFrame)frames[0]).Value!;
+        frames.Clear();
+        state.Root = value;
+
+        var emitter = new TomlUtf8Emitter(state.Output);
+        TomlCanonicalWriter.WriteInlineValue(ref emitter, value);
+        emitter.Complete();
+        state.Committed += emitter.BytesWritten;
     }
 }
