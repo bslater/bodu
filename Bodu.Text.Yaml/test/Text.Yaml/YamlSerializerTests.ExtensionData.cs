@@ -30,6 +30,48 @@ public partial class YamlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a document with no unmapped key leaves the dictionary the extension-data member holds in place and
+    /// empty.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenNoKeyIsUnmapped_ShouldLeaveTheExtensionDataDictionaryEmpty()
+    {
+        ExtensionModel model = YamlSerializer.Deserialize<ExtensionModel>("Known: 1\n")!;
+
+        Assert.AreEqual(1, model.Known);
+        Assert.IsEmpty(model.Extra);
+    }
+
+    /// <summary>
+    /// Verifies that unmapped keys read for a settable extension-data member that holds <see langword="null" /> are
+    /// captured into a new dictionary assigned to it.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenExtensionDataMemberIsNull_ShouldAssignANewDictionaryOfTheUnmappedKeys()
+    {
+        NullExtensionModel model = YamlSerializer.Deserialize<NullExtensionModel>("Known: 1\nfoo: bar\n")!;
+
+        Assert.AreEqual(1, model.Known);
+        Assert.IsNotNull(model.Extra);
+        Assert.HasCount(1, model.Extra);
+        Assert.AreEqual("bar", model.Extra["foo"]);
+    }
+
+    /// <summary>
+    /// Verifies that unmapped keys read for a get-only extension-data member that holds <see langword="null" /> are
+    /// dropped, since there is no dictionary to capture them into and none can be assigned, while the declared members
+    /// still bind.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenExtensionDataMemberIsGetOnlyAndNull_ShouldDropTheUnmappedKeys()
+    {
+        GetOnlyNullExtensionModel model = YamlSerializer.Deserialize<GetOnlyNullExtensionModel>("Known: 1\nfoo: bar\n")!;
+
+        Assert.AreEqual(1, model.Known);
+        Assert.IsNull(model.Extra);
+    }
+
+    /// <summary>
     /// Verifies that the extension-data entries are emitted after the declared members on serialization.
     /// </summary>
     [TestMethod]
@@ -95,6 +137,32 @@ public partial class YamlSerializerTests
         /// <value>The extension-data entries.</value>
         [ExtensionData]
         public Dictionary<string, object?> Extra { get; set; } = new();
+    }
+
+    /// <summary>A model whose settable extension-data member holds <see langword="null" /> until a read assigns it.</summary>
+    private sealed class NullExtensionModel
+    {
+        /// <summary>Gets or sets the declared member.</summary>
+        /// <value>The known value.</value>
+        public int Known { get; set; }
+
+        /// <summary>Gets or sets the captured unmapped entries.</summary>
+        /// <value>The extension-data entries, or <see langword="null" />.</value>
+        [ExtensionData]
+        public Dictionary<string, object?>? Extra { get; set; }
+    }
+
+    /// <summary>A model whose get-only extension-data member always holds <see langword="null" />.</summary>
+    private sealed class GetOnlyNullExtensionModel
+    {
+        /// <summary>Gets or sets the declared member.</summary>
+        /// <value>The known value.</value>
+        public int Known { get; set; }
+
+        /// <summary>Gets the captured unmapped entries, which nothing assigns.</summary>
+        /// <value>Always <see langword="null" />.</value>
+        [ExtensionData]
+        public Dictionary<string, object?>? Extra { get; }
     }
 
     /// <summary>A model whose extension-data member is declared with an unsupported type.</summary>

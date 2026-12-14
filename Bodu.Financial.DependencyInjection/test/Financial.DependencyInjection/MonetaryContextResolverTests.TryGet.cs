@@ -89,4 +89,21 @@ public sealed partial class MonetaryContextResolverTests
 
         Assert.AreEqual("name", ex.ParamName);
     }
+
+    /// <summary>
+    /// Verifies that <see cref="IMonetaryContextResolver.TryGet(string, out MonetaryContext)" /> returns
+    /// <see langword="false" /> and <see langword="null" /> for an unconfigured name when the service provider does
+    /// not support keyed services, rather than throwing.
+    /// </summary>
+    [TestMethod]
+    public void TryGet_WhenProviderDoesNotSupportKeyedServices_ShouldReturnFalseAndNull()
+    {
+        var monitor = new ManualOptionsMonitor(new FinancialOptions(), subscription: null);
+        var resolver = new MonetaryContextResolver(monitor, new UnkeyedServiceProvider(), logger: null);
+
+        bool found = resolver.TryGet("Tax", out MonetaryContext? context);
+
+        Assert.IsFalse(found);
+        Assert.IsNull(context);
+    }
 }

@@ -75,6 +75,20 @@ public partial class TomlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that the members read beside a member under <see cref="ObjectCreationHandling.Populate" />, a value
+    /// type and a reference type, are each assigned their read value while the populated member is merged into.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenPopulateMemberHasSettableSiblings_ShouldAssignEachSibling()
+    {
+        PopulateWithSiblingsModel model = TomlSerializer.Deserialize<PopulateWithSiblingsModel>("Count = 3\nItems = [2]\nName = \"x\"\n");
+
+        CollectionAssert.AreEqual(new[] { 1, 2 }, model.Items);
+        Assert.AreEqual(3, model.Count);
+        Assert.AreEqual("x", model.Name);
+    }
+
+    /// <summary>
     /// Verifies that a member-level <see cref="ObjectCreationHandling.Replace" /> attribute overrides an
     /// options-level <see cref="ObjectCreationHandling.Populate" />, replacing the member's seeded value.
     /// </summary>
@@ -412,6 +426,32 @@ public partial class TomlSerializerTests
         /// <value>The list.</value>
         [ObjectCreationHandling(ObjectCreationHandling.Populate)]
         public List<int> Items { get; set; } = new() { 1 };
+    }
+
+    /// <summary>
+    /// A model whose list member carries a member-level Populate attribute beside settable members of a value type and
+    /// a reference type.
+    /// </summary>
+    private sealed class PopulateWithSiblingsModel
+    {
+        /// <summary>
+        /// Gets or sets the count, read before the populated member.
+        /// </summary>
+        /// <value>The count.</value>
+        public int Count { get; set; }
+
+        /// <summary>
+        /// Gets or sets the list, merged into on read by its Populate attribute.
+        /// </summary>
+        /// <value>The list.</value>
+        [ObjectCreationHandling(ObjectCreationHandling.Populate)]
+        public List<int> Items { get; set; } = new() { 1 };
+
+        /// <summary>
+        /// Gets or sets the name, read after the populated member.
+        /// </summary>
+        /// <value>The name.</value>
+        public string? Name { get; set; }
     }
 
     /// <summary>

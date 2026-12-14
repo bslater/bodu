@@ -481,6 +481,22 @@ public partial class TomlNodeTests
     }
 
     /// <summary>
+    /// Verifies that serializing a node tree declared as a <see cref="TomlObject" />, whose converter is declared over
+    /// <see cref="TomlNode" /> and so has no typed form for it, matches the tree's own canonical bytes.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenValueIsDeclaredAsTomlObject_ShouldMatchToUtf8Bytes()
+    {
+        var o = new TomlObject();
+        o["name"] = "x";
+        o["port"] = 8080;
+
+        string serialized = TomlSerializer.Serialize(o);
+
+        Assert.AreEqual(Encoding.UTF8.GetString(o.ToUtf8Bytes()), serialized);
+    }
+
+    /// <summary>
     /// Verifies that serializing a node tree whose root is not a table through <see cref="TomlSerializer" /> throws
     /// <see cref="TomlSerializationException" />.
     /// </summary>

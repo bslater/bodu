@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Collections;
 using System.Text;
 using Bodu.Text.Toml.Document;
 using Bodu.Text.Toml.Nodes;
@@ -143,6 +144,57 @@ public partial class TomlDocumentTests
 
         Assert.IsTrue(enumerator.MoveNext());
         Assert.AreEqual("a", enumerator.Current.Name);
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="TomlElement.ArrayEnumerator" /> yields every element in order through its
+    /// <see cref="IEnumerable{T}" /> interface, as LINQ consumes it.
+    /// </summary>
+    [TestMethod]
+    public void EnumerateArray_WhenConsumedAsGenericEnumerable_ShouldYieldEveryElementInOrder()
+    {
+        using var document = TomlDocument.Parse("a = [1, 2, 3]\n");
+        IEnumerable<TomlElement> elements = document.RootElement.GetProperty("a").EnumerateArray();
+
+        long[] values = elements.Select(element => element.GetInt64()).ToArray();
+
+        CollectionAssert.AreEqual(new long[] { 1, 2, 3 }, values);
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="TomlElement.ArrayEnumerator" /> yields every element in order, boxed, through the
+    /// non-generic <see cref="IEnumerable" /> and <see cref="IEnumerator" /> interfaces.
+    /// </summary>
+    [TestMethod]
+    public void EnumerateArray_WhenConsumedAsNonGenericEnumerable_ShouldYieldEveryElementInOrder()
+    {
+        using var document = TomlDocument.Parse("a = [1, 2]\n");
+        IEnumerable elements = document.RootElement.GetProperty("a").EnumerateArray();
+
+        var values = new List<long>();
+        IEnumerator enumerator = elements.GetEnumerator();
+        while (enumerator.MoveNext())
+            values.Add(((TomlElement)enumerator.Current).GetInt64());
+
+        CollectionAssert.AreEqual(new long[] { 1, 2 }, values);
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="TomlElement.ObjectEnumerator" /> yields every property in order, boxed, through the
+    /// non-generic <see cref="IEnumerable" /> and <see cref="IEnumerator" /> interfaces.
+    /// </summary>
+    [TestMethod]
+    public void EnumerateObject_WhenConsumedAsNonGenericEnumerable_ShouldYieldEveryPropertyInOrder()
+    {
+        using var document = TomlDocument.Parse("a = 1\nb = 2\n");
+        IEnumerable properties = document.RootElement.EnumerateObject();
+
+        var names = new List<string>();
+        IEnumerator enumerator = properties.GetEnumerator();
+        while (enumerator.MoveNext())
+            names.Add(((TomlProperty)enumerator.Current).Name);
+
+        CollectionAssert.AreEqual(new[] { "a", "b" }, names);
     }
 
     /// <summary>

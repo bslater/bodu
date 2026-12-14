@@ -590,4 +590,102 @@ public partial class YamlSerializerTests
         public Span<byte> GetSpan(int sizeHint = 0) =>
             Span<byte>.Empty;
     }
+
+    /// <summary>
+    /// Verifies that a member whose registered converter claims its type through a converter base of another type, so
+    /// that it has no typed form for that type, writes its value through the converter and its
+    /// <see langword="null" /> as the null scalar.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenRegisteredConverterClaimsMemberTypeThroughAnotherType_ShouldWriteValuesThroughItAndNullAsTheNullScalar()
+    {
+        var options = new YamlSerializerOptions();
+        options.Converters.Add(new LabelAsObjectConverter());
+
+        string yaml = YamlSerializer.Serialize(new LabelHolder { First = new Label("a"), Second = null }, options);
+
+        Assert.AreEqual("First: label-a\nSecond: null\n", yaml);
+    }
+
+    /// <summary>
+    /// Verifies that a member whose wire name, as a naming policy gives it, holds an unpaired surrogate, which has no
+    /// encoded form, is written by its name and rejected, as the writer rejects such a key.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenNamingPolicyGivesWireNameWithUnpairedSurrogate_ShouldThrowArgumentException()
+    {
+        var options = new YamlSerializerOptions { PropertyNamingPolicy = new LoneSurrogateSuffixPolicy() };
+
+        var ex = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            _ = YamlSerializer.Serialize(new UnpairedSurrogateNameModel { Value = 1 }, options);
+        });
+
+        Assert.AreEqual("name", ex.ParamName);
+    }
+
+    /// <summary>
+    /// A label, written by <see cref="LabelAsObjectConverter" />.
+    /// </summary>
+    private sealed class Label
+    {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="Label" /> class.
+        /// </summary>
+        /// <param name="text">The label text.</param>
+        public Label(string text)
+        {
+            Text = text;
+        }
+
+        /// <summary>Gets the label text.</summary>
+        /// <value>The text.</value>
+        public string Text { get; }
+    }
+
+    /// <summary>A model of two labels, the second of which may be <see langword="null" />.</summary>
+    private sealed class LabelHolder
+    {
+        /// <summary>Gets or sets the first label.</summary>
+        /// <value>The first label.</value>
+        public Label? First { get; set; }
+
+        /// <summary>Gets or sets the second label.</summary>
+        /// <value>The second label.</value>
+        public Label? Second { get; set; }
+    }
+
+    /// <summary>
+    /// A model of one member, which <see cref="LoneSurrogateSuffixPolicy" /> names with an unpaired surrogate.
+    /// </summary>
+    /// <remarks>
+    /// The name comes from a naming policy because a <see cref="PropertyNameAttribute" /> cannot carry one: the
+    /// compiler stores an attribute's string argument as UTF-8, which replaces the surrogate.
+    /// </remarks>
+    private sealed class UnpairedSurrogateNameModel
+    {
+        /// <summary>Gets or sets the value.</summary>
+        /// <value>The value.</value>
+        public int Value { get; set; }
+    }
+
+    /// <summary>
+    /// A converter of <see cref="object" /> that claims <see cref="Label" /> alone and writes it as a prefixed string,
+    /// so it has no typed form for the type it converts.
+    /// </summary>
+    private sealed class LabelAsObjectConverter
+        : YamlConverter<object>
+    {
+        /// <inheritdoc />
+        public override bool CanConvert(Type typeToConvert) =>
+            typeToConvert == typeof(Label);
+
+        /// <inheritdoc />
+        public override object Read(ref Utf8YamlReader reader, Type typeToConvert, YamlSerializerOptions options) =>
+            new Label(reader.GetString()!);
+
+        /// <inheritdoc />
+        public override void Write(Utf8YamlWriter writer, object value, YamlSerializerOptions options) =>
+            writer.WriteString("label-" + ((Label)value).Text);
+    }
 }

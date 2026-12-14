@@ -500,6 +500,29 @@ public partial class YamlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a value of another type that a member's converter returns is reported as soon as the member is
+    /// read when the constructor parameter the member is bound to does not take it either, with the parameter's type,
+    /// the member's path and position, and with the conversion the value fails with as the inner exception.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenObjectConverterReturnsAnotherTypeThatTheConstructorParameterRejects_ShouldReportTheMemberWhenItIsRead()
+    {
+        BindingLog.Clear();
+
+        YamlSerializationException ex = Assert.ThrowsExactly<YamlSerializationException>(() =>
+        {
+            _ = YamlSerializer.Deserialize<LooseIntCtorModel>("Count: x\n");
+        });
+
+        Assert.AreEqual("The scalar value cannot be converted to the requested type 'System.Int32'.", ex.Message);
+        Assert.AreEqual("Count", ex.Path);
+        Assert.AreEqual(1, ex.LineNumber);
+        Assert.IsNotNull(ex.InnerException);
+        Assert.IsInstanceOfType<InvalidCastException>(ex.InnerException);
+        CollectionAssert.AreEqual(new[] { "read:Count" }, BindingLog);
+    }
+
+    /// <summary>
     /// Verifies that a value of another type that a member's converter returns is ignored, as every value read for it
     /// is, when the member has no setter, is bound to no constructor parameter and is not populated.
     /// </summary>
@@ -1348,6 +1371,30 @@ public partial class YamlSerializerTests
         /// Gets the count, which the constructor does not set.
         /// </summary>
         /// <value>Zero.</value>
+        [Converter(typeof(LooseConverter))]
+        public int Count { get; }
+    }
+
+    /// <summary>
+    /// A model bound through a constructor whose parameter is an <see cref="int" />, as its member, read through a
+    /// converter of objects, is.
+    /// </summary>
+    private sealed class LooseIntCtorModel
+    {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="LooseIntCtorModel" /> class, logging the argument passed.
+        /// </summary>
+        /// <param name="count">The value read for <see cref="Count" />.</param>
+        public LooseIntCtorModel(int count)
+        {
+            BindingLog.Add("ctor:" + count.ToString(CultureInfo.InvariantCulture));
+            Count = count;
+        }
+
+        /// <summary>
+        /// Gets the count.
+        /// </summary>
+        /// <value>The value passed to the constructor.</value>
         [Converter(typeof(LooseConverter))]
         public int Count { get; }
     }

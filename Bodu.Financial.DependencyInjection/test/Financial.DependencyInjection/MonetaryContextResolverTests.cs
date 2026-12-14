@@ -7,6 +7,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Bodu.Financial.DependencyInjection;
 
@@ -60,5 +61,71 @@ public sealed partial class MonetaryContextResolverTests
             provider.Set(key, value);
 
         configuration.Reload();
+    }
+
+    /// <summary>
+    /// Creates options whose default context rounds with the specified mode.
+    /// </summary>
+    /// <param name="rounding">The rounding mode of the default context.</param>
+    /// <returns>The options.</returns>
+    private static FinancialOptions OptionsRounding(MonetaryRoundingMode rounding) =>
+        new() { DefaultMonetaryContext = new MonetaryContextOptions { Rounding = rounding } };
+
+    /// <summary>
+    /// An options monitor over a fixed current value that keeps the change listener it is given, so a test raises each
+    /// change, with the options instance name it chooses, instead of following a configuration source.
+    /// </summary>
+    private sealed class ManualOptionsMonitor
+        : IOptionsMonitor<FinancialOptions>
+    {
+        /// <summary>The subscription <see cref="OnChange" /> returns, which may be <see langword="null" />.</summary>
+        private readonly IDisposable? _subscription;
+
+        /// <summary>The listener the last call to <see cref="OnChange" /> registered.</summary>
+        private Action<FinancialOptions, string?>? _listener;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ManualOptionsMonitor" /> class.
+        /// </summary>
+        /// <param name="currentValue">The options <see cref="CurrentValue" /> returns.</param>
+        /// <param name="subscription">The subscription <see cref="OnChange" /> returns.</param>
+        public ManualOptionsMonitor(FinancialOptions currentValue, IDisposable? subscription)
+        {
+            CurrentValue = currentValue;
+            _subscription = subscription;
+        }
+
+        /// <inheritdoc />
+        public FinancialOptions CurrentValue { get; }
+
+        /// <inheritdoc />
+        public FinancialOptions Get(string? name) =>
+            CurrentValue;
+
+        /// <inheritdoc />
+        public IDisposable? OnChange(Action<FinancialOptions, string?> listener)
+        {
+            _listener = listener;
+            return _subscription;
+        }
+
+        /// <summary>
+        /// Invokes the registered listener as the options system does after a change.
+        /// </summary>
+        /// <param name="options">The changed options.</param>
+        /// <param name="name">The name of the options instance that changed.</param>
+        public void RaiseChange(FinancialOptions options, string? name) =>
+            _listener!.Invoke(options, name);
+    }
+
+    /// <summary>
+    /// A service provider that is not an <see cref="IKeyedServiceProvider" /> and resolves no service.
+    /// </summary>
+    private sealed class UnkeyedServiceProvider
+        : IServiceProvider
+    {
+        /// <inheritdoc />
+        public object? GetService(Type serviceType) =>
+            null;
     }
 }
