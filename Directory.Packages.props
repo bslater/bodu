@@ -65,6 +65,25 @@
   </ItemGroup>
   <!--
     ============================================================================================
+    TOML comparison wave.
+
+    The libraries Bodu.Text.Toml/bench measures Bodu.Text.Toml against. Nothing that ships references them.
+    A bump here changes what Bodu.Text.Toml/docs/toml-library-comparison.md reports, so run the comparison
+    again with it. Carbon.Toml builds each release for the newest framework alone, so each leg takes the
+    last release that supports it (0.36.0 needs net11.0).
+    ============================================================================================
+  -->
+  <ItemGroup>
+    <PackageVersion Include="Carbon.Toml" Version="0.34.0" />
+    <PackageVersion Include="CsToml" Version="1.8.6" />
+    <PackageVersion Include="CsToml.Generator" Version="1.8.6" />
+    <PackageVersion Include="Nett" Version="0.15.0" />
+    <PackageVersion Include="Samboy063.Tomlet" Version="7.0.0" />
+    <PackageVersion Include="Tomlyn" Version="2.11.6" />
+    <PackageVersion Include="Tommy" Version="3.1.2" />
+  </ItemGroup>
+  <!--
+    ============================================================================================
     Framework-aligned overrides for the net10.0 leg.
 
     The versions above are the floor and apply to the net8.0 leg: a package shipped in lock-step
@@ -87,6 +106,7 @@
     ============================================================================================
   -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <PackageVersion Update="Carbon.Toml" Version="0.35.1" />
     <!--
       Microsoft.Data.Sqlite runs ahead of the family's 10.0.12: up to 10.0.12 its pool marks a leased
       connection active before attaching it, and a concurrent open can reclaim it in between and lease

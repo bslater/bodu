@@ -249,6 +249,7 @@
     <Project Path="Bodu.Text.Serialization/src/Bodu.Text.Serialization.csproj" />
   </Folder>
   <Folder Name="/Bodu.Text.Toml/">
+    <Project Path="Bodu.Text.Toml/bench/Bodu.Text.Toml.Benchmarks.csproj" />
     <Project Path="Bodu.Text.Toml/src/Bodu.Text.Toml.csproj" />
     <Project Path="Bodu.Text.Toml/test/Bodu.Text.Toml.Test.csproj" />
   </Folder>
