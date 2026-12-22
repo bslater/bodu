@@ -76,9 +76,8 @@ public class DocumentWriteBenchmarks
     /// Writes Bodu's mutable document model through the serializer.
     /// </summary>
     /// <remarks>
-    /// The serializer renders each value as it is written, where a writer used directly first buffers the document as a
-    /// tree. An array whose first element is a table is buffered either way, because the writer is not told that the
-    /// other elements are tables too, and these documents are mostly such arrays.
+    /// Both ways render each value as it is written. The serializer also reuses the state of its writer from one write to
+    /// the next, where <see cref="Bodu_TomlNode" /> constructs a writer, and so a state, for each.
     /// </remarks>
     /// <returns>The number of bytes written.</returns>
     [Benchmark]
