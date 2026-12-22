@@ -229,7 +229,7 @@ public sealed class TomlAllocationTests
 
         long allocated = Measure(() => { _ = node.ToUtf8Bytes(); });
 
-        AssertWithinBaseline(allocated, bytes.Length, multiple: 32);
+        AssertWithinBaseline(allocated, bytes.Length, multiple: 4);
     }
 
     /// <summary>

@@ -209,8 +209,16 @@ public abstract class TomlNode
 
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new Utf8TomlWriter(buffer);
-        WriteTo(writer);
-        return buffer.WrittenSpan.ToArray();
+        try
+        {
+            WriteTo(writer);
+            return buffer.WrittenSpan.ToArray();
+        }
+        finally
+        {
+            // Nothing else holds the writer, so the next writer on the thread can have its state.
+            writer.EndSerialization();
+        }
     }
 
     /// <summary>

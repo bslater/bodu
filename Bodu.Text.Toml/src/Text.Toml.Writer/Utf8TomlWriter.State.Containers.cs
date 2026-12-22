@@ -143,7 +143,7 @@ public ref partial struct Utf8TomlWriter
         /// </exception>
         internal void StartTable()
         {
-            if (_complete)
+            if (IsComplete)
                 ThrowDocumentComplete();
 
             int depth = _depth;
@@ -223,7 +223,7 @@ public ref partial struct Utf8TomlWriter
         /// </exception>
         internal void StartArray(bool tablesOnly)
         {
-            if (_complete)
+            if (IsComplete)
                 ThrowDocumentComplete();
 
             int depth = _depth;
@@ -309,7 +309,7 @@ public ref partial struct Utf8TomlWriter
                     if (_depth > 0)
                         return false;
 
-                    _complete = true;
+                    IsComplete = true;
                     return true;
 
                 case LevelKind.InlineTable:
@@ -447,7 +447,7 @@ public ref partial struct Utf8TomlWriter
             if (trusted < 0 && !bare && TomlTextEncoder.HasUnpairedSurrogate(name))
                 ThrowUnpairedSurrogate(nameof(name));
 
-            if (_complete)
+            if (IsComplete)
                 ThrowDocumentComplete();
 
             if (depth == 0)
@@ -1008,7 +1008,7 @@ public ref partial struct Utf8TomlWriter
         [DoesNotReturn]
         private void ThrowRootValue()
         {
-            if (_complete)
+            if (IsComplete)
                 ThrowDocumentComplete();
 
             ThrowRootMustBeTable();

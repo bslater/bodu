@@ -377,17 +377,22 @@ public sealed partial class TomlObject
     /// <inheritdoc />
     public override void WriteTo(Utf8TomlWriter writer)
     {
+        bool isDocument = writer.BeginDocument();
         writer.WriteStartTable();
-        foreach (KeyValuePair<string, TomlNode?> entry in this)
+        for (int position = 0; position < _order.Count; position++)
         {
-            if (entry.Value is null)
+            TomlNode? value = _values[SlotAt(position)];
+            if (value is null)
                 throw new TomlSerializationException(TomlResourceStrings.Op_NotSupported_NullNode);
 
-            writer.WritePropertyName(entry.Key);
-            entry.Value.WriteTo(writer);
+            // The names of a table differ under its comparer, ordinal or ignoring case, and so differ as text.
+            writer.WriteDistinctPropertyName(_order[position]);
+            value.WriteTo(writer);
         }
 
         writer.WriteEndTable();
+        if (isDocument)
+            writer.EndDocument();
     }
 
     /// <inheritdoc />

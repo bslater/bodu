@@ -14,26 +14,28 @@ public ref partial struct Utf8TomlWriter
     /// <summary>
     /// Holds the writer's state behind a single reference, so every by-value copy of the writer writes the same
     /// document: the destination and depth limit, and either the stack of open containers and the buffered value tree
-    /// or, while the serializer drives the writer, the document rendered so far.
+    /// or, while the serializer or a <see cref="Nodes.TomlNode" /> writes the document, the document rendered so far.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A writer the serializer drives renders each value as it is written, into a pooled buffer, rather than buffering
-    /// the document as a tree of nodes. TOML writes a table's <c>key = value</c> lines before its sub-tables, so a
-    /// table opened under a key is written as a <c>[header]</c> section at once, and a line written to a table after
-    /// one of its sections is held in a late buffer and inserted in front of the sections when the table closes. An
-    /// array written under a key is an inline <c>key = [ … ]</c> line, or, when every element is a table, a run of
-    /// <c>[[header]]</c> sections; its converter declares the second case when it knows it, and otherwise the first
-    /// element decides: a scalar or an array makes the array inline, and a table makes the writer buffer the rest of
-    /// the array as nodes and render it when it closes, as the writer renders every document it is not driven by the
-    /// serializer for. Inline containers are written as they come. The rendered document reaches the destination when
-    /// the root table closes, as the buffered one does, so a write that fails leaves the destination untouched.
+    /// A writer the serializer drives, or that a <see cref="Nodes.TomlNode" /> writes a whole document to, renders each
+    /// value as it is written, into a pooled buffer, rather than buffering the document as a tree of nodes. TOML writes
+    /// a table's <c>key = value</c> lines before its sub-tables, so a table opened under a key is written as a
+    /// <c>[header]</c> section at once, and a line written to a table after one of its sections is held in a late
+    /// buffer and inserted in front of the sections when the table closes. An array written under a key is an inline
+    /// <c>key = [ … ]</c> line, or, when every element is a table, a run of <c>[[header]]</c> sections; what writes it
+    /// declares the second case when it knows it, and otherwise the first element decides: a scalar or an array makes
+    /// the array inline, and a table makes the writer buffer the rest of the array as nodes and render it when it
+    /// closes, as the writer renders every document written through its public methods alone. Inline containers are
+    /// written as they come. The rendered document reaches the destination when the root table closes, as the buffered
+    /// one does, so a write that fails leaves the destination untouched.
     /// </para>
     /// <para>
-    /// The serializer's writer takes its state from <see cref="Rent" /> and hands it back through <see cref="Return" />
-    /// when the write ends, so a write allocates no state once the thread has written a document; a writer constructed
-    /// while another on the same thread holds the cached state gets a new one. <see cref="Return" /> clears the state,
-    /// dropping every reference it holds to the destination and to the values written.
+    /// The serializer's writer, and that of <see cref="Nodes.TomlNode.ToUtf8Bytes" />, takes its state from
+    /// <see cref="Rent" /> and hands it back through <see cref="Return" /> when the write ends, so a write allocates no
+    /// state once the thread has written a document; a writer constructed while another on the same thread holds the
+    /// cached state gets a new one. <see cref="Return" /> clears the state, dropping every reference it holds to the
+    /// destination and to the values written.
     /// </para>
     /// </remarks>
     private sealed partial class State
@@ -81,9 +83,6 @@ public ref partial struct Utf8TomlWriter
         /// <summary>Whether <see cref="_pendingKey" /> is a bare key, written as it is.</summary>
         private bool _pendingBare;
 
-        /// <summary>Whether the root table of a rendered document has closed.</summary>
-        private bool _complete;
-
         /// <summary>The size of the last document rendered with this state, from which the next one sizes its buffer.</summary>
         private int _documentHint;
 
@@ -124,11 +123,11 @@ public ref partial struct Utf8TomlWriter
         internal List<Frame> Frames => _frames;
 
         /// <summary>
-        /// Gets or sets the completed root node of a buffered document, or <see langword="null" /> until the root table
-        /// closes.
+        /// Gets or sets a value indicating whether the document is complete, which it is once its root table has
+        /// closed.
         /// </summary>
-        /// <value>The completed root node, or <see langword="null" />.</value>
-        internal TomlWriterNode? Root { get; set; }
+        /// <value><see langword="true" /> once the document is complete.</value>
+        internal bool IsComplete { get; set; }
 
         /// <summary>
         /// Gets or sets the number of bytes committed to the destination.
@@ -151,7 +150,8 @@ public ref partial struct Utf8TomlWriter
 
         /// <summary>
         /// Gets a value indicating whether the writer renders each value as it is written, which it does while the
-        /// serializer drives it, rather than buffering the document as a tree.
+        /// serializer or a <see cref="Nodes.TomlNode" /> writes the document, rather than buffering the document as a
+        /// tree.
         /// </summary>
         /// <value><see langword="true" /> while the document is rendered as it is written.</value>
         internal bool Rendering { get; private set; }
@@ -202,19 +202,25 @@ public ref partial struct Utf8TomlWriter
         }
 
         /// <summary>
-        /// Starts rendering the document as it is written, for a write the serializer drives.
+        /// Starts rendering the document as it is written, for a write by the serializer or by a
+        /// <see cref="Nodes.TomlNode" />.
         /// </summary>
+        /// <returns>
+        /// <see langword="true" /> when this call started it; <see langword="false" /> when the writer already renders
+        /// its document or has begun or completed one.
+        /// </returns>
         /// <remarks>
         /// A writer that has already begun a document keeps buffering it, so rendering starts only on a writer with no
         /// open container and no completed document.
         /// </remarks>
-        internal void BeginRendering()
+        internal bool BeginRendering()
         {
-            if (Rendering || _frames.Count > 0 || Root is not null)
-                return;
+            if (Rendering || _frames.Count > 0 || IsComplete)
+                return false;
 
             Rendering = true;
             _document.Begin(_documentHint);
+            return true;
         }
 
         /// <summary>
@@ -226,7 +232,7 @@ public ref partial struct Utf8TomlWriter
         {
             EndRendering();
             _frames.Clear();
-            Root = null;
+            IsComplete = false;
             WriteStack = null;
             StreamBuffer?.Clear();
             Committed = 0;
@@ -264,9 +270,10 @@ public ref partial struct Utf8TomlWriter
         }
 
         /// <summary>
-        /// Ends rendering: empties the open levels, the keys and the buffers, and releases the buffers' arrays.
+        /// Ends rendering: empties the open levels, the keys and the buffers, and releases the buffers' arrays. A
+        /// document that was completed stays complete.
         /// </summary>
-        private void EndRendering()
+        internal void EndRendering()
         {
             if (!Rendering)
                 return;
@@ -294,7 +301,6 @@ public ref partial struct Utf8TomlWriter
             _pendingKey = null;
             _pendingIndex = -1;
             _pendingBare = false;
-            _complete = false;
 
             _documentHint = _document.Length;
             _document.Release();

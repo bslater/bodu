@@ -149,15 +149,40 @@ public ref partial struct Utf8TomlWriter
     }
 
     /// <summary>
-    /// Ends a serializer write begun by <see cref="BeginSerialization" />, whether it succeeded or failed, releasing
-    /// the writer's state for reuse by the next writer constructed on this thread.
+    /// Ends a serializer write begun by <see cref="BeginSerialization" />, or any write by a writer that nothing else
+    /// holds, whether it succeeded or failed, releasing the writer's state for reuse by the next writer constructed on
+    /// this thread.
     /// </summary>
     /// <remarks>
     /// The writer, and every copy of it, must not be used afterwards: the serializer constructs a writer for each write
-    /// and hands it to nothing that outlives the write.
+    /// and hands it to nothing that outlives the write, as does <see cref="Nodes.TomlNode.ToUtf8Bytes" />.
     /// </remarks>
     internal readonly void EndSerialization() =>
         State.Return(_state);
+
+    /// <summary>
+    /// Prepares the writer for a whole document whose root table the caller is about to write: a writer that has
+    /// written nothing renders each value as it is written instead of buffering the document as a tree.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true" /> when the writer will render the document, which the caller then ends with
+    /// <see cref="EndDocument" />; <see langword="false" /> when it already renders one, has a container open or has
+    /// completed a document, and carries on as it is.
+    /// </returns>
+    /// <remarks>
+    /// The document written is the one the buffered writer would write, and it reaches the destination at the same
+    /// point, when the root table closes. A caller whose write fails leaves the document open, as a failed write leaves
+    /// a buffered one, so the writer behaves the same afterwards; <see cref="Reset" /> discards either.
+    /// </remarks>
+    internal readonly bool BeginDocument() =>
+        _state.BeginRendering();
+
+    /// <summary>
+    /// Ends the document begun by <see cref="BeginDocument" /> once its root table has closed, releasing the buffers it
+    /// was rendered in. The writer stays complete.
+    /// </summary>
+    internal readonly void EndDocument() =>
+        _state.EndRendering();
 
     /// <summary>
     /// Hands the table just opened the keys its object converter writes to it, each encoded once, so a writer rendering
@@ -597,7 +622,7 @@ public ref partial struct Utf8TomlWriter
     /// <exception cref="InvalidOperationException">Thrown when the document is complete.</exception>
     private readonly void ThrowIfComplete()
     {
-        if (_state.Root is not null)
+        if (_state.IsComplete)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterDocumentComplete);
     }
 
@@ -633,7 +658,7 @@ public ref partial struct Utf8TomlWriter
             if (node is not TomlTableWriterNode table)
                 throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterRootMustBeTable);
 
-            _state.Root = node;
+            _state.IsComplete = true;
             Serialize(table);
             return;
         }
@@ -672,7 +697,7 @@ public ref partial struct Utf8TomlWriter
     internal readonly void WriteStartInlineValue()
     {
         State state = _state;
-        Debug.Assert(state.Stream is null && !state.Rendering && state.Frames.Count == 0 && state.Root is null, "Only a new writer over a buffer writer writes an inline value.");
+        Debug.Assert(state.Stream is null && !state.Rendering && state.Frames.Count == 0 && !state.IsComplete, "Only a new writer over a buffer writer writes an inline value.");
 
         state.Frames.Add(new InlineValueFrame());
     }
@@ -690,7 +715,7 @@ public ref partial struct Utf8TomlWriter
 
         TomlWriterNode value = ((InlineValueFrame)frames[0]).Value!;
         frames.Clear();
-        state.Root = value;
+        state.IsComplete = true;
 
         var emitter = new TomlUtf8Emitter(state.Output);
         TomlCanonicalWriter.WriteInlineValue(ref emitter, value);

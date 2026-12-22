@@ -255,7 +255,12 @@ public sealed class TomlArray
 #if BENCODE
         writer.WriteStartList();
 #else
-        writer.WriteStartArray();
+        // Said before the first element, so that a writer rendering the document writes each table as it arrives. It
+        // would otherwise see a table and have to buffer the array until it ends, in case another kind of value followed.
+        if (HoldsOnlyTables())
+            writer.WriteStartArrayOfTables();
+        else
+            writer.WriteStartArray();
 #endif
         foreach (FormatNode? item in _items)
         {
@@ -315,6 +320,22 @@ public sealed class TomlArray
     IEnumerator IEnumerable.GetEnumerator() =>
         GetEnumerator();
 #if TOML
+
+    /// <summary>
+    /// Determines whether the array holds at least one element and nothing but tables, which makes it an array of
+    /// tables.
+    /// </summary>
+    /// <returns><see langword="true" /> when every element of a non-empty array is a table.</returns>
+    private bool HoldsOnlyTables()
+    {
+        foreach (TomlNode? item in _items)
+        {
+            if (item is not TomlObject)
+                return false;
+        }
+
+        return _items.Count > 0;
+    }
 
     /// <summary>
     /// Reserves room for at least the supplied number of elements, which a parse knows before it reads them.
