@@ -715,10 +715,13 @@ valid and 505 invalid cases (pinned in its `provenance.json`), and, for
   CsToml, and `Bodu.Text.Toml/bench` reproduces it. The gaps it names:
   comments are lost on a round trip, there is no source generator, the
   layout of the output cannot be chosen, `TomlNode.Parse` reads TOML 1.0
-  only, and writing a `TomlNode` buffers each array of tables as a second
-  tree, which makes it slower than Tomlyn and CsToml. The document
-  describes three changes to the last of these, measured on a copy of the
-  tree, that put it ahead of both on all but small documents.
+  only, and the first call in a process is slower than Tomlyn's and
+  CsToml's. Writing a `TomlNode` was slower than both as well, because it
+  buffered the document as a second tree; it now renders each value as it
+  is written, 2.5 to 5.5 times as fast, and is ahead of both.
+  `TomlElement.WriteTo` still buffers. For comments, the document finds
+  Tomlet's model the one to follow, not CsToml's, which loses half of
+  them on a rewrite and gives a program no access to the rest.
 - **Enum and integer conversion is stricter (1.3.0).** An integer that
   does not fit its enum or integer member is a serialization error
   rather than a narrowed value, and a string enum converter created with

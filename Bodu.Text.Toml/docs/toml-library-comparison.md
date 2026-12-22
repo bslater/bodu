@@ -6,16 +6,17 @@ slower?
 
 ## The answer
 
-- **Slower at one repeated task: writing a document.** Writing a `TomlNode` tree takes Bodu about twice as long as Tomlyn
-  or CsToml. The cause is known. In a trial of the fix, described under [Speed](#speed), Bodu wrote the larger
-  documents faster than both.
-- **Slower on the first call** in a new process, by about 15 to 30 ms against Tomlyn and CsToml.
-- **Faster at the rest.** Reading objects, writing objects, reading documents and reading tokens are quicker than in the
-  other libraries, usually by several times and with less memory. Only CsToml comes close: it takes about twice as long
-  for objects, and is level with Bodu at reading documents made mostly of strings.
+- **Slower on the first call** in a new process, by about 20 ms against Tomlyn and CsToml.
+- **Faster at every repeated task.** Reading and writing objects, reading and writing documents and reading tokens are
+  quicker than in the other libraries, usually by several times and with less memory. CsToml comes closest: it takes
+  about twice as long for objects and 1.5 times as long to write a document, and is close at reading documents.
+- **Writing a document was the exception** until the change described under [Speed](#speed). It took Bodu 1.7 to 3.1
+  times as long as CsToml, and now takes about 0.6 of CsToml's time.
 - **Fewer features, mostly around editing and tooling.** Comments are lost when a file is read, changed and written
   back; there is no source generator for trimmed or NativeAOT applications; the layout of the output cannot be chosen;
   and `TomlNode.Parse` cannot read TOML 1.1. The full list is under [Where Bodu is behind](#where-bodu-is-behind).
+- **CsToml is ahead on comments, but not by much.** It keeps 6 of 14 in place through an unedited copy, and a program
+  can neither read, add nor change one. Tomlet and Tomlyn do this better. See [Comments](#comments).
 - **Level with the best on correctness.** Bodu and CsToml are the only two that pass the whole toml-test corpus for both
   versions of the language.
 
@@ -47,7 +48,7 @@ of the tables below.
 - **Deserialize and serialize:** UTF-8 bytes to a class, and a class to UTF-8 bytes in a reused buffer. A library that
   takes or returns only strings pays for the conversion, because a program reading a file does too.
 - **Parse and write a document:** the same through each library's own document model.
-- **Small, Medium, Large:** a service catalog of 2, 100 and 2,000 `[[service]]` tables with nested tables, dates,
+- **Small, Medium, Large:** a service catalog of 2, 100 and 2,000 `[[Services]]` tables with nested tables, dates,
   numbers, string arrays and inline tables (1.2 KB, 51 KB and 1.0 MB). **LockFile** is a Cargo-style lock file of 300
   packages (73 KB).
 - **Options:** each library's defaults, except that CsToml writes `[header]` tables (`TableStyle.Header`) so that its
@@ -56,11 +57,10 @@ of the tables below.
   every document model's output does. Tommy's does not, because it writes whole floats as integers, so its row in the
   writing table is for a document that has lost those types.
 - **Machine:** 4 virtual CPUs of an Intel Xeon at 2.10 GHz, 15 GB, Linux, BenchmarkDotNet 0.15.8.
-- **Passes:** each .NET 10 number is the median of separate passes run in different orders: three for the object tables
-  and the first call, two for the rest. The one exception is Bodu's document writing through `TomlSerializer`, which has
-  one. This is a shared virtual machine, and rows in the object tables moved by up to a factor of two between passes, so
-  the ratios are approximate. Which library was faster never changed from one pass to another, wherever the text below
-  names one as faster.
+- **Passes:** each .NET 10 number is the median of separate passes run in different orders: three for the object tables,
+  writing a document and the first call, two for the rest. This is a shared virtual machine, and some rows moved by up
+  to a factor of two between passes, so the ratios are approximate. Wherever the text below names one library as faster
+  than another, it was faster in every pass.
 
 In every table the figure in brackets is the time relative to the first Bodu row. More than 1x means slower than Bodu.
 
@@ -68,12 +68,12 @@ In every table the figure in brackets is the time relative to the first Bodu row
 
 | | Small | Medium | Large | Allocated, Medium |
 |---|---:|---:|---:|---:|
-| **Bodu** | 4.90 us | 187 us | 3.74 ms | 109 KB |
-| Tomlyn, reflection | 206 us (42x) | 1.74 ms (9.3x) | 28.8 ms (7.7x) | 369 KB |
-| Tomlyn, generated | 48.6 us (9.9x) | 1.29 ms (6.9x) | 27.3 ms (7.3x) | 285 KB |
-| Nett | 145 us (30x) | 11.0 ms (59x) | 404 ms (108x) | 10.2 MB |
-| Tomlet | 80.3 us (16x) | 3.14 ms (17x) | 53.9 ms (14x) | 3.1 MB |
-| CsToml, generated | 9.09 us (1.86x) | 334 us (1.79x) | 7.41 ms (2.0x) | 391 KB |
+| **Bodu** | 5.31 us | 169 us | 3.52 ms | 109 KB |
+| Tomlyn, reflection | 154 us (29x) | 1.45 ms (8.6x) | 24.6 ms (7.0x) | 369 KB |
+| Tomlyn, generated | 37.2 us (7.0x) | 1.19 ms (7.0x) | 22.1 ms (6.3x) | 285 KB |
+| Nett | 136 us (26x) | 8.42 ms (50x) | 358 ms (102x) | 10.2 MB |
+| Tomlet | 75.1 us (14x) | 2.61 ms (15x) | 49.8 ms (14x) | 3.1 MB |
+| CsToml, generated | 9.62 us (1.81x) | 317 us (1.88x) | 7.54 ms (2.1x) | 391 KB |
 
 Tommy has no object mapper. Carbon.Toml has none either.
 
@@ -81,55 +81,57 @@ Tommy has no object mapper. Carbon.Toml has none either.
 
 | | Small | Medium | Large | Allocated, Medium |
 |---|---:|---:|---:|---:|
-| **Bodu** | 2.15 us | 86.4 us | 1.83 ms | 0 B |
-| Tomlyn, reflection | 155 us (72x) | 399 us (4.6x) | 6.93 ms (3.8x) | 271 KB |
-| Tomlyn, generated | 5.63 us (2.6x) | 249 us (2.9x) | 5.06 ms (2.8x) | 234 KB |
-| Nett | 78.2 us (36x) | 3.17 ms (37x) | 72.3 ms (39x) | 2.9 MB |
-| Tomlet | 359 us (167x) | 14.5 ms (168x) | 351 ms (192x) | 7.2 MB |
-| CsToml, generated | 4.68 us (2.2x) | 197 us (2.3x) | 5.72 ms (3.1x) | 24 B |
+| **Bodu** | 1.82 us | 75.2 us | 1.90 ms | 0 B |
+| Tomlyn, reflection | 110 us (60x) | 414 us (5.5x) | 7.59 ms (4.0x) | 271 KB |
+| Tomlyn, generated | 4.98 us (2.7x) | 260 us (3.5x) | 4.42 ms (2.3x) | 234 KB |
+| Nett | 66.1 us (36x) | 2.70 ms (36x) | 55.0 ms (29x) | 2.9 MB |
+| Tomlet | 317 us (174x) | 13.3 ms (177x) | 323 ms (170x) | 7.2 MB |
+| CsToml, generated | 4.05 us (2.2x) | 159 us (2.1x) | 3.40 ms (1.79x) | 24 B |
 
 ### Reading a document
 
 | | Small | Medium | Large | LockFile | Allocated, Medium |
 |---|---:|---:|---:|---:|---:|
-| **Bodu** `TomlNode` | 6.30 us | 231 us | 4.54 ms | 249 us | 256 KB |
-| **Bodu** `TomlDocument` | 2.47 us (0.39x) | 95.1 us (0.41x) | 1.96 ms (0.43x) | 87.3 us (0.35x) | 88 B |
-| Tomlyn `TomlTable` | 44.6 us (7.1x) | 1.36 ms (5.9x) | 25.3 ms (5.6x) | 1.30 ms (5.2x) | 370 KB |
-| Tomlyn syntax tree | 73.6 us (12x) | 2.76 ms (12x) | 66.9 ms (15x) | 2.69 ms (11x) | 3.3 MB |
-| Nett `TomlTable` | 105 us (17x) | 5.56 ms (24x) | 304 ms (67x) | 5.65 ms (23x) | 8.3 MB |
-| Tomlet `TomlDocument` | 31.7 us (5.0x) | 2.32 ms (10x) | 40.0 ms (8.8x) | 1.70 ms (6.8x) | 2.7 MB |
-| Tommy `TomlTable` | 22.8 us (3.6x) | 908 us (3.9x) | 18.3 ms (4.0x) | 846 us (3.4x) | 1.3 MB |
-| CsToml `TomlDocument` | 7.39 us (1.17x) | 286 us (1.24x) | 5.38 ms (1.19x) | 253 us (1.01x) | 350 KB |
+| **Bodu** `TomlNode` | 5.64 us | 209 us | 4.74 ms | 216 us | 256 KB |
+| **Bodu** `TomlDocument` | 2.30 us (0.41x) | 83.9 us (0.40x) | 1.80 ms (0.38x) | 73.9 us (0.34x) | 88 B |
+| Tomlyn `TomlTable` | 43.0 us (7.6x) | 1.19 ms (5.7x) | 23.8 ms (5.0x) | 1.17 ms (5.4x) | 370 KB |
+| Tomlyn syntax tree | 76.2 us (14x) | 3.08 ms (15x) | 67.3 ms (14x) | 2.99 ms (14x) | 3.3 MB |
+| Nett `TomlTable` | 91.5 us (16x) | 6.10 ms (29x) | 315 ms (66x) | 6.19 ms (29x) | 8.3 MB |
+| Tomlet `TomlDocument` | 28.7 us (5.1x) | 2.02 ms (9.7x) | 36.8 ms (7.8x) | 1.89 ms (8.7x) | 2.7 MB |
+| Tommy `TomlTable` | 19.8 us (3.5x) | 848 us (4.0x) | 18.2 ms (3.8x) | 885 us (4.1x) | 1.3 MB |
+| CsToml `TomlDocument` | 6.45 us (1.14x) | 254 us (1.21x) | 5.03 ms (1.06x) | 250 us (1.16x) | 350 KB |
 
 `TomlDocument` is the fastest here partly because it does less: it checks the whole document but decodes a value only
 when it is asked for, from pooled memory. The others, `TomlNode` included, build every value. Compare them with
-`TomlNode`.
+`TomlNode`. CsToml is close to it, and was ahead in one of the two passes on the Large document.
 
 ### Writing a document
 
 | | Small | Medium | LockFile | Allocated, Medium |
 |---|---:|---:|---:|---:|
-| **Bodu** `TomlNode` | 7.00 us | 261 us | 374 us | 212 KB |
-| **Bodu** `TomlNode`, through `TomlSerializer` | 6.37 us (0.91x) | 261 us (1.00x) | 361 us (0.97x) | 210 KB |
-| Tomlyn `TomlTable` | 5.35 us (0.76x) | 147 us (0.56x) | 191 us (0.51x) | 99.7 KB |
-| Nett `TomlTable` | 15.5 us (2.2x) | 756 us (2.9x) | 1.09 ms (2.9x) | 1.2 MB |
-| Tomlet `TomlDocument` | 16.3 us (2.3x) | 1.20 ms (4.6x) | 1.36 ms (3.6x) | 1.8 MB |
-| Tommy `TomlTable` | 16.4 us (2.3x) | 931 us (3.6x) | 1.83 ms (4.9x) | 1.8 MB |
-| CsToml `TomlDocument` | 3.63 us (0.52x) | 147 us (0.56x) | 128 us (0.34x) | 0 B |
+| **Bodu** `TomlNode` | 2.43 us | 72.4 us | 68.3 us | 5.3 KB |
+| **Bodu** `TomlNode`, through `TomlSerializer` | 2.42 us (1.00x) | 68.7 us (0.95x) | 62.1 us (0.91x) | 0 B |
+| Tomlyn `TomlTable` | 4.68 us (1.93x) | 161 us (2.2x) | 183 us (2.7x) | 99.7 KB |
+| Nett `TomlTable` | 14.1 us (5.8x) | 770 us (11x) | 1.12 ms (16x) | 1.2 MB |
+| Tomlet `TomlDocument` | 15.9 us (6.5x) | 1.32 ms (18x) | 1.51 ms (22x) | 1.9 MB |
+| Tommy `TomlTable` | 15.7 us (6.5x) | 919 us (13x) | 1.85 ms (27x) | 1.8 MB |
+| CsToml `TomlDocument` | 3.60 us (1.48x) | 119 us (1.64x) | 111 us (1.62x) | 0 B |
 
-This is the one repeated task at which Bodu is slower. See [Speed](#speed) for the cause.
+Bodu was ahead of the others at every size in all three passes. The model it writes holds no comments, where CsToml,
+Nett, Tomlet and Tommy also write those they kept. That is not what separates them: the Medium document has 102 comments
+and the lock file one, and the gap to CsToml is about the same on both.
 
 ### Tables of plain strings
 
 | | Time | Allocated |
 |---|---:|---:|
-| **Bodu** `TomlNode` | 82.9 us | 98.7 KB |
-| Tomlyn `TomlTable` | 388 us (4.7x) | 139 KB |
-| Nett `TomlTable` | 1.90 ms (23x) | 2.6 MB |
-| Tomlet `TomlDocument` | 355 us (4.3x) | 841 KB |
-| Tommy `TomlTable` | 200 us (2.4x) | 439 KB |
-| Carbon.Toml `JsonObject` | 101 us (1.22x) | 163 KB |
-| CsToml `TomlDocument` | 75.7 us (0.91x) | 124 KB |
+| **Bodu** `TomlNode` | 78.1 us | 98.7 KB |
+| Tomlyn `TomlTable` | 332 us (4.2x) | 139 KB |
+| Nett `TomlTable` | 2.04 ms (26x) | 2.6 MB |
+| Tomlet `TomlDocument` | 319 us (4.1x) | 841 KB |
+| Tommy `TomlTable` | 219 us (2.8x) | 439 KB |
+| Carbon.Toml `JsonObject` | 99.1 us (1.27x) | 163 KB |
+| CsToml `TomlDocument` | 78.0 us (1.00x) | 124 KB |
 
 100 tables of basic strings and string arrays, the one shape Carbon.Toml reads correctly. Bodu and CsToml are level.
 
@@ -137,8 +139,8 @@ This is the one repeated task at which Bodu is slower. See [Speed](#speed) for t
 
 | | Small | Medium | LockFile | Allocated, Medium |
 |---|---:|---:|---:|---:|
-| **Bodu** `Utf8TomlReader` | 1.73 us | 74.9 us | 65.5 us | 0 B |
-| Tomlyn `TomlParser` | 37.8 us (22x) | 989 us (13x) | 1.09 ms (17x) | 17.4 KB |
+| **Bodu** `Utf8TomlReader` | 2.07 us | 56.7 us | 72.0 us | 0 B |
+| Tomlyn `TomlParser` | 29.4 us (14x) | 996 us (18x) | 1.14 ms (16x) | 17.4 KB |
 
 Only Bodu and Tomlyn have a public token reader. Tomlyn's works on a string, whose decoding is part of its time.
 
@@ -146,16 +148,16 @@ Only Bodu and Tomlyn have a public token reader. Tomlyn's works on a string, who
 
 | | Time | Allocated |
 |---|---:|---:|
-| **Bodu** | 87.1 ms | 2.7 KB |
-| Tomlyn, reflection | 72.3 ms (0.83x) | 119 KB |
-| Tomlyn, generated | 65.6 ms (0.75x) | 13.0 KB |
-| Nett | 130 ms (1.49x) | 334 KB |
-| Tomlet | 93.2 ms (1.07x) | 148 KB |
-| CsToml, generated | 57.7 ms (0.66x) | 10.7 KB |
+| **Bodu** | 80.5 ms | 2.7 KB |
+| Tomlyn, reflection | 63.2 ms (0.79x) | 119 KB |
+| Tomlyn, generated | 62.9 ms (0.78x) | 13.0 KB |
+| Nett | 103 ms (1.27x) | 334 KB |
+| Tomlet | 80.8 ms (1.00x) | 148 KB |
+| CsToml, generated | 59.9 ms (0.74x) | 10.7 KB |
 
 Reading the Small document as the first thing a new process does, over 20 processes in each pass. CsToml and Tomlyn
-were ahead of Bodu in all three. Bodu builds its member accessors from expression trees, which are compiled on first
-use; the generated mappers have none to compile.
+were ahead of Bodu in all three, by 15 to 36 ms. Bodu builds its member accessors from expression trees, which are
+compiled on first use; the generated mappers have none to compile.
 
 ### .NET 8
 
@@ -165,50 +167,51 @@ The Medium document again on .NET 8, one pass.
 
 | | Medium | Allocated, Medium |
 |---|---:|---:|
-| **Bodu** | 219 us | 109 KB |
-| Tomlyn, reflection | 1.91 ms (8.7x) | 368 KB |
-| Tomlyn, generated | 1.66 ms (7.6x) | 285 KB |
-| Nett | 9.35 ms (43x) | 12.6 MB |
-| Tomlet | 2.97 ms (14x) | 3.3 MB |
-| CsToml, generated | 401 us (1.83x) | 391 KB |
+| **Bodu** | 225 us | 109 KB |
+| Tomlyn, reflection | 1.80 ms (8.0x) | 368 KB |
+| Tomlyn, generated | 1.70 ms (7.6x) | 285 KB |
+| Nett | 12.6 ms (56x) | 12.6 MB |
+| Tomlet | 3.14 ms (14x) | 3.3 MB |
+| CsToml, generated | 355 us (1.58x) | 391 KB |
 
 **Objects to UTF-8 bytes**
 
 | | Medium | Allocated, Medium |
 |---|---:|---:|
-| **Bodu** | 103 us | 0 B |
-| Tomlyn, reflection | 440 us (4.3x) | 271 KB |
-| Tomlyn, generated | 262 us (2.5x) | 234 KB |
-| Nett | 4.11 ms (40x) | 3.1 MB |
-| Tomlet | 17.5 ms (171x) | 7.5 MB |
-| CsToml, generated | 244 us (2.4x) | 24 B |
+| **Bodu** | 101 us | 0 B |
+| Tomlyn, reflection | 476 us (4.7x) | 271 KB |
+| Tomlyn, generated | 294 us (2.9x) | 234 KB |
+| Nett | 5.79 ms (57x) | 3.1 MB |
+| Tomlet | 19.2 ms (190x) | 7.5 MB |
+| CsToml, generated | 322 us (3.2x) | 24 B |
 
 **Reading a document**
 
 | | Medium | Allocated, Medium |
 |---|---:|---:|
-| **Bodu** `TomlNode` | 251 us | 256 KB |
-| **Bodu** `TomlDocument` | 116 us (0.46x) | 88 B |
-| Tomlyn `TomlTable` | 1.51 ms (6.0x) | 370 KB |
-| Tomlyn syntax tree | 2.86 ms (11x) | 3.3 MB |
-| Nett `TomlTable` | 6.01 ms (24x) | 10.5 MB |
-| Tomlet `TomlDocument` | 1.62 ms (6.5x) | 2.9 MB |
-| Tommy `TomlTable` | 936 us (3.7x) | 1.3 MB |
-| CsToml `TomlDocument` | 321 us (1.28x) | 350 KB |
+| **Bodu** `TomlNode` | 242 us | 256 KB |
+| **Bodu** `TomlDocument` | 186 us (0.77x) | 88 B |
+| Tomlyn `TomlTable` | 1.72 ms (7.1x) | 370 KB |
+| Tomlyn syntax tree | 3.01 ms (12x) | 3.3 MB |
+| Nett `TomlTable` | 9.00 ms (37x) | 10.5 MB |
+| Tomlet `TomlDocument` | 2.61 ms (11x) | 2.9 MB |
+| Tommy `TomlTable` | 976 us (4.0x) | 1.3 MB |
+| CsToml `TomlDocument` | 336 us (1.39x) | 350 KB |
 
 **Writing a document**
 
 | | Medium | Allocated, Medium |
 |---|---:|---:|
-| **Bodu** `TomlNode` | 319 us | 212 KB |
-| **Bodu** `TomlNode`, through `TomlSerializer` | 330 us (1.04x) | 210 KB |
-| Tomlyn `TomlTable` | 168 us (0.53x) | 99.7 KB |
-| Nett `TomlTable` | 673 us (2.1x) | 1.2 MB |
-| Tomlet `TomlDocument` | 1.64 ms (5.1x) | 2.1 MB |
-| Tommy `TomlTable` | 947 us (3.0x) | 1.8 MB |
-| CsToml `TomlDocument` | 217 us (0.68x) | 0 B |
+| **Bodu** `TomlNode` | 122 us | 5.3 KB |
+| **Bodu** `TomlNode`, through `TomlSerializer` | 92.1 us (0.75x) | 0 B |
+| Tomlyn `TomlTable` | 181 us (1.48x) | 99.7 KB |
+| Nett `TomlTable` | 771 us (6.3x) | 1.2 MB |
+| Tomlet `TomlDocument` | 1.92 ms (16x) | 2.1 MB |
+| Tommy `TomlTable` | 1.27 ms (10x) | 1.8 MB |
+| CsToml `TomlDocument` | 294 us (2.4x) | 0 B |
 
-The ranking is the same on both frameworks.
+Bodu is first in all four tables on both frameworks. Behind it, Tomlyn and CsToml change places at writing: CsToml is
+the faster of the two on .NET 10, and Tomlyn on .NET 8.
 
 ## Correctness
 
@@ -250,7 +253,7 @@ Carbon.Toml is left out of these tables: it has none of these features beyond re
 | Low-level writer | `Utf8TomlWriter` | converters only | no | no | no | formatters only |
 | Read-only document model | `TomlDocument` | no | no | no | no | `TomlDocument` |
 | Editable document model | `TomlNode` | `TomlTable` | `TomlTable` | `TomlDocument` | `TomlTable` | no |
-| **Comments survive read and write back** † | **no** | with a metadata store | yes | yes | leading ones | leading ones on keys |
+| **[Comments](#comments) survive read and write back** † | **none** | most, with a metadata store | some | most | some | some |
 | **Byte-for-byte rewrite** † | **no** | `SyntaxParser` | no | no | no | no |
 | Number and string spellings kept † | no | with a metadata store | some | no | yes | yes |
 | Key order kept † | yes | yes | yes | no | yes | yes |
@@ -258,6 +261,52 @@ Carbon.Toml is left out of these tables: it has none of these features beyond re
 | Errors per document † | first | first; all with `SyntaxParser` | first | first | all | all |
 | Error position as numbers † | line, column, byte offset | line, column, offset | message only | message only | line, column | line |
 | Deeply nested input † | rejected at 64 | rejected at 64, adjustable | crashes | crashes | crashes | crashes |
+
+### Comments
+
+What is left of a document with one comment in each of these places after a model has read it and written it back
+unedited †. "Moved" means the comment is still there but beside something else.
+
+| Comment | Bodu | Tomlyn, metadata store | Tomlyn, syntax tree | Nett | Tomlet | Tommy | CsToml |
+|---|---|---|---|---|---|---|---|
+| Above the first key of the document | lost | kept | kept | kept | kept | kept | kept |
+| Above a later key | lost | kept | kept | kept | kept | kept | kept |
+| After a value | lost | kept | kept | kept | kept | lost | lost |
+| Above an array element | lost | lost | kept | lost | lost | lost | lost |
+| After an array element | lost | moved | kept | lost | lost | lost | lost |
+| Above a `[table]` header | lost | kept | kept | kept | kept | kept | kept |
+| After a `[table]` header | lost | kept | kept | moved | kept | lost | lost |
+| Above the first key of a `[table]` | lost | kept | kept | kept | kept | kept | lost |
+| Above a later key of a `[table]` | lost | kept | kept | kept | kept | kept | kept |
+| Above the first `[[table]]` header | lost | kept | kept | lost | lost | moved | kept |
+| After a `[[table]]` header | lost | kept | kept | lost | kept | lost | lost |
+| Above the first key of a `[[table]]` | lost | kept | kept | kept | kept | kept | kept |
+| Above a later `[[table]]` header | lost | moved | kept | lost | moved | moved | moved |
+| At the end of the document | lost | lost | kept | lost | kept | lost | lost |
+| **Kept in place, of 14** | **0** | **10** | **14** | **7** | **10** | **6** | **6** |
+
+Tomlyn's `TomlTable` keeps none without the metadata store. What a program can do with the comments differs more than
+how many survive:
+
+| | Read, add and change them in the model | Write them from attributes |
+|---|---|---|
+| **Bodu** | no; `Utf8TomlReader` reports every one of the 14 as a token | no |
+| Tomlyn | `LeadingTrivia` and `TrailingTrivia` in the metadata store, or the syntax tree | no |
+| Nett | `TomlObject.Comments`, `AddComment`, `ClearComments` | `TomlComment` |
+| Tomlet | `TomlValue.Comments` (`PrecedingComment`, `InlineComment`), `TomlDocument.TrailingComment` | `TomlPrecedingComment`, `TomlInlineComment` |
+| Tommy | `TomlNode.Comment` | no |
+| CsToml | no | no |
+
+**CsToml in detail**, from the source of the published 1.8.6:
+
+- **Holding.** Each key and header has a list of the comment lines above it, on a node type that is internal to the
+  assembly. No public member reads, adds or changes one, and `TomlDocument` cannot be edited. The comments therefore
+  come back only when a document is written out as it was read.
+- **Reading.** Comments on lines of their own go to the next key or header. One at the end of a line is checked for
+  invalid characters and discarded, as are those inside arrays and any after the last key of the document.
+- **Writing.** Two of the comments it holds go wrong. One above the first key of a `[table]` is never written. Those
+  above every `[[table]]` of an array share one list, so they all come out above the first.
+- **Object mapping.** Mapping to and from classes carries no comments, and the writer has no method for one.
 
 ### Object mapping
 
@@ -290,9 +339,13 @@ In a suggested order, by how many of the other libraries have the feature and ho
 ### Features
 
 1. **Comments are lost on a round trip.** Reading a file into `TomlNode`, changing one value and writing it back drops
-   every comment. All five other libraries keep at least some, and Tomlyn's syntax tree keeps the file byte for byte.
-   `Utf8TomlReader` already reports comments, so the missing parts are a place for them on the nodes and a writer
-   method. The INI package's `IniNode` is a precedent.
+   every comment. All five other libraries keep at least some. Tomlet is the simplest model to follow: each value has
+   a comment above it and one at the end of its line, and a program can set both. Bodu's reader already reports
+   comments, so three things are missing:
+   - **Places for them on the nodes:** the lines above, the end of the line, and the end of a table or document. The INI
+     package's `LeadingComments` and `TrailingComments` are a precedent for the first and last.
+   - **A comment method on `Utf8TomlWriter`,** which the nodes would use.
+   - **An option to read them into `TomlNode`,** so that a program that has no use for them does not pay for them.
 2. **No source generator.** `TomlSerializer` is marked `RequiresUnreferencedCode` and `RequiresDynamicCode`, so a
    trimmed or NativeAOT application cannot map objects without warnings. Tomlyn and CsToml can.
 3. **No control over layout.** `TomlWriterOptions` holds only a depth limit. The others offer some of: inline or header
@@ -310,56 +363,39 @@ In a suggested order, by how many of the other libraries have the feature and ho
 
 ### Speed
 
-**Writing a document.** `Utf8TomlWriter` has two modes. A writer the serializer drives renders each value as it arrives.
-A writer used directly first builds a second tree of nodes and renders it at the end. The document model lands in the
-slow mode twice over:
+**The first call in a process** is the one task at which Bodu is slower. Its reflection mapper compiles its accessors on
+first use. A source generator, the second item above, would leave nothing to compile there and would also remove the
+trimming warnings.
 
-- `TomlNode.WriteTo`, `ToUtf8Bytes` and `ToString` use a writer directly, so they always build that second tree.
-- Even through `TomlSerializer`, `TomlArray.WriteTo` never says that its elements are all tables. The writer cannot know
-  that until the array ends, so it buffers the array and everything in it.
+**Writing a document** was slower too when this comparison was first made. `Utf8TomlWriter` can render each value as it
+arrives, but the document model did not let it: a writer used directly built a second tree of nodes and rendered that at
+the end, and even through `TomlSerializer` an array of tables was buffered whole, because nothing said that its elements
+were all tables. Three changes, now in the library, removed both:
 
-The serializer's own converters avoid both, through internal members the document model does not call. Three changes
-would make it call them:
-
-1. `TomlArray.WriteTo` starts an array whose elements are all tables with the existing `WriteStartArrayOfTables`.
-2. `TomlObject.WriteTo` walks its entries directly rather than through an allocated enumerator, and writes keys with the
-   existing `WriteDistinctPropertyName`, since a table's keys cannot repeat.
+1. `TomlArray.WriteTo` says when every element is a table.
+2. `TomlObject.WriteTo` walks its entries without an allocated enumerator, and skips the check for repeated keys, which
+   a table cannot have.
 3. `WriteTo`, `ToUtf8Bytes` and `ToString` render as they go when they start from a new writer.
 
-They are not in the library. A trial on a copy of this tree gave, on .NET 10, with the figure in brackets relative to
-CsToml:
+Before and after on .NET 10, three passes each in the same session, with the figure in brackets relative to CsToml:
 
 | | Small | Medium | LockFile | Allocated, Medium |
 |---|---:|---:|---:|---:|
-| CsToml | 3.71 us | 148 us | 130 us | 0 B |
-| Tomlyn | 5.44 us (1.47x) | 160 us (1.08x) | 202 us (1.55x) | 99.7 KB |
-| Bodu today, `TomlSerializer.Serialize` | 6.37 us (1.72x) | 261 us (1.76x) | 361 us (2.8x) | 210 KB |
-| Bodu today, `WriteTo` | 7.00 us (1.89x) | 261 us (1.77x) | 374 us (2.9x) | 212 KB |
-| Change 1, `TomlSerializer.Serialize` | 2.65 us (0.71x) | 105 us (0.71x) | 86.7 us (0.67x) | 28.3 KB |
-| Changes 1 and 2, `TomlSerializer.Serialize` | 2.16 us (0.58x) | 67.9 us (0.46x) | 114 us (0.88x) | 0 B |
-| **All three changes, `TomlSerializer.Serialize`** | 2.23 us (0.60x) | 90.2 us (0.61x) | 77.7 us (0.60x) | 0 B |
-| **All three changes, `WriteTo`** | 3.51 us (0.95x) | 99.4 us (0.67x) | 82.6 us (0.64x) | 5.3 KB |
+| CsToml | 3.60 us | 119 us | 111 us | 0 B |
+| Tomlyn | 4.68 us (1.30x) | 161 us (1.35x) | 183 us (1.65x) | 99.7 KB |
+| Before, `WriteTo` | 6.66 us (1.85x) | 240 us (2.0x) | 316 us (2.9x) | 212 KB |
+| Before, `TomlSerializer.Serialize` | 6.13 us (1.70x) | 243 us (2.0x) | 340 us (3.1x) | 210 KB |
+| **Now, `WriteTo`** | 2.43 us (0.67x) | 72.4 us (0.61x) | 68.3 us (0.62x) | 5.3 KB |
+| **Now, `TomlSerializer.Serialize`** | 2.42 us (0.67x) | 68.7 us (0.58x) | 62.1 us (0.56x) | 0 B |
 
-The rows for all three changes are the median of three passes, and the CsToml and Tomlyn rows of those three and the two
-earlier ones. The rows for the first changes alone are one pass each, so compare those only roughly. What the trial
-shows:
-
-- **Through `TomlSerializer`,** a document is written about three to five times as fast as today and takes about 0.6 of
-  CsToml's time, with no allocation. Change 1 is a few lines and brings most of that by itself.
-- **Through `WriteTo`,** it takes all three changes. Bodu is then ahead of CsToml on the two larger documents and level
-  with it on the small one.
-- **On .NET 8,** the Medium document went from 330 us to 80 us through `TomlSerializer` and from 319 us to 112 us through
-  `WriteTo`, in one pass.
-
-The output was byte for byte what it is today for all 266 valid toml-test documents and 36 constructed edge cases,
-through each way of writing. The package's test suite, less its on-demand tiers, passed on both frameworks: 6,437 tests
-on .NET 10 and 6,387 on .NET 8. Changes 1 and 2 also left every exception as it was. Change 3 altered one. When a write
-to a writer the caller supplied has failed and the caller uses that writer again, it reports that its document is
-complete, where today the exception depends on where the first write stopped. `ToUtf8Bytes` and `ToString` create their
-own writer, so they cannot show it.
-
-**The first call in a process.** Bodu's reflection mapper compiles its accessors on first use. A source generator, the
-second item above, would leave nothing to compile there and would also remove the trimming warnings.
+- **Speed:** writing is 2.5 to 5.5 times as fast as before. On .NET 8 the Medium document went from 301 us to 122 us
+  through `WriteTo` and from 299 us to 92 us through `TomlSerializer`, in one pass.
+- **Behavior:** unchanged. The old and new libraries wrote the same bytes and threw the same exceptions for all 266
+  valid toml-test documents and 36 constructed edge cases, through nine ways of writing, including using a writer again
+  after a write to it had failed. The package's tests, less the on-demand tiers, pass: 6,456 on .NET 10 and 6,406 on
+  .NET 8.
+- **Still on the slow path:** `TomlElement.WriteTo`, which writes the read-only `TomlDocument`. In a quick check it took
+  about 350 us and 251 KB for the Medium document, where `TomlNode` took 75 us and 5.3 KB. The same changes would apply.
 
 ### Defects found on the way
 

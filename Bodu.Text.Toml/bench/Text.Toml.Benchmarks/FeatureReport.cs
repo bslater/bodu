@@ -25,8 +25,33 @@ internal static class FeatureReport
     /// <summary>A document whose comments, order, spacing and spellings a rewrite may or may not keep.</summary>
     private const string Formatted = "# Heading comment\nzebra = 0x1F   # trailing comment\napple = 'literal'\n\n[server]   # table comment\n# before port\nport = 8_080\nhosts = [\n  \"a\", # first\n  \"b\",\n]\ninline = { x = 1, y = 2 }\n\n[alpha]\nvalue = 1.50\n";
 
+    /// <summary>A document with a comment in each of the usual places, each with a text of its own.</summary>
+    private const string Commented = "# c01\nfirst = 1\n# c02\nsecond = 2 # c03\nlist = [\n  # c04\n  31,\n  32, # c05\n]\n\n# c06\n[server] # c07\n# c08\nhost = 4\n# c09\nport = 5\n\n# c10\n[[step]] # c11\n# c12\nid = 6\n\n# c13\n[[step]]\nid = 7\n# c14\n";
+
     /// <summary>A document with an error on lines 2 and 4.</summary>
     private const string TwoErrors = "a = 1\nb = @\nc = 3\nd = @\n";
+
+    /// <summary>
+    /// Where each comment of <see cref="Commented" /> stands. One on a line of its own belongs to what follows it, and
+    /// one at the end of a line to what precedes it there, each given without its white space.
+    /// </summary>
+    private static readonly (string Comment, string Place, string Neighbor, bool OwnLine)[] s_comments =
+    [
+        ("# c01", "Above the first key of the document", "first=1", true),
+        ("# c02", "Above a later key", "second=2", true),
+        ("# c03", "After a value", "second=2", false),
+        ("# c04", "Above an array element", "31", true),
+        ("# c05", "After an array element", "32", false),
+        ("# c06", "Above a `[table]` header", "[server]", true),
+        ("# c07", "After a `[table]` header", "[server]", false),
+        ("# c08", "Above the first key of a `[table]`", "host=4", true),
+        ("# c09", "Above a later key of a `[table]`", "port=5", true),
+        ("# c10", "Above the first `[[table]]` header", "[[step]]id=6", true),
+        ("# c11", "After a `[[table]]` header", "[[step]]", false),
+        ("# c12", "Above the first key of a `[[table]]`", "id=6", true),
+        ("# c13", "Above a later `[[table]]` header", "[[step]]id=7", true),
+        ("# c14", "At the end of the document", "", true),
+    ];
 
     /// <summary>The mappers' round trips, in the order of <see cref="TomlLibrary.All" /> less Tommy, which has no mapper.</summary>
     private static readonly string[] s_mappers = ["Bodu", "Tomlyn", "Nett", "Tomlet", "CsToml"];
@@ -90,6 +115,7 @@ internal static class FeatureReport
     public static void Run()
     {
         ReportRewrites();
+        ReportComments();
         ReportErrors();
         ReportDepth();
         ReportTypes();
@@ -126,7 +152,7 @@ internal static class FeatureReport
         Console.WriteLine("## Read and write back\n\n| Library | Comments kept (of 5) | Order kept | Byte for byte |\n|---|---:|---|---|");
         byte[] utf8 = Encoding.UTF8.GetBytes(Formatted);
         var written = new StringBuilder();
-        foreach ((string name, Func<byte[], string> rewrite) in TomlLibrary.All.Select(library => (library.Name, (Func<byte[], string>)(bytes => library.Write(library.Load(bytes, false))))).Append(("Tomlyn, metadata store", RewriteTomlynWithMetadata)).Append(("Tomlyn, syntax tree", bytes => Tomlyn.Parsing.SyntaxParser.Parse(Encoding.UTF8.GetString(bytes)).ToString()!)))
+        foreach ((string name, Func<byte[], string> rewrite) in Rewriters())
         {
             string output = rewrite(utf8);
             int comments = ((string[])["# Heading comment", "# trailing comment", "# table comment", "# before port", "# first"]).Count(output.Contains);
@@ -137,6 +163,62 @@ internal static class FeatureReport
 
         Console.WriteLine($"\n```text\n{written}```\n");
     }
+
+    /// <summary>
+    /// Prints where each comment of <see cref="Commented" /> stands after each document model has read and written it.
+    /// </summary>
+    private static void ReportComments()
+    {
+        (string Name, string Output)[] outputs = [.. Rewriters().Select(item => (item.Name, item.Rewrite(Encoding.UTF8.GetBytes(Commented))))];
+        Console.WriteLine("## Where each comment goes\n");
+        Console.WriteLine($"| Comment | {string.Join(" | ", outputs.Select(item => item.Name))} |\n|---|{string.Concat(outputs.Select(_ => "---|"))}");
+        foreach ((string comment, string place, string neighbor, bool ownLine) in s_comments)
+            Console.WriteLine($"| {place} | {string.Join(" | ", outputs.Select(item => FindComment(item.Output, comment, neighbor, ownLine)))} |");
+
+        Console.WriteLine($"\n```text\n{string.Join('\n', outputs.Select(item => $"--- {item.Name}\n{item.Output}"))}```\n");
+    }
+
+    /// <summary>
+    /// Determines whether a comment is still in a document, and still beside what it was written beside.
+    /// </summary>
+    /// <param name="output">The document written.</param>
+    /// <param name="comment">The comment.</param>
+    /// <param name="neighbor">
+    /// What the comment stood beside, without white space; empty for the end of the document.
+    /// </param>
+    /// <param name="ownLine"><see langword="true" /> when the comment had a line of its own.</param>
+    /// <returns>"kept", "moved" or "lost".</returns>
+    private static string FindComment(string output, string comment, string neighbor, bool ownLine)
+    {
+        int start = output.IndexOf(comment, StringComparison.Ordinal);
+        if (start < 0)
+            return "lost";
+
+        string before = Compact(output[(output.LastIndexOf('\n', start) + 1)..start]);
+        string after = Compact(output[start..]);
+        bool kept = ownLine
+            ? before.Length == 0 && (neighbor.Length == 0 ? after.Length == 0 : after.StartsWith(neighbor, StringComparison.Ordinal))
+            : before.Contains(neighbor, StringComparison.Ordinal);
+        return kept ? "kept" : "moved";
+    }
+
+    /// <summary>
+    /// Removes the comments and the white space of part of a document.
+    /// </summary>
+    /// <param name="text">The text, which holds no number sign but those that start a comment.</param>
+    /// <returns>What is left.</returns>
+    private static string Compact(string text) =>
+        string.Concat(text.Split('\n').Select(line => line.Split('#')[0]).SelectMany(line => line).Where(character => !char.IsWhiteSpace(character)));
+
+    /// <summary>
+    /// Lists the ways of reading a document into a model and writing it back.
+    /// </summary>
+    /// <returns>Each way's name and the function that rewrites a document's UTF-8 bytes.</returns>
+    private static IEnumerable<(string Name, Func<byte[], string> Rewrite)> Rewriters() =>
+        TomlLibrary.All
+            .Select(library => (library.Name, (Func<byte[], string>)(bytes => library.Write(library.Load(bytes, false)))))
+            .Append(("Tomlyn, metadata store", RewriteTomlynWithMetadata))
+            .Append(("Tomlyn, syntax tree", bytes => Tomlyn.Parsing.SyntaxParser.Parse(Encoding.UTF8.GetString(bytes)).ToString()!));
 
     /// <summary>
     /// Prints how each library reports a document with two errors.
