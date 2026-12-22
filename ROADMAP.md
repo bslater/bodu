@@ -706,10 +706,19 @@ valid and 505 invalid cases (pinned in its `provenance.json`), and, for
 1.3.0, against 1,119 release-note fix rows from nine TOML projects
 (`corpus/toml/`).
 
-- **Feature-complete for the grammar.** The remaining work is polish -
-  benchmark the emitter's allocation profile against `Tomlyn`, and keep
-  the vendored corpus current with upstream `toml-test`, whose
+- **Feature-complete for the grammar.** The remaining work on it is to
+  keep the vendored corpus current with upstream `toml-test`, whose
   `provenance.json` does not yet record the upstream commit.
+- **Measured against the other TOML libraries (2026-12-22).**
+  `Bodu.Text.Toml/docs/toml-library-comparison.md` compares features,
+  conformance and speed with Tomlyn, Nett, Tomlet, Tommy, Carbon.Toml and
+  CsToml, and `Bodu.Text.Toml/bench` reproduces it. The gaps it names:
+  comments are lost on a round trip, there is no source generator, the
+  layout of the output cannot be chosen, `TomlNode.Parse` reads TOML 1.0
+  only, and writing a `TomlNode` buffers each array of tables as a second
+  tree, which makes it slower than Tomlyn and CsToml. The document
+  describes three changes to the last of these, measured on a copy of the
+  tree, that put it ahead of both on all but small documents.
 - **Enum and integer conversion is stricter (1.3.0).** An integer that
   does not fit its enum or integer member is a serialization error
   rather than a narrowed value, and a string enum converter created with
