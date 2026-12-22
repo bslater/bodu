@@ -12,6 +12,7 @@ using Bodu.Test.Diagnostics;
 using Bodu.Text.Toml.Document;
 using Bodu.Text.Toml.Nodes;
 using Bodu.Text.Toml.Reader;
+using Bodu.Text.Toml.Writer;
 
 namespace Bodu.Text.Toml;
 
@@ -229,6 +230,40 @@ public sealed class TomlAllocationTests
         long allocated = Measure(() => { _ = node.ToUtf8Bytes(); });
 
         AssertWithinBaseline(allocated, bytes.Length, multiple: 32);
+    }
+
+    /// <summary>
+    /// Verifies that writing a <see cref="TomlNode" /> tree to a new writer allocates nothing for each row of an array
+    /// of tables, so that a document is rendered as it is written rather than buffered as a second tree.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TomlNode_WhenWritingArrayOfTablesToAWriter_ShouldNotAllocatePerRow()
+    {
+        var output = new ArrayBufferWriter<byte>(1 << 20);
+
+        AssertWritesRowsWithoutAllocating(node =>
+        {
+            output.ResetWrittenCount();
+            node.WriteTo(new Utf8TomlWriter(output));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that serializing a <see cref="TomlNode" /> tree allocates nothing for each row of an array of tables,
+    /// so that the array is written as its rows arrive rather than buffered until it ends.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TomlSerializer_WhenSerializingNodeWithArrayOfTables_ShouldNotAllocatePerRow()
+    {
+        var output = new ArrayBufferWriter<byte>(1 << 20);
+
+        AssertWritesRowsWithoutAllocating(node =>
+        {
+            output.ResetWrittenCount();
+            TomlSerializer.Serialize(output, node);
+        });
     }
 
     /// <summary>
@@ -495,6 +530,21 @@ public sealed class TomlAllocationTests
     {
         long limit = (long)inputLength * multiple;
         Assert.IsLessThan(limit, allocated, $"The operation allocated {allocated} bytes for a {inputLength}-byte input, exceeding the recorded baseline of {limit} bytes ({multiple}x).");
+    }
+
+    /// <summary>
+    /// Asserts that writing a tree of 410 rows of an array of tables allocates as much as writing one of 10.
+    /// </summary>
+    /// <param name="write">The write to measure.</param>
+    private static void AssertWritesRowsWithoutAllocating(Action<TomlNode> write)
+    {
+        TomlNode fewRows = TomlNode.Parse(BuildItemsKeysDocument(10))!;
+        TomlNode manyRows = TomlNode.Parse(BuildItemsKeysDocument(410))!;
+
+        long few = MeasureMinimum(() => write(fewRows));
+        long many = MeasureMinimum(() => write(manyRows));
+
+        Assert.IsLessThan(1_024, many - few, $"Writing 400 more rows allocated {many - few} bytes; a row should not allocate.");
     }
 
     /// <summary>
