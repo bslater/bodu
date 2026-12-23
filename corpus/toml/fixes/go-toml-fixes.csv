@@ -1,5 +1,5 @@
 # library: go-toml -- https://github.com/pelletier/go-toml
-# releases: GitHub Releases https://github.com/pelletier/go-toml/releases?page=1 to ?page=6 (read 2026-10-08 with WebFetch; v0.2.1 to v2.4.3, the v1 and v2 lines), with the release pages of v1.8.0, v1.9.5 and latest; each entry's commit and regression test read in a blobless clone at 686c980c47581bf19b6119b60e9a59f2aed04170
+# releases: GitHub Releases https://github.com/pelletier/go-toml/releases?page=1 to ?page=6 (read 2026-12-23 with WebFetch; v0.2.1 to v2.4.3, the v1 and v2 lines), with the release pages of v1.8.0, v1.9.5 and latest; each entry's commit and regression test read in a blobless clone at 686c980c47581bf19b6119b60e9a59f2aed04170
 # licence: MIT
 # note: catalogued are the release-note entries that fix a defect or address an issue, including the v1.8.0 What's new entries PR #378 and PR #402, which correct how documents are read; new features, TOML-version support, performance, documentation and packaging changes are not, nor the summary lines 'Countless bugs have been fixed' (v2.0.0) and 'Lots of small bug fixes on the encoder' (v2.0.0-beta.8), which name no fix
 # note: the rolling pre-release 'latest' repeats PR #608, catalogued once under v1.9.5; fix commits on the default branch after v2.4.3 (#1111, #1113, #1114) are in no release notes yet and are not catalogued

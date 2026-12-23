@@ -263,4 +263,40 @@ public sealed partial class TomlDocumentReaderTests
         Assert.AreEqual(1.5, read);
         Assert.AreEqual("a = 1.5\n", Encoding.UTF8.GetString(buffer.WrittenSpan));
     }
+
+    /// <summary>
+    /// Verifies that a byte order mark at the start of the document counts toward an error's byte offset but not toward
+    /// its column.
+    /// </summary>
+    [TestMethod]
+    public void Ctor_WhenDocumentStartsWithByteOrderMark_ShouldNotCountItInTheColumn()
+    {
+        TomlFormatException afterValue = Assert.ThrowsExactly<TomlFormatException>(() =>
+        {
+            _ = Create("\uFEFFa = 1 x");
+        });
+        TomlFormatException atStart = Assert.ThrowsExactly<TomlFormatException>(() =>
+        {
+            _ = Create("\uFEFF= 1");
+        });
+
+        Assert.AreEqual((1, 7, 9), (afterValue.LineNumber, afterValue.ColumnNumber, afterValue.Offset));
+        Assert.AreEqual((1, 1, 3), (atStart.LineNumber, atStart.ColumnNumber, atStart.Offset));
+    }
+
+    /// <summary>
+    /// Verifies that a syntax error is reported where it is even when invalid UTF-8 follows it.
+    /// </summary>
+    [TestMethod]
+    public void Ctor_WhenErrorPrecedesInvalidUtf8_ShouldReportTheEarlierError()
+    {
+        byte[] toml = [.. "a = 1 x\nb = \""u8, 0xC3, .. "(\"\n"u8];
+
+        TomlFormatException ex = Assert.ThrowsExactly<TomlFormatException>(() =>
+        {
+            _ = new TomlDocumentReader(toml);
+        });
+
+        Assert.AreEqual((1, 7, 6), (ex.LineNumber, ex.ColumnNumber, ex.Offset));
+    }
 }

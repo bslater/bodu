@@ -14,21 +14,21 @@ catalogued.
 | Library | Repository | Language | Read | Versions | Licence |
 |---|---|---|---|---|---|
 | `tomli` | https://github.com/hukkin/tomli | Python | `CHANGELOG.md` at `43a86ade8b` | 0.1.0 to 2.5.0 | MIT |
-| `tomllib` | https://github.com/python/cpython | Python | `Misc/NEWS.d` at `cdfdf7bb73`, and `git log --grep=tomllib` | 3.11.0a7 to 3.15.0b1 | PSF-2.0 |
-| `toml` | https://github.com/toml-rs/toml | Rust | `crates/toml/CHANGELOG.md` at `f72038c250`; before 0.5.8, the commit history | 0.1.0 to 1.1.7 | MIT OR Apache-2.0 |
-| `toml_edit` | https://github.com/toml-rs/toml | Rust | `crates/toml_edit/CHANGELOG.md` at `f72038c250` | 0.2.0 to 0.25.16 | MIT OR Apache-2.0 |
-| `toml_datetime` | https://github.com/toml-rs/toml | Rust | `crates/toml_datetime/CHANGELOG.md` at `f72038c250` | 0.5.0 to 1.1.2 | MIT OR Apache-2.0 |
-| `toml_parser` | https://github.com/toml-rs/toml | Rust | `crates/toml_parser/CHANGELOG.md` at `f72038c250` | 1.0.0 to 1.1.4 | MIT OR Apache-2.0 |
-| `toml_writer` | https://github.com/toml-rs/toml | Rust | `crates/toml_writer/CHANGELOG.md` at `f72038c250` | 0.1.0 to 1.1.3 | MIT OR Apache-2.0 |
-| `serde_spanned` | https://github.com/toml-rs/toml | Rust | `crates/serde_spanned/CHANGELOG.md` at `f72038c250` | 0.6.0 to 1.1.2 | MIT OR Apache-2.0 |
+| `tomllib` | https://github.com/python/cpython | Python | `Misc/NEWS.d` at `685037b25d`, and `git log --grep=tomllib` | 3.11.0a7 to 3.16.0a3 | PSF-2.0 |
+| `toml` | https://github.com/toml-rs/toml | Rust | `crates/toml/CHANGELOG.md` at `4e78d0dd50`; before 0.5.8, the commit history | 0.1.0 to 1.2.3 | MIT OR Apache-2.0 |
+| `toml_edit` | https://github.com/toml-rs/toml | Rust | `crates/toml_edit/CHANGELOG.md` at `4e78d0dd50` | 0.2.0 to 0.25.22 | MIT OR Apache-2.0 |
+| `toml_datetime` | https://github.com/toml-rs/toml | Rust | `crates/toml_datetime/CHANGELOG.md` at `4e78d0dd50` | 0.5.0 to 1.1.3 | MIT OR Apache-2.0 |
+| `toml_parser` | https://github.com/toml-rs/toml | Rust | `crates/toml_parser/CHANGELOG.md` at `4e78d0dd50` | 1.0.0 to 1.1.7 | MIT OR Apache-2.0 |
+| `toml_writer` | https://github.com/toml-rs/toml | Rust | `crates/toml_writer/CHANGELOG.md` at `4e78d0dd50` | 0.1.0 to 1.2.0 | MIT OR Apache-2.0 |
+| `serde_spanned` | https://github.com/toml-rs/toml | Rust | `crates/serde_spanned/CHANGELOG.md` at `4e78d0dd50` | 0.6.0 to 1.1.3 | MIT OR Apache-2.0 |
 | `burntsushi` | https://github.com/BurntSushi/toml | Go | GitHub Releases, pages 1 and 2; the commit history from v0.1.0 to v0.3.1, which have no notes | v0.1.0 to v1.6.0 | MIT |
 | `go-toml` | https://github.com/pelletier/go-toml | Go | GitHub Releases, pages 1 to 6, the v1 and v2 lines | v0.2.1 to v2.4.3 | MIT |
-| `tomlyn` | https://github.com/xoofx/Tomlyn | C# | the historical `changelog.md` at `b8b60d2c32`, and GitHub Releases, pages 1 to 6 | 0.1.1 to 2.10.1 | BSD-2-Clause |
-| `tomlet` | https://github.com/SamboyCoding/Tomlet | C# | `CHANGELOG.md` at `723cdfd25b` (the project publishes no GitHub Releases) | 1.0.0 to 6.2.0 | MIT |
-| `smol-toml` | https://github.com/squirrelchat/smol-toml | JavaScript | GitHub Releases, pages 1 to 3, and the advisories they cite | v1.0.0 to v1.9.0 | BSD-3-Clause |
-| `tomlplusplus` | https://github.com/marzer/tomlplusplus | C++ | the Fixes sections of `CHANGELOG.md` at `1e8829b793`, Unreleased included | v0.2.0 to v3.4.0 | MIT |
+| `tomlyn` | https://github.com/xoofx/Tomlyn | C# | the historical `changelog.md` at `b8b60d2c32`, and GitHub Releases, pages 1 to 6 | 0.1.1 to 2.11.6 | BSD-2-Clause |
+| `tomlet` | https://github.com/SamboyCoding/Tomlet | C# | `CHANGELOG.md` at `2bc983ba4b` (the project publishes no GitHub Releases) | 1.0.0 to 7.0.0 | MIT |
+| `smol-toml` | https://github.com/squirrelchat/smol-toml | JavaScript | GitHub Releases, pages 1 to 3, and the advisories they cite | v1.0.0 to v1.9.1 | BSD-3-Clause |
+| `tomlplusplus` | https://github.com/marzer/tomlplusplus | C++ | the Fixes sections of `CHANGELOG.md` at `5b86d1a82b` | v0.2.0 to v3.5.2 | MIT |
 
-The GitHub Releases listings were read on 2026-10-08. The SHA-256 of every changelog read is in its file's header.
+Every source was read on 2026-12-23. The SHA-256 of every changelog read is in its file's header.
 Each fix's scenario was then found in its commit or pull request, usually as the regression test it added, read from
 a blobless clone (`git show`); where a fix added no test, the issue it closes or the commit itself gave the scenario.
 
@@ -49,52 +49,54 @@ the remaining cases:
   the same repository and both lines are one file; Tomlyn 1.0 is a redesign and its notes are catalogued like any
   other release's.
 * **The toml-rs crates share one parser and writer.** A fix in several crates' changelogs is listed in each crate's
-  file, as its notes list it, and counted once below: 36 fixes appear in more than one crate, 48 listings in all.
+  file, as its notes list it, and counted once below: 38 fixes appear in more than one crate,
+  with 52 extra listings.
 * **Shared test suites are one lineage.** Many fixes in many libraries are toml-test cases that started to pass. A
   row restating a toml-test case cites it; two libraries fixing the same toml-test case are one piece of evidence.
 
-Unreleased fixes are catalogued only where a changelog lists them (`tomlplusplus`'s Unreleased section, version
-`unreleased`). Fix commits that no release note lists yet (go-toml #1111, #1113 and #1114; Tomlyn #135;
-tomlplusplus #242, #301 and #302) are not catalogued, and the headers say so. Neither are the fixes listed for a
-library's first release (Tomlyn 0.1.0), since no earlier release had the defect.
+Fix commits that no release note lists yet (go-toml #1111, #1113 and #1114; smol-toml #76) are not catalogued, and
+the headers say so. Neither are the fixes listed for a library's first release (Tomlyn 0.1.0), since no earlier
+release had the defect.
 
 ## Classes
 
 | Class | Rows | Meaning |
 |---|---:|---|
-| `applies` | 714 | The row carries the fix's scenario and runs: Bodu must do what the fix established |
-| `dialect` | 57 | The row runs, asserting Bodu's documented behaviour where it deliberately differs; `reason` cites the Bodu document or the TOML specification section |
-| `n/a` | 345 | The fix concerns an API Bodu does not have, the library's language or runtime, a platform, packaging, performance only, or exception message text; `reason` says which |
+| `applies` | 962 | The row carries the fix's scenario and runs: Bodu must do what the fix established |
+| `dialect` | 64 | The row runs, asserting Bodu's documented behaviour where it deliberately differs; `reason` cites the Bodu document or the TOML specification section |
+| `n/a` | 416 | The fix concerns an API Bodu does not have, the library's language or runtime, a platform, packaging, performance only, or exception message text; `reason` says which |
 | `unknown` | 3 | No scenario could be found; `reason` names what was read |
 
-That is 797 fix listings, 749 distinct fixes, in 1,119 rows.
+That is 934 fix listings, 882 distinct fixes, in 1,445 rows.
 
 | Library | Fixes | Rows | applies | dialect | n/a | unknown |
 |---|---:|---:|---:|---:|---:|---:|
 | tomli | 27 | 61 | 47 | 6 | 8 | 0 |
 | tomllib | 2 | 2 | 0 | 0 | 2 | 0 |
-| toml | 115 | 161 | 118 | 13 | 28 | 2 |
-| toml_edit | 104 | 130 | 69 | 10 | 51 | 0 |
+| toml | 118 | 173 | 129 | 14 | 28 | 2 |
+| toml_edit | 107 | 143 | 85 | 11 | 47 | 0 |
 | toml_datetime | 8 | 18 | 12 | 3 | 3 | 0 |
-| toml_parser | 15 | 19 | 12 | 0 | 7 | 0 |
+| toml_parser | 18 | 30 | 21 | 1 | 8 | 0 |
 | toml_writer | 1 | 2 | 2 | 0 | 0 | 0 |
 | serde_spanned | 1 | 1 | 0 | 0 | 1 | 0 |
 | burntsushi | 64 | 103 | 73 | 4 | 26 | 0 |
-| go-toml | 183 | 273 | 192 | 10 | 71 | 0 |
-| tomlyn | 72 | 86 | 50 | 4 | 31 | 1 |
-| tomlet | 43 | 54 | 43 | 1 | 10 | 0 |
-| smol-toml | 34 | 64 | 49 | 4 | 11 | 0 |
-| tomlplusplus | 128 | 145 | 47 | 2 | 96 | 0 |
-| **Total** | **797** | **1,119** | **714** | **57** | **345** | **3** |
+| go-toml | 183 | 273 | 197 | 10 | 66 | 0 |
+| tomlyn | 93 | 166 | 128 | 5 | 32 | 1 |
+| tomlet | 53 | 116 | 103 | 1 | 12 | 0 |
+| smol-toml | 35 | 67 | 52 | 4 | 11 | 0 |
+| tomlplusplus | 224 | 290 | 113 | 5 | 172 | 0 |
+| **Total** | **934** | **1,445** | **962** | **64** | **416** | **3** |
 
 Some kinds of fix are classed the same way throughout:
 
 * **Exception message wording** is `n/a`: the input was rejected before and after the fix. An **error position**
   that Bodu also reports is a `unit` row: `TomlFormatException.LineNumber`, `ColumnNumber` and the byte-true
   `Offset`, and `TomlSerializationException.LineNumber`, `ColumnNumber` and `Path`.
-* **Format-preserving editing** (comments, whitespace, the radix or quoting an integer or string was written in) is
-  `n/a`: Bodu keeps no trivia and writes one normalized layout. So is a writer's **layout choice** (blank lines,
-  indentation, line wrapping) where the fix changes no data.
+* **Comments** are kept by a node tree parsed with `TomlNodeOptions.PreserveComments`, so a fix about a comment that
+  was lost, moved or repeated is a `roundtrip` row with the option `PreserveComments=True`, or a `unit` row.
+* **Format-preserving editing** beyond comments (whitespace, the radix or quoting an integer or string was written
+  in) is `n/a`: Bodu writes one normalized layout. So is a writer's **layout choice** (blank lines, indentation, line
+  wrapping) where the fix changes no data.
 * **Language specifics** are `n/a`: Go struct tags, embedded structs and pointers; C++ compilers, linkage, memory
   safety and the exceptions-disabled mode; JavaScript numbers beyond 2^53 and Temporal objects; Python versions.
   Where Bodu's serializer has the same concern (a type mismatch, an ignored member, a null value, a recursive model),
@@ -129,6 +131,7 @@ the field (`"a\\nb"` in the CSV is the JSON string `a\nb`).
 | Option | Maps to | Values |
 |---|---|---|
 | `SpecVersion` | `TomlReaderOptions.SpecVersion` and `TomlDocumentOptions.SpecVersion` | `V1_0` (Bodu's default, used when the option is absent) or `V1_1` |
+| `PreserveComments` | `TomlNodeOptions.PreserveComments`; `roundtrip` rows only | `True`, or absent |
 | `MaxDepth` | the reader, document and writer `MaxDepth` | an integer; no row needs it today |
 
 `TomlWriterOptions.SpecVersion` is not mapped: the writer always emits text valid under both versions
@@ -155,16 +158,18 @@ and that each `unit` row names a test that exists.
 * **`write`** builds the tagged JSON with `Utf8TomlWriter` calls (`WriteStartTable`, `WritePropertyName`, the typed
   `Write*` methods, `WriteStartArray`) in the JSON's own order, and compares the bytes written with `expected`.
 * **`roundtrip`** reads `input` with `TomlDocument.Parse`, writes `RootElement.WriteTo(Utf8TomlWriter)`, reads that
-  again, and compares the two readings; a non-empty `expected` must also equal the text written.
+  again, and compares the two readings; a non-empty `expected` must also equal the text written. With
+  `PreserveComments=True` it goes through `TomlNode.Parse` and `TomlNode.WriteTo` instead, and every comment in
+  `input` must also be in the text written.
 * Each row has a 10-second timeout, so a parser that loops forever fails rather than hangs, and the nesting rows
   (up to 10,001 levels) check that Bodu rejects deep input cleanly instead of overflowing the stack.
 
-Of the 1,119 rows, 690 run this way, and 81 are `unit` rows that describe a typed test. The `n/a` and `unknown`
+Of the 1,445 rows, 920 run this way, and 106 are `unit` rows that describe a typed test. The `n/a` and `unknown`
 rows run nothing but keep the record.
 
 ## What the catalogue found
 
-**All 690 runnable rows pass**, and so do the typed tests the 81 `unit` rows name. The first run against Bodu found
+**All 920 runnable rows pass**, and so do the typed tests the 106 `unit` rows name. The first run against Bodu found
 these defects, each fixed test first:
 
 - **#826 and #827** (fixed by #830). `[Include]` on a property with no public accessor was ignored (Tomlyn 2.4.0 #121),

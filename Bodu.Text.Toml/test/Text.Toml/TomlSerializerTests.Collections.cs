@@ -1246,4 +1246,65 @@ public partial class TomlSerializerTests
         public override void Write(Utf8TomlWriter writer, TomlMisreadInner value, TomlSerializerOptions options) =>
             writer.WriteInteger(0);
     }
+
+    /// <summary>
+    /// Verifies that the tables of an array whose headers are apart, with another table's between them, are read into
+    /// one collection in order, each with its sub-tables, at the root and below it.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenArrayOfTablesIsReopened_ShouldAppendToTheSameCollection()
+    {
+        ReopenedArraysModel model = TomlSerializer.Deserialize<ReopenedArraysModel>(
+            "[[file]]\nn = 1\n[[dir]]\nn = 2\n[[file]]\nn = 3\n[file.meta]\nm = 7\n" +
+            "[[inner.file]]\nn = 4\n[inner.other]\nn = 5\n[[inner.file]]\nn = 6\n")!;
+
+        CollectionAssert.AreEqual(new[] { 1, 3 }, model.File!.Select(item => item.N).ToArray());
+        CollectionAssert.AreEqual(new[] { 2 }, model.Dir!.Select(item => item.N).ToArray());
+        Assert.IsNull(model.File![0].Meta);
+        Assert.AreEqual(7, model.File[1].Meta!["m"]);
+        CollectionAssert.AreEqual(new[] { 4, 6 }, model.Inner!.File!.Select(item => item.N).ToArray());
+        Assert.AreEqual(5, model.Inner.Other!.N);
+    }
+
+    /// <summary>
+    /// A model with arrays of tables, and a table with one of its own.
+    /// </summary>
+    private sealed class ReopenedArraysModel
+    {
+        /// <summary>Gets or sets the tables read into a list.</summary>
+        /// <value>The tables; <see langword="null" /> by default.</value>
+        [PropertyName("file")]
+        public List<ReopenedArrayItem>? File { get; set; }
+
+        /// <summary>Gets or sets the tables read into an array.</summary>
+        /// <value>The tables; <see langword="null" /> by default.</value>
+        [PropertyName("dir")]
+        public ReopenedArrayItem[]? Dir { get; set; }
+
+        /// <summary>Gets or sets the table with an array of its own.</summary>
+        /// <value>The table; <see langword="null" /> by default.</value>
+        [PropertyName("inner")]
+        public ReopenedArraysModel? Inner { get; set; }
+
+        /// <summary>Gets or sets the table between the array's.</summary>
+        /// <value>The table; <see langword="null" /> by default.</value>
+        [PropertyName("other")]
+        public ReopenedArrayItem? Other { get; set; }
+    }
+
+    /// <summary>
+    /// A table of an array of tables.
+    /// </summary>
+    private sealed class ReopenedArrayItem
+    {
+        /// <summary>Gets or sets the number that identifies the table.</summary>
+        /// <value>The number.</value>
+        [PropertyName("n")]
+        public int N { get; set; }
+
+        /// <summary>Gets or sets the sub-table.</summary>
+        /// <value>The entries; <see langword="null" /> when the table has no sub-table.</value>
+        [PropertyName("meta")]
+        public Dictionary<string, int>? Meta { get; set; }
+    }
 }

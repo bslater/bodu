@@ -1,9 +1,12 @@
 # library: smol-toml -- https://github.com/squirrelchat/smol-toml
-# releases: GitHub Releases https://github.com/squirrelchat/smol-toml/releases?page=1 to ?page=3 (read 2026-10-08 with WebFetch; v1.0.0 to v1.9.0), with the security advisories GHSA-7w5x-hrqm-74c2 and GHSA-r4xh-jqrq-34v2 they cite; each entry's commit and test read in a blobless clone at 6f9739a5ab481f57c3112024bc4947534b580b58
+# releases: GitHub Releases https://github.com/squirrelchat/smol-toml/releases?page=1 to ?page=3 (read 2026-12-23 with WebFetch; v1.0.0 to v1.9.1), with the security advisories GHSA-7w5x-hrqm-74c2 and GHSA-r4xh-jqrq-34v2 they cite; each entry's commit and test read in a blobless clone at 74d293106d63bbeab0cf3a34b60ed82460c7a532
 # licence: BSD-3-Clause
-# note: catalogued are the entries that fix a defect or address an issue, security advisories included; new features (stringify, TOML 1.1.0, BigInt and Temporal support), performance work, refactors and packaging changes are not, except packaging fixes that reached published packages, which are n/a rows
+# note: catalogued are the entries that fix a defect or address an issue, security advisories included; new features (stringify, TOML 1.1.0, BigInt and Temporal support), performance work, refactors and packaging changes are not, except packaging fixes that reached published packages, which are n/a rows; commits after v1.9.1 (such as 74d2931, #76) are in no release notes and are not catalogued
 # note: JavaScript-specific behaviour (numbers beyond 2^53, prototype pollution, Temporal objects, TypeScript declarations, bundlers) is n/a
 library,version,reference,summary,class,case,kind,options,input,expected,expectation,reason
+smol-toml,v1.9.1,#69,Reject an invalid extra exponent sign (#69),applies,1,reject,,a = 3e++20,TomlFormatException,upstream,extract.test.ts rejects invalid floats (86c7613): an exponent takes one sign
+smol-toml,v1.9.1,#69,Reject an invalid extra exponent sign (#69),applies,2,reject,,a = 3e+,TomlFormatException,upstream,extract.test.ts (69aa050): a sign without a digit is not an exponent
+smol-toml,v1.9.1,#69,Reject an invalid extra exponent sign (#69),applies,3,reject,,a = 3e+-20,TomlFormatException,derived,the same for two different signs
 smol-toml,v1.9.0,99102aa57f,GHSA-r4xh-jqrq-34v2: replace the key parsing that rescanned to the end of the document on every line,n/a,,,,,,,performance only: parse time quadratic in the number of keys (CWE-407); every document is read the same before and after the fix
 smol-toml,v1.9.0,7b6029595a,Throw for Temporal objects that TOML cannot represent instead of writing a bogus value,n/a,,,,,,,the library's language: JavaScript Temporal objects
 smol-toml,v1.9.0,f78d549690,Accept and ignore a UTF-8 byte order mark,applies,,parse,,\u{FEFF}a = 1\n,"{""a"":{""type"":""integer"",""value"":""1""}}",upstream,f78d549: a byte order mark before the document is skipped

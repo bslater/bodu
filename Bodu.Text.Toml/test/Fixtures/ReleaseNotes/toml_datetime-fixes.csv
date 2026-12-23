@@ -1,5 +1,5 @@
 # library: toml_datetime -- https://github.com/toml-rs/toml (crates/toml_datetime)
-# releases: crates/toml_datetime/CHANGELOG.md at f72038c2508112dfaaedb227a511f91bf9b2015c (SHA-256 b6be00d3ea89fa20081c3483c9a4a337392eeb265495603ed4310a7f2ce17013), 0.5.0 to 1.1.2
+# releases: crates/toml_datetime/CHANGELOG.md at 4e78d0dd506df435fd16f08224f5d4d746c79b25 (SHA-256 9ffdf2b9a632115b1df0cb44fc83eebeac6b4cbb6e32acdaea6a53b83916b46c), 0.5.0 to 1.1.3
 # licence: MIT OR Apache-2.0
 # note: catalogued are the Fixes entries; features, compatibility notes and documentation are not. The crate holds the date-time type the toml and toml_edit parsers fill, so its fixes are shared with those crates' files and counted once in the README
 library,version,reference,summary,class,case,kind,options,input,expected,expectation,reason
