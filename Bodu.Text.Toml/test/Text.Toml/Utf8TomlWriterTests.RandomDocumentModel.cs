@@ -57,6 +57,12 @@ public sealed partial class Utf8TomlWriterTests
         }
 
         /// <summary>
+        /// Gets a value indicating whether the root table has closed.
+        /// </summary>
+        /// <value><see langword="true" /> when the document is complete; otherwise, <see langword="false" />.</value>
+        internal bool IsComplete => _complete;
+
+        /// <summary>
         /// Chooses the next operation.
         /// </summary>
         /// <returns>The operation.</returns>

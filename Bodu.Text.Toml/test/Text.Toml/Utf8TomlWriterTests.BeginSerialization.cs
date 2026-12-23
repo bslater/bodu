@@ -8,6 +8,8 @@ using System.Buffers;
 using System.Globalization;
 using System.Text;
 using Bodu.Test.Kat;
+using Bodu.Text.Toml.Nodes;
+using Bodu.Text.Toml.Reader;
 using Bodu.Text.Toml.Serialization;
 using Bodu.Text.Toml.Writer;
 
@@ -244,6 +246,24 @@ public sealed partial class Utf8TomlWriterTests
     [TestCategory("Regression")]
     public void BeginSerialization_WhenManyRandomDocumentsAreWritten_ShouldMatchTheBufferedWriter() =>
         AssertRandomDocumentsMatch(RandomDocumentCount, RegressionRandomDocumentCount);
+
+    /// <summary>
+    /// Verifies that seeded random documents with comments at random places come out the same from a writer that renders
+    /// them and from one that buffers them, hold every comment written, and hold the values the same documents hold
+    /// without the comments.
+    /// </summary>
+    [TestMethod]
+    public void BeginSerialization_WhenRandomDocumentsHoldComments_ShouldMatchTheBufferedWriterAndLoseNone() =>
+        AssertRandomCommentsMatch(0, RandomDocumentCount);
+
+    /// <summary>
+    /// Verifies, over many more seeded random documents with comments at random places, that both writers write the same
+    /// documents, with every comment and unchanged values.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void BeginSerialization_WhenManyRandomDocumentsHoldComments_ShouldMatchTheBufferedWriterAndLoseNone() =>
+        AssertRandomCommentsMatch(RandomDocumentCount, RegressionRandomDocumentCount);
 
     /// <summary>
     /// Verifies that a rendering writer whose document fails before the root table closes leaves the destination as it
@@ -518,10 +538,95 @@ public sealed partial class Utf8TomlWriterTests
     }
 
     /// <summary>
+    /// Asserts that a run of seeded random documents with comments gives the same transcript from a rendering writer as
+    /// from a buffering one, that each document holds the comments written to it and no other, and that its values are
+    /// those of the same document written without them.
+    /// </summary>
+    /// <param name="firstSeed">The first seed.</param>
+    /// <param name="count">The number of documents.</param>
+    private static void AssertRandomCommentsMatch(int firstSeed, int count)
+    {
+        int documents = 0;
+        for (int seed = firstSeed; seed < firstSeed + count; seed++)
+        {
+            var comments = new List<string>();
+            List<string> buffered = WriteRandomDocument(seed, render: false, comments, firstDocumentOnly: true);
+            List<string> rendered = WriteRandomDocument(seed, render: true, [], firstDocumentOnly: true);
+            Assert.AreEqual(string.Join('\n', buffered), string.Join('\n', rendered), $"Seed {seed}: the writers differ.");
+
+            byte[] document = Convert.FromHexString(buffered[^3]["bytes ".Length..]);
+            byte[] plain = Convert.FromHexString(WriteRandomDocument(seed, render: false, firstDocumentOnly: true)[^3]["bytes ".Length..]);
+            if (document.Length == 0 && comments.Count == 0)
+                continue;
+
+            documents++;
+            List<string> found = [];
+            var reader = new Utf8TomlReader(document);
+            while (reader.Read())
+            {
+                if (reader.TokenType == TomlTokenType.Comment)
+                    found.Add(reader.GetComment());
+            }
+
+            comments.Sort(StringComparer.Ordinal);
+            found.Sort(StringComparer.Ordinal);
+            Assert.AreEqual(string.Join('\n', comments), string.Join('\n', found), $"Seed {seed}: the comments differ.");
+            Assert.IsTrue(TomlNode.DeepEquals(TomlNode.Parse(plain), TomlNode.Parse(document)), $"Seed {seed}: the values differ.");
+        }
+
+        Assert.IsGreaterThan(count / 10, documents, "Too few of the random documents were completed.");
+    }
+
+    /// <summary>
+    /// Writes up to two random comments, recording the outcome of each.
+    /// </summary>
+    /// <param name="writer">The writer.</param>
+    /// <param name="random">The source of randomness.</param>
+    /// <param name="transcript">The transcript the outcomes are added to.</param>
+    /// <param name="comments">The comments the document holds so far, to which each comment written is added.</param>
+    private static void WriteRandomComments(ref Utf8TomlWriter writer, Random random, List<string> transcript, List<string> comments)
+    {
+        while (random.Next(4) == 0)
+        {
+            string text = random.Next(12) switch
+            {
+                0 => string.Empty,
+                1 => " \"] = { # \U0001F600",
+                2 => " bad\u0001",
+                _ => " c" + comments.Count.ToString(CultureInfo.InvariantCulture),
+            };
+
+            bool inline = random.Next(2) == 0;
+            string outcome;
+            try
+            {
+                if (inline)
+                    writer.WriteInlineComment(text);
+                else
+                    writer.WriteComment(text);
+
+                comments.Add(text);
+                outcome = "ok";
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+            {
+                outcome = exception.GetType().Name + ": " + exception.Message;
+            }
+
+            transcript.Add((inline ? "inline comment " : "comment ") + outcome);
+        }
+    }
+
+    /// <summary>
     /// Writes a seeded random document, recording the outcome of each operation, then the bytes and the byte counts.
     /// </summary>
     /// <param name="seed">The seed that chooses the operations.</param>
     /// <param name="render">Whether the writer renders the document, as the serializer's writer does.</param>
+    /// <param name="comments">
+    /// The list that receives the comments of a document written with comments, those of an unfinished document left out,
+    /// or <see langword="null" /> for a document without them. Either way the other operations are the same.
+    /// </param>
+    /// <param name="firstDocumentOnly">Whether to stop when the root table first closes.</param>
     /// <returns>The transcript.</returns>
     /// <remarks>
     /// The operations are chosen from a model of the writer's state that advances only when an operation succeeds, so
@@ -529,7 +634,7 @@ public sealed partial class Utf8TomlWriterTests
     /// array started with <see cref="Utf8TomlWriter.WriteStartArrayOfTables" /> once it holds an element, as the
     /// method's contract requires.
     /// </remarks>
-    private static List<string> WriteRandomDocument(int seed, bool render)
+    private static List<string> WriteRandomDocument(int seed, bool render, List<string>? comments = null, bool firstDocumentOnly = false)
     {
         var random = new Random(seed);
         var buffer = new ArrayBufferWriter<byte>(seed % 3 == 0 ? 1 : 256);
@@ -542,9 +647,13 @@ public sealed partial class Utf8TomlWriterTests
         try
         {
             var model = new RandomDocumentModel(random, wide: seed % 11 == 0);
+            var commentRandom = new Random(~seed);
             int steps = random.Next(1, 160);
-            for (int step = 0; step < steps; step++)
+            for (int step = 0; step < steps && !(firstDocumentOnly && model.IsComplete); step++)
             {
+                if (comments is not null)
+                    WriteRandomComments(ref writer, commentRandom, transcript, comments);
+
                 RandomOperation operation = model.Next();
                 string outcome;
                 try
@@ -552,6 +661,8 @@ public sealed partial class Utf8TomlWriterTests
                     Apply(ref writer, operation);
                     model.Applied(operation);
                     outcome = "ok";
+                    if (operation.Kind == RandomOperationKind.Reset)
+                        comments?.Clear();
                 }
                 catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or TomlSerializationException)
                 {
@@ -560,6 +671,9 @@ public sealed partial class Utf8TomlWriterTests
 
                 transcript.Add(operation.Kind + " " + outcome);
             }
+
+            if (!model.IsComplete)
+                comments?.Clear();
 
             transcript.Add("bytes " + Convert.ToHexString(buffer.WrittenSpan));
             transcript.Add("counts " + writer.BytesCommitted.ToString(CultureInfo.InvariantCulture) + " " + writer.BytesPending.ToString(CultureInfo.InvariantCulture));
