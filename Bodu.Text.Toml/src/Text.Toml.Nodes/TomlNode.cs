@@ -311,19 +311,28 @@ public abstract class TomlNode
         // reader walks the parse's pooled buffers in place, and the tree it builds holds none of them, so they go back
         // to the pools when the tree is built, or when building it fails.
         var reader = new TomlDocumentReader(utf8Toml, default, recordKeyOffsets: options.PropertyNameCaseInsensitive, pooled: true, recordComments: options.PreserveComments);
+        TomlNode?[]? nodes = null;
         try
         {
             if (!reader.Read())
                 throw new TomlFormatException(TomlResourceStrings.Format_Invalid_TomlExpectedValue);
 
-            TomlNode root = Materialize(ref reader, reader.CurrentRowIndex, options);
-            if (reader.Comments is { Count: > 0 } comments)
-                AddComments(ref reader, root, comments);
+            if (reader.Comments is not { Count: > 0 } comments)
+                return Materialize(ref reader, reader.CurrentRowIndex, options, nodes: null);
 
+            // A comment names the row it belongs to, so the node built from each row is kept until they are placed.
+            nodes = ArrayPool<TomlNode?>.Shared.Rent(reader.Rows.Length);
+            TomlNode root = Materialize(ref reader, reader.CurrentRowIndex, options, nodes);
+            nodes[reader.CurrentRowIndex] = root;
+            AddComments(ref reader, nodes, comments);
             return root;
         }
         finally
         {
+            // The pool must not keep the tree alive.
+            if (nodes is not null)
+                ArrayPool<TomlNode?>.Shared.Return(nodes, clearArray: true);
+
             reader.Release();
         }
     }
@@ -432,6 +441,10 @@ public abstract class TomlNode
     /// <param name="reader">The reader over the store, which the method does not move.</param>
     /// <param name="row">The index of the row of the value to build.</param>
     /// <param name="options">The node options controlling property-name case sensitivity.</param>
+    /// <param name="nodes">
+    /// The array that receives the node built from each row beneath the row, at the row's index, or
+    /// <see langword="null" /> when nothing needs them.
+    /// </param>
     /// <returns>The node built for the row.</returns>
     /// <exception cref="TomlFormatException">
     /// Thrown when <paramref name="options" /> selects case-insensitive lookups and a table holds two keys that differ
@@ -444,7 +457,7 @@ public abstract class TomlNode
     /// collides with an earlier one ignoring case is reported where it starts, as the stream's property name reports
     /// it.
     /// </remarks>
-    private static TomlNode Materialize(ref TomlDocumentReader reader, int row, TomlNodeOptions options)
+    private static TomlNode Materialize(ref TomlDocumentReader reader, int row, TomlNodeOptions options, TomlNode?[]? nodes)
     {
         TomlReaderRow[] rows = reader.Rows;
         switch (rows[row].Kind)
@@ -464,7 +477,11 @@ public abstract class TomlNode
                             string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Format_Invalid_TomlKeyCaseCollision, key));
                     }
 
-                    obj.AddParsed(key, Materialize(ref reader, child, options));
+                    TomlNode value = Materialize(ref reader, child, options, nodes);
+                    if (nodes is not null)
+                        nodes[child] = value;
+
+                    obj.AddParsed(key, value);
                 }
 
                 return obj;
@@ -475,7 +492,13 @@ public abstract class TomlNode
                 var array = new TomlArray();
                 array.EnsureCapacity(rows[row].ChildCount);
                 for (int child = rows[row].FirstChild; child >= 0; child = rows[child].NextSibling)
-                    array.AddParsed(Materialize(ref reader, child, options));
+                {
+                    TomlNode element = Materialize(ref reader, child, options, nodes);
+                    if (nodes is not null)
+                        nodes[child] = element;
+
+                    array.AddParsed(element);
+                }
 
                 return array;
             }
@@ -501,19 +524,13 @@ public abstract class TomlNode
     /// Gives the nodes of a parsed document's tree the comments that belong to them.
     /// </summary>
     /// <param name="reader">The reader over the document's store.</param>
-    /// <param name="root">The tree built from the store.</param>
+    /// <param name="nodes">The node built from each row of the store, at the row's index.</param>
     /// <param name="comments">The comments, in source order.</param>
-    /// <remarks>
-    /// The tree is matched with the rows it was built from only here, so a parse that keeps no comment does not pay for
-    /// it.
-    /// </remarks>
-    private static void AddComments(ref TomlDocumentReader reader, TomlNode root, List<TomlCommentSpan> comments)
+    private static void AddComments(ref TomlDocumentReader reader, TomlNode?[] nodes, List<TomlCommentSpan> comments)
     {
-        var nodes = new TomlNode[reader.Rows.Length];
-        MapRows(reader.Rows, 0, root, nodes);
         foreach (TomlCommentSpan comment in comments)
         {
-            TomlComments target = nodes[comment.Row].EnsureComments();
+            TomlComments target = nodes[comment.Row]!.EnsureComments();
             string text = reader.GetCommentText(comment);
             switch (comment.Place)
             {
@@ -528,36 +545,6 @@ public abstract class TomlNode
                 default:
                     target.EnsureTrailing().Add(text);
                     break;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Records the node built from each row beneath a row, and from the row itself.
-    /// </summary>
-    /// <param name="rows">The rows.</param>
-    /// <param name="row">The index of the row.</param>
-    /// <param name="node">The node built from the row, whose children are in the order of the row's.</param>
-    /// <param name="nodes">The map from the index of a row to its node.</param>
-    private static void MapRows(TomlReaderRow[] rows, int row, TomlNode node, TomlNode[] nodes)
-    {
-        nodes[row] = node;
-        if (node is TomlObject table)
-        {
-            int child = rows[row].FirstChild;
-            foreach (KeyValuePair<string, TomlNode?> member in table)
-            {
-                MapRows(rows, child, member.Value!, nodes);
-                child = rows[child].NextSibling;
-            }
-        }
-        else if (node is TomlArray array)
-        {
-            int child = rows[row].FirstChild;
-            foreach (TomlNode? element in array)
-            {
-                MapRows(rows, child, element!, nodes);
-                child = rows[child].NextSibling;
             }
         }
     }
