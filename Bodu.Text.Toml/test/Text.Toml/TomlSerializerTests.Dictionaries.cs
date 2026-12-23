@@ -1080,4 +1080,26 @@ public partial class TomlSerializerTests
         {
         }
     }
+
+    /// <summary>
+    /// Verifies that a member of a type derived from a dictionary is read from an inline table and written as a table.
+    /// </summary>
+    [TestMethod]
+    public void SerializeDeserialize_WhenMemberDerivesFromDictionary_ShouldRoundTrip()
+    {
+        ValueModel<FlagMap> model = TomlSerializer.Deserialize<ValueModel<FlagMap>>("Value = { 'X' = false, 'Y' = true }\n")!;
+
+        Assert.AreEqual(2, model.Value.Count);
+        Assert.IsFalse(model.Value["X"]);
+        Assert.IsTrue(model.Value["Y"]);
+        Assert.AreEqual("[Value]\nX = false\nY = true\n", TomlSerializer.Serialize(model));
+    }
+
+    /// <summary>
+    /// A dictionary type of its own, with no member but those it inherits.
+    /// </summary>
+    private sealed class FlagMap
+        : Dictionary<string, bool>
+    {
+    }
 }

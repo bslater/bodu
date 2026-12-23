@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
@@ -1306,5 +1307,20 @@ public partial class TomlSerializerTests
         /// <value>The entries; <see langword="null" /> when the table has no sub-table.</value>
         [PropertyName("meta")]
         public Dictionary<string, int>? Meta { get; set; }
+    }
+
+    /// <summary>
+    /// Verifies that a <see cref="ConcurrentBag{T}" /> is read with every element of its array and written with every
+    /// element it holds, in the order the bag gives them, which is not the order they were added in.
+    /// </summary>
+    [TestMethod]
+    public void SerializeDeserialize_WhenConcurrentBag_ShouldRoundTripToEquivalentElements()
+    {
+        ConcurrentBag<int> bag = TomlSerializer.Deserialize<ValueModel<ConcurrentBag<int>>>("Value = [1, 2, 3]\n")!.Value;
+        ConcurrentBag<int> again = TomlSerializer.Deserialize<ValueModel<ConcurrentBag<int>>>(
+            TomlSerializer.Serialize(new ValueModel<ConcurrentBag<int>> { Value = bag }))!.Value;
+
+        CollectionAssert.AreEquivalent(new[] { 1, 2, 3 }, bag.ToArray());
+        CollectionAssert.AreEquivalent(new[] { 1, 2, 3 }, again.ToArray());
     }
 }

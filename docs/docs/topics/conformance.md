@@ -53,7 +53,7 @@ The structured-format readers are also held to the defects other libraries have 
 | Area | Runs against | Libraries read | Fixes | Rows | `applies` |
 |---|---|---:|---:|---:|---:|
 | `bencode` | `Bodu.Text.Bencode` | 7 | 77 | 135 | 76 |
-| `toml` | `Bodu.Text.Toml` | 14 | 797 | 1,119 | 714 |
+| `toml` | `Bodu.Text.Toml` | 17 | 1,070 | 1,704 | 1,185 |
 | `yaml` | `Bodu.Text.Yaml` | 9 | 994 | 1,505 | 889 |
 | `delimited` | `Bodu.Text.Delimited` | 9 | 716 | 789 | 235 |
 | `dotenv` | `Bodu.Text.DotEnv` | 8 | 314 | 506 | 254 |

@@ -795,4 +795,62 @@ public partial class TomlSerializerTests
             TimeZoneInfo.ClearCachedData();
         }
     }
+
+    /// <summary>
+    /// Verifies that an inline table whose last member is omitted because it is <see langword="null" /> is written
+    /// without a comma after the member before it.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenLastMemberOfInlineTableIsNull_ShouldWriteNoTrailingComma()
+    {
+        var model = new ValueModel<List<List<OptionalPairModel>>> { Value = [[new OptionalPairModel { First = "x" }]] };
+
+        Assert.AreEqual("Value = [[{ First = \"x\" }]]\n", TomlSerializer.Serialize(model));
+    }
+
+    /// <summary>
+    /// Verifies that a <see cref="DateTime" /> member that was never set is written as the first local date-time.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenDateTimeIsDefault_ShouldWriteLocalDateTime() =>
+        Assert.AreEqual("Value = 0001-01-01T00:00:00\n", TomlSerializer.Serialize(new ValueModel<DateTime>()));
+
+    /// <summary>
+    /// Verifies that static properties are not members, even one of the type itself.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenTypeHasStaticProperties_ShouldIgnoreThem() =>
+        Assert.AreEqual("Width = 1\n", TomlSerializer.Serialize(new StaticPropertiesModel { Width = 1 }));
+
+    /// <summary>
+    /// A model of two strings, each of which can be missing.
+    /// </summary>
+    private sealed class OptionalPairModel
+    {
+        /// <summary>Gets or sets the first string.</summary>
+        /// <value>The string; <see langword="null" /> by default.</value>
+        public string? First { get; set; }
+
+        /// <summary>Gets or sets the second string.</summary>
+        /// <value>The string; <see langword="null" /> by default.</value>
+        public string? Second { get; set; }
+    }
+
+    /// <summary>
+    /// A model with static properties beside a member.
+    /// </summary>
+    private sealed class StaticPropertiesModel
+    {
+        /// <summary>Gets or sets a number that belongs to the type.</summary>
+        /// <value>The number; 5 by default.</value>
+        public static int Count { get; set; } = 5;
+
+        /// <summary>Gets an instance that belongs to the type.</summary>
+        /// <value>An instance with no member set.</value>
+        public static StaticPropertiesModel Empty { get; } = new();
+
+        /// <summary>Gets or sets the member.</summary>
+        /// <value>The number.</value>
+        public int Width { get; set; }
+    }
 }

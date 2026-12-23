@@ -1371,4 +1371,37 @@ public partial class TomlSerializerTests
         List<decimal> inArray = TomlSerializer.Deserialize<ValueModel<List<decimal>>>($"Value = [{literal}, {literal}]\n")!.Value;
         CollectionAssert.AreEqual(Enumerable.Repeat(decimal.Parse(expected, CultureInfo.InvariantCulture), 2).ToList(), inArray);
     }
+
+    /// <summary>
+    /// Verifies that a key that names a static property leaves the property as it is.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenKeyNamesAStaticProperty_ShouldLeaveItUnchanged()
+    {
+        StaticPropertiesModel model = TomlSerializer.Deserialize<StaticPropertiesModel>("Count = 9\nWidth = 3\n")!;
+
+        Assert.AreEqual(3, model.Width);
+        Assert.AreEqual(5, StaticPropertiesModel.Count);
+    }
+
+    /// <summary>
+    /// Verifies that a <see cref="decimal" /> is read from a float and from a string with a decimal point whatever the
+    /// current culture writes there.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenCurrentCultureUsesCommaDecimalSeparator_ShouldReadDecimal()
+    {
+        CultureInfo original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+
+            Assert.AreEqual(1.5m, TomlSerializer.Deserialize<ValueModel<decimal>>("Value = 1.5\n")!.Value);
+            Assert.AreEqual(1.5m, TomlSerializer.Deserialize<ValueModel<decimal>>("Value = \"1.5\"\n")!.Value);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
 }

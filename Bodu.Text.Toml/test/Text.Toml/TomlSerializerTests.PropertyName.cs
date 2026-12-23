@@ -247,4 +247,27 @@ public partial class TomlSerializerTests
         [PropertyName("id")]
         public int Identifier { get; set; }
     }
+
+    /// <summary>
+    /// Verifies that a member renamed to the empty key is written under it, quoted, and read back.
+    /// </summary>
+    [TestMethod]
+    public void SerializeDeserialize_WhenMemberIsRenamedToTheEmptyKey_ShouldRoundTrip()
+    {
+        string toml = TomlSerializer.Serialize(new EmptyKeyModel { Value = "x" });
+
+        Assert.AreEqual("\"\" = \"x\"\n", toml);
+        Assert.AreEqual("x", TomlSerializer.Deserialize<EmptyKeyModel>(toml)!.Value);
+    }
+
+    /// <summary>
+    /// A model whose member has the empty key.
+    /// </summary>
+    private sealed class EmptyKeyModel
+    {
+        /// <summary>Gets or sets the member.</summary>
+        /// <value>The string; <see langword="null" /> by default.</value>
+        [PropertyName("")]
+        public string? Value { get; set; }
+    }
 }

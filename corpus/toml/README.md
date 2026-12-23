@@ -1,6 +1,6 @@
 # Bodu TOML release-note fix catalogue
 
-`fixes/` holds, for each of nine TOML projects, every defect fix its release notes list, each turned into one or
+`fixes/` holds, for each of twelve TOML projects, every defect fix its release notes list, each turned into one or
 more rows that run against `Bodu.Text.Toml`. A fix one library had to make is a scenario every TOML reader and
 writer can get wrong, so each row asks whether Bodu gets it right, or records why the fix cannot apply to Bodu.
 
@@ -25,6 +25,9 @@ catalogued.
 | `go-toml` | https://github.com/pelletier/go-toml | Go | GitHub Releases, pages 1 to 6, the v1 and v2 lines | v0.2.1 to v2.4.3 | MIT |
 | `tomlyn` | https://github.com/xoofx/Tomlyn | C# | the historical `changelog.md` at `b8b60d2c32`, and GitHub Releases, pages 1 to 6 | 0.1.1 to 2.11.6 | BSD-2-Clause |
 | `tomlet` | https://github.com/SamboyCoding/Tomlet | C# | `CHANGELOG.md` at `2bc983ba4b` (the project publishes no GitHub Releases) | 1.0.0 to 7.0.0 | MIT |
+| `cstoml` | https://github.com/prozolic/CsToml | C# | GitHub Releases, pages 1 to 4; the commit history for v1.0.1 to v1.0.6, which have no release, and for v1.1.1 to v1.1.4 and v1.1.6, whose entries only name the version | v1.0.1 to v1.8.6 | MIT |
+| `nett` | https://github.com/paiden/Nett | C# | `RELEASENOTES.md` at `21539040827a` (the project publishes no GitHub Releases); the commit history for v0.9.1 and v0.9.2, which have no notes | v0.4.0 to v0.15.0 | MIT |
+| `tommy` | https://github.com/dezhidki/Tommy | C# | GitHub Releases; the commit history for v2.0.0 and v3.0.0, whose notes only summarize their fixes | v1.0.0.0 to v3.1.2 | MIT |
 | `smol-toml` | https://github.com/squirrelchat/smol-toml | JavaScript | GitHub Releases, pages 1 to 3, and the advisories they cite | v1.0.0 to v1.9.1 | BSD-3-Clause |
 | `tomlplusplus` | https://github.com/marzer/tomlplusplus | C++ | the Fixes sections of `CHANGELOG.md` at `5b86d1a82b` | v0.2.0 to v3.5.2 | MIT |
 
@@ -54,20 +57,21 @@ the remaining cases:
 * **Shared test suites are one lineage.** Many fixes in many libraries are toml-test cases that started to pass. A
   row restating a toml-test case cites it; two libraries fixing the same toml-test case are one piece of evidence.
 
-Fix commits that no release note lists yet (go-toml #1111, #1113 and #1114; smol-toml #76) are not catalogued, and
-the headers say so. Neither are the fixes listed for a library's first release (Tomlyn 0.1.0), since no earlier
+Fix commits that no release note lists yet (go-toml #1111, #1113 and #1114; smol-toml #76; CsToml PR #130 and later;
+Tommy #35) are not catalogued, and the headers say so. CsToml, Nett and Tommy published some versions with no notes,
+or with notes that only summarize their fixes; for those the commits between the tags were read instead. Neither are the fixes listed for a library's first release (Tomlyn 0.1.0), since no earlier
 release had the defect.
 
 ## Classes
 
 | Class | Rows | Meaning |
 |---|---:|---|
-| `applies` | 962 | The row carries the fix's scenario and runs: Bodu must do what the fix established |
-| `dialect` | 64 | The row runs, asserting Bodu's documented behaviour where it deliberately differs; `reason` cites the Bodu document or the TOML specification section |
-| `n/a` | 416 | The fix concerns an API Bodu does not have, the library's language or runtime, a platform, packaging, performance only, or exception message text; `reason` says which |
+| `applies` | 1,185 | The row carries the fix's scenario and runs: Bodu must do what the fix established |
+| `dialect` | 69 | The row runs, asserting Bodu's documented behaviour where it deliberately differs; `reason` cites the Bodu document or the TOML specification section |
+| `n/a` | 447 | The fix concerns an API Bodu does not have, the library's language or runtime, a platform, packaging, performance only, or exception message text; `reason` says which |
 | `unknown` | 3 | No scenario could be found; `reason` names what was read |
 
-That is 934 fix listings, 882 distinct fixes, in 1,445 rows.
+That is 1,070 fix listings, 1,018 distinct fixes, in 1,704 rows.
 
 | Library | Fixes | Rows | applies | dialect | n/a | unknown |
 |---|---:|---:|---:|---:|---:|---:|
@@ -83,9 +87,12 @@ That is 934 fix listings, 882 distinct fixes, in 1,445 rows.
 | go-toml | 183 | 273 | 197 | 10 | 66 | 0 |
 | tomlyn | 93 | 166 | 128 | 5 | 32 | 1 |
 | tomlet | 53 | 116 | 103 | 1 | 12 | 0 |
+| cstoml | 54 | 110 | 92 | 1 | 17 | 0 |
+| nett | 48 | 79 | 67 | 3 | 9 | 0 |
+| tommy | 34 | 70 | 64 | 1 | 5 | 0 |
 | smol-toml | 35 | 67 | 52 | 4 | 11 | 0 |
 | tomlplusplus | 224 | 290 | 113 | 5 | 172 | 0 |
-| **Total** | **934** | **1,445** | **962** | **64** | **416** | **3** |
+| **Total** | **1,070** | **1,704** | **1,185** | **69** | **447** | **3** |
 
 Some kinds of fix are classed the same way throughout:
 
@@ -164,12 +171,12 @@ and that each `unit` row names a test that exists.
 * Each row has a 10-second timeout, so a parser that loops forever fails rather than hangs, and the nesting rows
   (up to 10,001 levels) check that Bodu rejects deep input cleanly instead of overflowing the stack.
 
-Of the 1,445 rows, 920 run this way, and 106 are `unit` rows that describe a typed test. The `n/a` and `unknown`
+Of the 1,704 rows, 1,118 run this way, and 136 are `unit` rows that describe a typed test. The `n/a` and `unknown`
 rows run nothing but keep the record.
 
 ## What the catalogue found
 
-**All 920 runnable rows pass**, and so do the typed tests the 106 `unit` rows name. The first run against Bodu found
+**All 1,118 runnable rows pass**, and so do the typed tests the 136 `unit` rows name. The first run against Bodu found
 these defects, each fixed test first:
 
 - **#826 and #827** (fixed by #830). `[Include]` on a property with no public accessor was ignored (Tomlyn 2.4.0 #121),
@@ -203,7 +210,17 @@ these defects, each fixed test first:
 - **#863.** A float literal beyond the binary64 range reads as an infinity, which no Bodu document said. The
   `GetDouble` remarks and the `double` row of `builtin-converters.md` now say so, and toml 0.4.2 (`3322bcd086`,
   case 2) and toml_edit 0.18.0 (`234025daea`), which reject `a = 9e99999`, became `dialect` rows that expect `inf`,
-  citing `TomlDocumentReader.cs:390-393`.
+  citing the remarks of `TomlDocumentReader.GetDouble`.
+- **#1425.** A float read into a `decimal` member kept 15 significant digits (CsToml v1.8.6, PR #115). It now keeps
+  every digit of the literal that a `decimal` can hold.
+- **#1426.** A local `DateTime` within the machine's offset of either end of the calendar failed with
+  `ArgumentOutOfRangeException` on write (Nett v0.12.0, #25). It is now a serialization error. An unset member, which
+  is what Nett's fix is about, was always written.
+
+One finding is open:
+
+- **#1427.** Immutable and read-only collections, which the serializers do not support, are written as tables of their
+  properties rather than refused (CsToml v1.8.0, PR #76). The row is `n/a` until Bodu maps these types.
 
 Every other difference from a fix is a documented dialect difference: leap seconds, year 0000, offsets beyond 14
 hours, the nesting limit of 64, integers outside the signed 64-bit range, the sign of `nan`, a float beyond the
