@@ -51,7 +51,7 @@ public sealed class TomlPerformanceTests
             yield return [new PerformanceBudget("read tokens", () => ReadTokens(toml), json.ReadTokens, 1.8, 0)];
             yield return [new PerformanceBudget("parse a document", () => ParseDocument(toml), json.ParseDocument, 1.7, 100)];
             yield return [new PerformanceBudget("parse a node tree", () => _ = TomlNode.Parse(toml)!, json.ParseNode, 1.2, 135_000)];
-            yield return [new PerformanceBudget("parse a node tree with its comments", () => _ = TomlNode.Parse(commented, keepComments)!, json.ParseNode, 2.6, 365_000)];
+            yield return [new PerformanceBudget("parse a node tree with its comments", () => _ = TomlNode.Parse(commented, keepComments)!, json.ParseNode, 2.4, 315_000)];
             yield return [new PerformanceBudget("deserialize", () => _ = TomlSerializer.Deserialize<PerformanceCatalog>(toml), json.Deserialize, 1.6, 54_000)];
             yield return [new PerformanceBudget("write a document", () => document.RootElement.WriteTo(NewWriter(output)), json.WriteDocument, 2.4, 5_600)];
             yield return [new PerformanceBudget("write a node tree", () => node.WriteTo(NewWriter(output)), json.WriteNode, 1.8, 5_600)];
