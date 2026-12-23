@@ -67,7 +67,13 @@ public readonly partial struct TomlElement
                 return;
 
             case TomlValueKind.Array:
-                writer.WriteStartArray();
+                // Said before the first element, so that a writer rendering the document writes each table as it arrives,
+                // rather than buffering the array until it ends in case another kind of value followed.
+                if (HoldsOnlyTables())
+                    writer.WriteStartArrayOfTables();
+                else
+                    writer.WriteStartArray();
+
                 foreach (TomlElement element in EnumerateArray())
                     element.WriteTo(writer);
 
@@ -75,15 +81,40 @@ public readonly partial struct TomlElement
                 return;
 
             default:
+                bool isDocument = writer.BeginDocument();
                 writer.WriteStartTable();
                 foreach (TomlProperty property in EnumerateObject())
                 {
-                    writer.WritePropertyName(property.Name);
+                    // The parse rejected a repeated key, so the names of a table differ.
+                    writer.WriteDistinctPropertyName(property.Name);
                     property.Value.WriteTo(writer);
                 }
 
                 writer.WriteEndTable();
+                if (isDocument)
+                    writer.EndDocument();
+
                 return;
         }
+    }
+
+    /// <summary>
+    /// Determines whether this element, an array, holds at least one element and nothing but tables, which makes it an
+    /// array of tables.
+    /// </summary>
+    /// <returns><see langword="true" /> when every element of a non-empty array is a table.</returns>
+    private bool HoldsOnlyTables()
+    {
+        int row = _document.FirstChildRow(_index);
+        if (row < 0)
+            return false;
+
+        for (; row >= 0; row = _document.NextSiblingRow(row))
+        {
+            if (_document.GetKind(row) != TomlValueKind.Table)
+                return false;
+        }
+
+        return true;
     }
 }
