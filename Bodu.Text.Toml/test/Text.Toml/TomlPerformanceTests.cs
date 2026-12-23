@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
+using System.Text;
 using Bodu.Test;
 using Bodu.Test.Kat;
 using Bodu.Test.Performance;
@@ -41,12 +42,20 @@ public sealed class TomlPerformanceTests
             TomlDocument document = TomlDocument.Parse(toml);
             TomlNode node = TomlNode.Parse(toml)!;
 
+            // JSON has no comments, so a document with one at the end of every line is timed against the same document
+            // without them.
+            byte[] commented = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(toml).Replace("\n", " # a note\n", StringComparison.Ordinal));
+            var keepComments = new TomlNodeOptions { PreserveComments = true };
+            TomlNode commentedNode = TomlNode.Parse(commented, keepComments)!;
+
             yield return [new PerformanceBudget("read tokens", () => ReadTokens(toml), json.ReadTokens, 1.8, 0)];
             yield return [new PerformanceBudget("parse a document", () => ParseDocument(toml), json.ParseDocument, 1.7, 100)];
             yield return [new PerformanceBudget("parse a node tree", () => _ = TomlNode.Parse(toml)!, json.ParseNode, 1.2, 135_000)];
+            yield return [new PerformanceBudget("parse a node tree with its comments", () => _ = TomlNode.Parse(commented, keepComments)!, json.ParseNode, 2.6, 365_000)];
             yield return [new PerformanceBudget("deserialize", () => _ = TomlSerializer.Deserialize<PerformanceCatalog>(toml), json.Deserialize, 1.6, 54_000)];
             yield return [new PerformanceBudget("write a document", () => document.RootElement.WriteTo(NewWriter(output)), json.WriteDocument, 2.4, 5_600)];
             yield return [new PerformanceBudget("write a node tree", () => node.WriteTo(NewWriter(output)), json.WriteNode, 1.8, 5_600)];
+            yield return [new PerformanceBudget("write a node tree with its comments", () => commentedNode.WriteTo(NewWriter(output)), json.WriteNode, 4.8, 25_600)];
             yield return [new PerformanceBudget("serialize", () => Serialize(output, catalog), json.Serialize, 1.4, 0)];
         }
     }
