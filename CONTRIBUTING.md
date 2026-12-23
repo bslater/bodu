@@ -61,6 +61,10 @@ root selects a set of them:
 | Regression | `Regression` | Published vector tables, catalogues, wide parameter sweeps | `test.runsettings`, `regression.runsettings` |
 | Stress | `Stress` | Long, high-iteration loops | `stress.runsettings` |
 
+A Regression test that holds an operation to a time and memory budget also carries `Performance`. CI runs it, and
+`performance.runsettings` runs those tests alone against a Release build. When one fails, first look for the change that
+made the operation slower; raise its limit only for a slowdown that is meant.
+
 A local run is a weaker signal than CI unless it matches CI. To match it:
 
 - **Run `test.runsettings`, not `bvt.runsettings`.** CI includes the Regression tier.

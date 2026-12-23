@@ -19,8 +19,10 @@
       default bvt tier deliberately excludes the exhaustive vector tables, full algorithm catalogues,
       and large parameter sweeps, so a bvt-based coverage number understates every data-driven suite.
       See docs/articles/code-coverage.md.
+      The Performance tests, part of that tier, are left out: they time the library against
+      System.Text.Json, and instrumentation slows only the library.
     -->
-    <TestCaseFilter>TestCategory!=Stress&amp;TestCategory!=Census</TestCaseFilter>
+    <TestCaseFilter>TestCategory!=Stress&amp;TestCategory!=Census&amp;TestCategory!=Performance</TestCaseFilter>
   </RunConfiguration>
 
   <!--

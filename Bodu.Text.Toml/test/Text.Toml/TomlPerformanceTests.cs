@@ -1,0 +1,121 @@
+﻿// ---------------------------------------------------------------------------------------------------------------
+// <copyright file="TomlPerformanceTests.cs" company="Bodu Pty. Ltd.">
+// Copyright (c) Bodu Pty. Ltd. All rights reserved.
+// </copyright>
+// ---------------------------------------------------------------------------------------------------------------
+
+using System.Buffers;
+using Bodu.Test;
+using Bodu.Test.Kat;
+using Bodu.Test.Performance;
+using Bodu.Text.Toml.Document;
+using Bodu.Text.Toml.Nodes;
+using Bodu.Text.Toml.Reader;
+using Bodu.Text.Toml.Writer;
+
+namespace Bodu.Text.Toml;
+
+/// <summary>
+/// Holds the time the TOML operations take, against <see cref="System.Text.Json" /> doing the same over the same model, and
+/// the bytes they allocate, to a budget, so that a change that makes one of them slower fails a test.
+/// </summary>
+[TestClass]
+public sealed class TomlPerformanceTests
+{
+    /// <summary>The number of services of the catalog the operations read and write, some 25 KB of text.</summary>
+    private const int ServiceCount = 50;
+
+    /// <summary>
+    /// Gets the operations and their limits.
+    /// </summary>
+    /// <value>The rows.</value>
+    public static IEnumerable<object[]> Budgets
+    {
+        get
+        {
+            PerformanceCatalog catalog = PerformanceCatalog.Create(ServiceCount);
+            var json = new JsonReference<PerformanceCatalog>(catalog);
+            var output = new ArrayBufferWriter<byte>(1 << 20);
+            TomlSerializer.Serialize(output, catalog);
+            byte[] toml = output.WrittenSpan.ToArray();
+            TomlDocument document = TomlDocument.Parse(toml);
+            TomlNode node = TomlNode.Parse(toml)!;
+
+            yield return [new PerformanceBudget("read tokens", () => ReadTokens(toml), json.ReadTokens, 1.8, 0)];
+            yield return [new PerformanceBudget("parse a document", () => ParseDocument(toml), json.ParseDocument, 1.7, 100)];
+            yield return [new PerformanceBudget("parse a node tree", () => _ = TomlNode.Parse(toml)!, json.ParseNode, 1.2, 135_000)];
+            yield return [new PerformanceBudget("deserialize", () => _ = TomlSerializer.Deserialize<PerformanceCatalog>(toml), json.Deserialize, 1.6, 54_000)];
+            yield return [new PerformanceBudget("write a document", () => document.RootElement.WriteTo(NewWriter(output)), json.WriteDocument, 2.4, 5_600)];
+            yield return [new PerformanceBudget("write a node tree", () => node.WriteTo(NewWriter(output)), json.WriteNode, 1.8, 5_600)];
+            yield return [new PerformanceBudget("serialize", () => Serialize(output, catalog), json.Serialize, 1.4, 0)];
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets the context of the running test, whose output records each measurement.
+    /// </summary>
+    /// <value>The context MSTest supplies.</value>
+    public TestContext TestContext { get; set; } = null!;
+
+    /// <summary>
+    /// Verifies that an operation takes no longer, against the same operation of <see cref="System.Text.Json" />, and
+    /// allocates no more, than its budget allows.
+    /// </summary>
+    /// <param name="budget">The operation and its limits.</param>
+    [TestMethod]
+    [TestCategory(TestCategories.Regression)]
+    [TestCategory(TestCategories.Performance)]
+    [DynamicData(nameof(Budgets), DynamicDataDisplayName = nameof(KatDisplayName.GetDisplayName), DynamicDataDisplayNameDeclaringType = typeof(KatDisplayName))]
+    public void Operation_WhenTimedAgainstJson_ShouldStayWithinItsBudget(PerformanceBudget budget)
+    {
+        ArgumentNullException.ThrowIfNull(budget);
+
+        PerformanceMeasurement measurement = PerformanceAssert.IsWithinBudget(budget, typeof(TomlSerializer).Assembly);
+
+        TestContext.WriteLine($"{budget.Name}: {measurement}");
+    }
+
+    /// <summary>
+    /// Reads every token of a document.
+    /// </summary>
+    /// <param name="toml">The document.</param>
+    private static void ReadTokens(byte[] toml)
+    {
+        var reader = new Utf8TomlReader(toml);
+        while (reader.Read())
+        {
+        }
+    }
+
+    /// <summary>
+    /// Parses a read-only document and disposes it.
+    /// </summary>
+    /// <param name="toml">The document.</param>
+    private static void ParseDocument(byte[] toml)
+    {
+        using TomlDocument document = TomlDocument.Parse(toml);
+        _ = document.RootElement.ValueKind;
+    }
+
+    /// <summary>
+    /// Creates a writer over an emptied destination.
+    /// </summary>
+    /// <param name="output">The destination.</param>
+    /// <returns>The writer.</returns>
+    private static Utf8TomlWriter NewWriter(ArrayBufferWriter<byte> output)
+    {
+        output.ResetWrittenCount();
+        return new Utf8TomlWriter(output);
+    }
+
+    /// <summary>
+    /// Serializes the catalog to an emptied destination.
+    /// </summary>
+    /// <param name="output">The destination.</param>
+    /// <param name="catalog">The catalog.</param>
+    private static void Serialize(ArrayBufferWriter<byte> output, PerformanceCatalog catalog)
+    {
+        output.ResetWrittenCount();
+        TomlSerializer.Serialize(output, catalog);
+    }
+}
