@@ -105,7 +105,8 @@ public abstract class TomlNode
     /// the document, with a blank line after them.
     /// </para>
     /// </remarks>
-    public IList<string> LeadingComments => new List<string>(Parent is null ? 0 : 1);
+    public IList<string> LeadingComments =>
+        EnsureComments().EnsureLeading();
 
     /// <summary>
     /// Gets or sets the comment at the end of this node's line.
@@ -122,9 +123,23 @@ public abstract class TomlNode
     /// </exception>
     public string? InlineComment
     {
-        get => Parent is null ? null : string.Empty;
-        set => _ = value;
+        get => Comments?.Inline;
+        set
+        {
+            if (value is not null)
+                Utf8TomlWriter.ThrowIfInvalidInlineComment(value, nameof(value));
+            else if (Comments is null)
+                return;
+
+            EnsureComments().Inline = value;
+        }
     }
+
+    /// <summary>
+    /// Gets the comments of this node.
+    /// </summary>
+    /// <value>The comments, or <see langword="null" /> when the node has never been given or asked for any.</value>
+    private protected abstract TomlComments? Comments { get; }
 
     /// <summary>
     /// Gets or sets the element at the specified index, treating this node as a <see cref="TomlArray" />.
@@ -287,20 +302,25 @@ public abstract class TomlNode
     /// Every <see cref="TomlObject" /> materialized while parsing adopts the comparison selected by
     /// <paramref name="options" />, so a case-insensitive parse yields a tree whose table lookups ignore case. Such a
     /// tree cannot hold two keys of one table that differ only in case, which TOML allows, so the parse throws where
-    /// the second of them starts rather than keep only one of their values.
+    /// the second of them starts rather than keep only one of their values. Comments are dropped unless
+    /// <see cref="TomlNodeOptions.PreserveComments" /> is set.
     /// </remarks>
     public static TomlNode? Parse(ReadOnlySpan<byte> utf8Toml, TomlNodeOptions options)
     {
         // A case-insensitive parse records where each key starts, so a collision is reported at the second key. The
         // reader walks the parse's pooled buffers in place, and the tree it builds holds none of them, so they go back
         // to the pools when the tree is built, or when building it fails.
-        var reader = new TomlDocumentReader(utf8Toml, default, recordKeyOffsets: options.PropertyNameCaseInsensitive, pooled: true);
+        var reader = new TomlDocumentReader(utf8Toml, default, recordKeyOffsets: options.PropertyNameCaseInsensitive, pooled: true, recordComments: options.PreserveComments);
         try
         {
             if (!reader.Read())
                 throw new TomlFormatException(TomlResourceStrings.Format_Invalid_TomlExpectedValue);
 
-            return Materialize(ref reader, reader.CurrentRowIndex, options);
+            TomlNode root = Materialize(ref reader, reader.CurrentRowIndex, options);
+            if (reader.Comments is { Count: > 0 } comments)
+                AddComments(ref reader, root, comments);
+
+            return root;
         }
         finally
         {
@@ -478,7 +498,72 @@ public abstract class TomlNode
     }
 
     /// <summary>
-    /// Creates a deep copy of this node and its entire subtree.
+    /// Gives the nodes of a parsed document's tree the comments that belong to them.
+    /// </summary>
+    /// <param name="reader">The reader over the document's store.</param>
+    /// <param name="root">The tree built from the store.</param>
+    /// <param name="comments">The comments, in source order.</param>
+    /// <remarks>
+    /// The tree is matched with the rows it was built from only here, so a parse that keeps no comment does not pay for
+    /// it.
+    /// </remarks>
+    private static void AddComments(ref TomlDocumentReader reader, TomlNode root, List<TomlCommentSpan> comments)
+    {
+        var nodes = new TomlNode[reader.Rows.Length];
+        MapRows(reader.Rows, 0, root, nodes);
+        foreach (TomlCommentSpan comment in comments)
+        {
+            TomlComments target = nodes[comment.Row].EnsureComments();
+            string text = reader.GetCommentText(comment);
+            switch (comment.Place)
+            {
+                case TomlCommentPlace.Leading:
+                    target.EnsureLeading().Add(text);
+                    break;
+
+                case TomlCommentPlace.Inline:
+                    target.Inline = text;
+                    break;
+
+                default:
+                    target.EnsureTrailing().Add(text);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Records the node built from each row beneath a row, and from the row itself.
+    /// </summary>
+    /// <param name="rows">The rows.</param>
+    /// <param name="row">The index of the row.</param>
+    /// <param name="node">The node built from the row, whose children are in the order of the row's.</param>
+    /// <param name="nodes">The map from the index of a row to its node.</param>
+    private static void MapRows(TomlReaderRow[] rows, int row, TomlNode node, TomlNode[] nodes)
+    {
+        nodes[row] = node;
+        if (node is TomlObject table)
+        {
+            int child = rows[row].FirstChild;
+            foreach (KeyValuePair<string, TomlNode?> member in table)
+            {
+                MapRows(rows, child, member.Value!, nodes);
+                child = rows[child].NextSibling;
+            }
+        }
+        else if (node is TomlArray array)
+        {
+            int child = rows[row].FirstChild;
+            foreach (TomlNode? element in array)
+            {
+                MapRows(rows, child, element!, nodes);
+                child = rows[child].NextSibling;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Creates a deep copy of this node and its entire subtree, comments included.
     /// </summary>
     /// <returns>An independent clone with no parent.</returns>
     public abstract TomlNode DeepClone();
@@ -494,7 +579,7 @@ public abstract class TomlNode
     /// </returns>
     /// <remarks>
     /// Scalars compare by kind and value. Arrays compare element-wise in order, and tables compare by key set with
-    /// equal values, independently of in-memory key order.
+    /// equal values, independently of in-memory key order. Comments are not compared.
     /// </remarks>
     public static bool DeepEquals(TomlNode? node1, TomlNode? node2)
     {
@@ -524,6 +609,10 @@ public abstract class TomlNode
     /// <see cref="TomlArray" />, which cannot be a document's root, renders as the inline array a document writes for
     /// it after a member's key, such as <c>[1, "two", { a = 3 }]</c>. A <see cref="TomlValue" /> renders as the text of
     /// its value, and never throws.
+    /// <para>
+    /// The comments inside a table or array are rendered with it, as are those of a table itself. Those around an array
+    /// or a value are written by whatever holds it.
+    /// </para>
     /// <para>
     /// A table or array is rendered by writing it as TOML, so its <see cref="ToString" /> throws, as
     /// <see cref="ToUtf8Bytes" /> does, when the subtree rooted at it holds a <see langword="null" /> entry, which has
@@ -780,6 +869,26 @@ public abstract class TomlNode
                 throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_NodeCycle);
         }
     }
+
+    /// <summary>
+    /// Takes over the comments around a node this one replaces, unless it has comments around it of its own.
+    /// </summary>
+    /// <param name="replaced">The node replaced, or <see langword="null" />.</param>
+    /// <remarks>
+    /// A comment above a key or at the end of its line usually describes the setting, which a new value leaves as it
+    /// is. The comments at the end of a table or array belong to what it holds, so they go with it.
+    /// </remarks>
+    internal void InheritComments(TomlNode? replaced)
+    {
+        if (replaced?.Comments is { IsAround: true } source && Comments is not { IsAround: true })
+            EnsureComments().CopyAround(source);
+    }
+
+    /// <summary>
+    /// Gets the comments of this node, giving it an object to hold them if it has none.
+    /// </summary>
+    /// <returns>The comments, which are the same object for every thread that asks at once.</returns>
+    private protected abstract TomlComments EnsureComments();
 
     /// <summary>
     /// Compares two arrays element-wise in order.

@@ -58,6 +58,9 @@ public sealed partial class TomlObject
     /// <summary>The slot of the value of each name in <see cref="_order" />, by the name's position, once a removal has emptied a slot before the last; <see langword="null" /> while each name's slot is its position.</summary>
     private int[]? _orderSlots;
 
+    /// <summary>The comments of the table; <see langword="null" /> until it is given or asked for any.</summary>
+    private TomlComments? _comments;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="TomlObject" /> class that is empty.
     /// </summary>
@@ -192,7 +195,12 @@ public sealed partial class TomlObject
     /// blank line separates them from a sub-table's section, which would otherwise seem to hold them. The text is
     /// written as that of <see cref="TomlNode.LeadingComments" /> is.
     /// </remarks>
-    public IList<string> TrailingComments => new List<string>(Count);
+    public IList<string> TrailingComments =>
+        EnsureComments().EnsureTrailing();
+
+    /// <inheritdoc />
+    private protected override TomlComments? Comments =>
+        _comments;
 
     /// <summary>
     /// Gets the map of property names to the slots of their values, building it the first time it is needed.
@@ -233,6 +241,7 @@ public sealed partial class TomlObject
                 return;
 
             value?.AssignParent(this);
+            value?.InheritComments(existing);
 
             if (exists)
             {
@@ -392,7 +401,10 @@ public sealed partial class TomlObject
     public override void WriteTo(Utf8TomlWriter writer)
     {
         bool isDocument = writer.BeginDocument();
+        TomlComments? comments = _comments;
+        comments?.WriteLeading(writer);
         writer.WriteStartTable();
+        comments?.WriteInline(writer);
         for (int position = 0; position < _order.Count; position++)
         {
             TomlNode? value = _values[SlotAt(position)];
@@ -404,6 +416,7 @@ public sealed partial class TomlObject
             value.WriteTo(writer);
         }
 
+        comments?.WriteTrailing(writer);
         writer.WriteEndTable();
         if (isDocument)
             writer.EndDocument();
@@ -417,6 +430,7 @@ public sealed partial class TomlObject
         foreach (KeyValuePair<string, TomlNode?> entry in this)
             clone[entry.Key] = entry.Value?.DeepClone();
 
+        clone._comments = _comments?.Clone();
         return clone;
     }
 
@@ -434,6 +448,10 @@ public sealed partial class TomlObject
     /// <inheritdoc />
     IEnumerator IEnumerable.GetEnumerator() =>
         GetEnumerator();
+
+    /// <inheritdoc />
+    private protected override TomlComments EnsureComments() =>
+        _comments ?? Interlocked.CompareExchange(ref _comments, new TomlComments(), null) ?? _comments;
 
     /// <summary>
     /// Returns the property-name comparer the supplied options select.

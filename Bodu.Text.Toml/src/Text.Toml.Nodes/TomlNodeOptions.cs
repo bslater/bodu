@@ -44,8 +44,10 @@ public struct TomlNodeOptions
     /// </para>
     /// <para>
     /// A blank line decides between two sections. Comments directly below a section's last line, with a blank line
-    /// after them, end that section, as a setting that is commented out does, unless the next header is of a table
-    /// inside it. Comments at the top of the document with a blank line after them are the root table's own.
+    /// after them, are at the end of its table, as a setting that is commented out is. Comments with a blank line on
+    /// both sides are at the end of the array of tables, or of the table that has sub-tables, whose last section they
+    /// follow. Any others belong to the next header's table, and so do all of them when that table is inside the one
+    /// before it. Comments at the top of the document with a blank line after them are the root table's own.
     /// </para>
     /// <para>
     /// The option affects <see cref="TomlNode.Parse(ReadOnlySpan{byte}, TomlNodeOptions)" /> alone. A node writes the

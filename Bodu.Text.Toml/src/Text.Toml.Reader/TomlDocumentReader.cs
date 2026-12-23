@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Text;
+
 namespace Bodu.Text.Toml.Reader;
 
 /// <summary>
@@ -139,20 +141,23 @@ public ref partial struct TomlDocumentReader
     /// rented ones at once.
     /// </param>
     /// <exception cref="TomlFormatException">Thrown when the bytes are not a valid TOML document.</exception>
+    /// <param name="recordComments">
+    /// <see langword="true" /> to record the comments for <see cref="Comments" />, which a pooled reader has.
+    /// </param>
     /// <remarks>
     /// A reader that records key offsets positions an error about a key at the key rather than at its value, at the
     /// cost of one offset per row; only a consumer that reports such errors asks for them. A pooled reader allocates
     /// nothing for the parse in steady state, and must not be used once released; its buffers go back to the pools when
     /// the constructor throws, too.
     /// </remarks>
-    internal TomlDocumentReader(ReadOnlySpan<byte> utf8Toml, TomlReaderOptions options, bool recordKeyOffsets, bool pooled)
+    internal TomlDocumentReader(ReadOnlySpan<byte> utf8Toml, TomlReaderOptions options, bool recordKeyOffsets, bool pooled, bool recordComments = false)
     {
         int maxDepth = options.MaxDepth <= 0 ? TomlLimits.AbsoluteMaxDepth : Math.Min(options.MaxDepth, TomlLimits.AbsoluteMaxDepth);
 
         TomlDocumentBuilder builder = TomlDocumentBuilder.Rent(options.SpecVersion, maxDepth);
         try
         {
-            builder.Build(utf8Toml, decodeKeys: !pooled, recordKeyOffsets);
+            builder.Build(utf8Toml, decodeKeys: !pooled, recordKeyOffsets, recordComments);
             if (pooled)
             {
                 _rows = builder.Rows;
@@ -277,6 +282,23 @@ public ref partial struct TomlDocumentReader
     /// </summary>
     /// <value>The row store, which a pooled reader holds only until it is released.</value>
     internal readonly TomlReaderRow[] Rows => _rows;
+
+    /// <summary>
+    /// Gets the comments of the document.
+    /// </summary>
+    /// <value>
+    /// The comments in source order, or <see langword="null" /> when the reader was not asked to record them, is not
+    /// pooled, or has been released.
+    /// </value>
+    internal readonly List<TomlCommentSpan>? Comments => _workspace?.Comments;
+
+    /// <summary>
+    /// Decodes the text of a comment.
+    /// </summary>
+    /// <param name="comment">The comment.</param>
+    /// <returns>The text after the comment's <c>#</c>.</returns>
+    internal readonly string GetCommentText(TomlCommentSpan comment) =>
+        Encoding.UTF8.GetString(_source.Slice(comment.Start, comment.Length));
 
     /// <summary>
     /// Gets the row index of the value the current token belongs to, so a subtree can be copied out of the store.

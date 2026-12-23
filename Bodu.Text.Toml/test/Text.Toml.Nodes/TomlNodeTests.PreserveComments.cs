@@ -45,6 +45,13 @@ public sealed partial class TomlNodeTests
         yield return [new ValidKat<string, string>("at the end of an element of an array of tables", "[[a]]\nk = 1\n# j = 2\n\n[[a]]\n", "[[a]]\nk = 1\n# j = 2\n\n[[a]]\n")];
         yield return [new ValidKat<string, string>("at the end of a section and above the next", "[s]\nk = 1\n# tail\n\n# t\n[t]\n", "[s]\nk = 1\n# tail\n\n# t\n[t]\n")];
         yield return [new ValidKat<string, string>("apart from the sections on both sides", "[s]\nk = 1\n\n# apart\n\n[t]\n", "[s]\nk = 1\n\n# apart\n[t]\n")];
+        yield return [new ValidKat<string, string>("apart from a table's last sub-table", "[a.b]\nk = 1\n\n# apart\n\n[c]\n", "[a]\n\n[a.b]\nk = 1\n\n# apart\n\n[c]\n")];
+        yield return [new ValidKat<string, string>("apart from an array's last table", "[[a]]\nk = 1\n\n# apart\n\n[b]\n", "[[a]]\nk = 1\n\n# apart\n\n[b]\n")];
+        yield return [new ValidKat<string, string>("apart from both an array's last table and the array's table", "[t]\n\n[[t.a]]\nk = 1\n\n# array\n\n# table\n\n[b]\n", "[t]\n\n[[t.a]]\nk = 1\n\n# array\n\n# table\n\n[b]\n")];
+        yield return [new ValidKat<string, string>("apart from two tables of one array", "[[a]]\nk = 1\n\n# apart\n\n[[a]]\n", "[[a]]\nk = 1\n\n# apart\n[[a]]\n")];
+        yield return [new ValidKat<string, string>("below an inline table, which is written as a section", "[s]\nt = { k = 1 }\n# tail\n\n[u]\n", "[s]\n\n[s.t]\nk = 1\n\n# tail\n\n[u]\n")];
+        yield return [new ValidKat<string, string>("at the end of an array of inline tables, above a section", "a = [\n  { k = 1 },\n  # { k = 2 },\n]\n\n[t]\n", "[[a]]\nk = 1\n\n# { k = 2 },\n\n[t]\n")];
+        yield return [new ValidKat<string, string>("at the end of a table after its sub-table, and at the end of the document", "[s.t]\n[s]\nk = 1\n# tail\n\n# end\n", "[s]\nk = 1\n\n[s.t]\n\n# tail\n\n# end\n")];
         yield return [new ValidKat<string, string>("at the end of the root's keys, above a section", "a = 1\n# b = 2\n\n[s]\n", "a = 1\n\n# b = 2\n[s]\n")];
         yield return [new ValidKat<string, string>("at the end of a table's keys, above its sub-table", "[s]\na = 1\n# b = 2\n\n[s.t]\n", "[s]\na = 1\n\n# b = 2\n[s.t]\n")];
         yield return [new ValidKat<string, string>("at the end of a section, after an array element's", "[[a]]\n[a.b]\n# tail\n\n[[a]]\n", "[[a]]\n\n[a.b]\n# tail\n\n[[a]]\n")];

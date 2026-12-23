@@ -13,6 +13,9 @@ using System.Buffers;
 #endif
 using System.Collections;
 using System.Text;
+#if TOML
+using Bodu.Text.Toml.Writer;
+#endif
 
 #if BENCODE
 namespace Bodu.Text.Bencode.Nodes;
@@ -107,6 +110,9 @@ public sealed class TomlArray
     /// <summary>The backing list of child nodes, in order.</summary>
     private readonly List<TomlNode?> _items;
 
+    /// <summary>The comments of the array; <see langword="null" /> until it is given or asked for any.</summary>
+    private TomlComments? _comments;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="TomlArray" /> class that is empty.
     /// </summary>
@@ -158,7 +164,12 @@ public sealed class TomlArray
     /// The text is written as that of <see cref="TomlNode.LeadingComments" /> is. An array that holds a comment is
     /// written with one element per line.
     /// </remarks>
-    public IList<string> TrailingComments => new List<string>(Count);
+    public IList<string> TrailingComments =>
+        EnsureComments().EnsureTrailing();
+
+    /// <inheritdoc />
+    private protected override TomlComments? Comments =>
+        _comments;
 #endif
 
     /// <summary>
@@ -187,6 +198,9 @@ public sealed class TomlArray
                 return;
 
             value?.AssignParent(this);
+#if TOML
+            value?.InheritComments(existing);
+#endif
             existing?.Parent = null;
 
             _items[index] = value;
@@ -270,9 +284,27 @@ public sealed class TomlArray
 #if BENCODE
         writer.WriteStartList();
 #else
+        bool holdsOnlyTables = HoldsOnlyTables();
+        TomlComments? comments = _comments;
+        comments?.WriteLeading(writer);
+        if (holdsOnlyTables)
+            comments?.WriteInlineAbove(writer);
+
+        WriteArray(writer, holdsOnlyTables);
+        if (!holdsOnlyTables)
+            comments?.WriteInline(writer);
+    }
+
+    /// <summary>
+    /// Writes the array without the comments around it.
+    /// </summary>
+    /// <param name="writer">The destination writer.</param>
+    /// <param name="holdsOnlyTables">Whether the array is an array of tables.</param>
+    private void WriteArray(FormatWriter writer, bool holdsOnlyTables)
+    {
         // Said before the first element, so that a writer rendering the document writes each table as it arrives. It
         // would otherwise see a table and have to buffer the array until it ends, in case another kind of value followed.
-        if (HoldsOnlyTables())
+        if (holdsOnlyTables)
             writer.WriteStartArrayOfTables();
         else
             writer.WriteStartArray();
@@ -288,6 +320,7 @@ public sealed class TomlArray
 #if BENCODE
         writer.WriteEndList();
 #else
+        _comments?.WriteTrailing(writer);
         writer.WriteEndArray();
 #endif
     }
@@ -299,6 +332,9 @@ public sealed class TomlArray
         foreach (FormatNode? item in _items)
             clone.Add(item?.DeepClone());
 
+#if TOML
+        clone._comments = _comments?.Clone();
+#endif
         return clone;
     }
 
@@ -325,7 +361,7 @@ public sealed class TomlArray
         var buffer = new ArrayBufferWriter<byte>();
         var writer = new FormatWriter(buffer);
         writer.WriteStartInlineValue();
-        WriteTo(writer);
+        WriteArray(writer, HoldsOnlyTables());
         writer.WriteEndInlineValue();
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
@@ -335,6 +371,10 @@ public sealed class TomlArray
     IEnumerator IEnumerable.GetEnumerator() =>
         GetEnumerator();
 #if TOML
+
+    /// <inheritdoc />
+    private protected override TomlComments EnsureComments() =>
+        _comments ?? Interlocked.CompareExchange(ref _comments, new TomlComments(), null) ?? _comments;
 
     /// <summary>
     /// Determines whether the array holds at least one element and nothing but tables, which makes it an array of
