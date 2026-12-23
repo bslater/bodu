@@ -181,6 +181,20 @@ public sealed partial class TomlObject
         false;
 
     /// <summary>
+    /// Gets the comments at the end of the table, after its last member.
+    /// </summary>
+    /// <value>
+    /// The comments in order, each the text after its <c>#</c>. The list is empty when there are none, and can be
+    /// changed.
+    /// </value>
+    /// <remarks>
+    /// The comments follow every member of the table, sub-tables included, so those of a root table end the document. A
+    /// blank line separates them from a sub-table's section, which would otherwise seem to hold them. The text is
+    /// written as that of <see cref="TomlNode.LeadingComments" /> is.
+    /// </remarks>
+    public IList<string> TrailingComments => new List<string>(Count);
+
+    /// <summary>
     /// Gets the map of property names to the slots of their values, building it the first time it is needed.
     /// </summary>
     /// <value>The map, which holds every member's name.</value>

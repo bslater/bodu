@@ -11,6 +11,7 @@ using System.Text.Json;
 
 using Bodu.Test.Corpus;
 using Bodu.Text.Toml.Document;
+using Bodu.Text.Toml.Nodes;
 using Bodu.Text.Toml.Reader;
 using Bodu.Text.Toml.Writer;
 
@@ -55,7 +56,7 @@ public sealed partial class TomlReleaseNoteCorpusTests
     private const int RowTimeout = 60_000;
 
     /// <summary>The option names a catalog row may use, each mapped by <see cref="RowOptions.Parse" />.</summary>
-    private static readonly string[] s_optionNames = ["SpecVersion", "MaxDepth"];
+    private static readonly string[] s_optionNames = ["SpecVersion", "MaxDepth", "PreserveComments"];
 
     /// <summary>The type tags a tagged-JSON scalar may carry, as toml-test spells them.</summary>
     private static readonly string[] s_typeTags =
@@ -607,6 +608,9 @@ public sealed partial class TomlReleaseNoteCorpusTests
     /// <exception cref="TomlFormatException">The document is rejected.</exception>
     private static byte[] Rewrite(byte[] toml, RowOptions options)
     {
+        if (options.PreserveComments)
+            return TomlNode.Parse(toml, new TomlNodeOptions { PreserveComments = true })!.ToUtf8Bytes();
+
         using var document = TomlDocument.Parse(toml, options.ToDocumentOptions());
 
         var buffer = new ArrayBufferWriter<byte>();

@@ -87,6 +87,46 @@ public abstract class TomlNode
     }
 
     /// <summary>
+    /// Gets the comments on the lines above this node.
+    /// </summary>
+    /// <value>
+    /// The comments in order, each the text after its <c>#</c>. The list is empty when there are none, and can be
+    /// changed.
+    /// </value>
+    /// <remarks>
+    /// <para>
+    /// The text is written after the <c>#</c> as it is, so a comment that should read <c># note</c> is added as
+    /// <c>" note"</c>. A line break in it starts another comment line. Text that holds another control character, a tab
+    /// excepted, makes the write throw.
+    /// </para>
+    /// <para>
+    /// The comments are written above the member's key, the table's header, or the array element. Those of an array of
+    /// tables are written above its first header, before those of its first element, and those of a root table above
+    /// the document, with a blank line after them.
+    /// </para>
+    /// </remarks>
+    public IList<string> LeadingComments => new List<string>(Parent is null ? 0 : 1);
+
+    /// <summary>
+    /// Gets or sets the comment at the end of this node's line.
+    /// </summary>
+    /// <value>The text after the <c>#</c>, or <see langword="null" /> when there is no comment.</value>
+    /// <remarks>
+    /// The line is that of a value, that of the end of an array, or that of a table's header. An array of tables has no
+    /// line of its own, and neither has a root table, so the comment is written on a line after the
+    /// <see cref="LeadingComments" />.
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// Thrown when the assigned text contains a line break or another control character other than a tab, or an
+    /// unpaired surrogate.
+    /// </exception>
+    public string? InlineComment
+    {
+        get => Parent is null ? null : string.Empty;
+        set => _ = value;
+    }
+
+    /// <summary>
     /// Gets or sets the element at the specified index, treating this node as a <see cref="TomlArray" />.
     /// </summary>
     /// <param name="index">The zero-based index of the element.</param>

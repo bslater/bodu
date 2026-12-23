@@ -538,6 +538,41 @@ public sealed partial class Utf8TomlWriterTests
     }
 
     /// <summary>
+    /// Writes a seeded random document with comments at random places.
+    /// </summary>
+    /// <param name="seed">The seed that chooses the operations.</param>
+    /// <param name="comments">The list that receives the comments the document holds.</param>
+    /// <returns>The document, which is empty when the operations did not complete one.</returns>
+    internal static byte[] CreateRandomCommentedDocument(int seed, List<string> comments) =>
+        GetDocument(WriteRandomDocument(seed, render: false, comments, firstDocumentOnly: true));
+
+    /// <summary>
+    /// Reads the comments of a document.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <returns>The text of each comment, in order.</returns>
+    internal static List<string> ReadComments(byte[] document)
+    {
+        List<string> comments = [];
+        var reader = new Utf8TomlReader(document);
+        while (reader.Read())
+        {
+            if (reader.TokenType == TomlTokenType.Comment)
+                comments.Add(reader.GetComment());
+        }
+
+        return comments;
+    }
+
+    /// <summary>
+    /// Gets the document a transcript of a random document ends with.
+    /// </summary>
+    /// <param name="transcript">The transcript.</param>
+    /// <returns>The bytes written.</returns>
+    private static byte[] GetDocument(List<string> transcript) =>
+        Convert.FromHexString(transcript[^3]["bytes ".Length..]);
+
+    /// <summary>
     /// Asserts that a run of seeded random documents with comments gives the same transcript from a rendering writer as
     /// from a buffering one, that each document holds the comments written to it and no other, and that its values are
     /// those of the same document written without them.
@@ -554,23 +589,13 @@ public sealed partial class Utf8TomlWriterTests
             List<string> rendered = WriteRandomDocument(seed, render: true, [], firstDocumentOnly: true);
             Assert.AreEqual(string.Join('\n', buffered), string.Join('\n', rendered), $"Seed {seed}: the writers differ.");
 
-            byte[] document = Convert.FromHexString(buffered[^3]["bytes ".Length..]);
-            byte[] plain = Convert.FromHexString(WriteRandomDocument(seed, render: false, firstDocumentOnly: true)[^3]["bytes ".Length..]);
+            byte[] document = GetDocument(buffered);
+            byte[] plain = GetDocument(WriteRandomDocument(seed, render: false, firstDocumentOnly: true));
             if (document.Length == 0 && comments.Count == 0)
                 continue;
 
             documents++;
-            List<string> found = [];
-            var reader = new Utf8TomlReader(document);
-            while (reader.Read())
-            {
-                if (reader.TokenType == TomlTokenType.Comment)
-                    found.Add(reader.GetComment());
-            }
-
-            comments.Sort(StringComparer.Ordinal);
-            found.Sort(StringComparer.Ordinal);
-            Assert.AreEqual(string.Join('\n', comments), string.Join('\n', found), $"Seed {seed}: the comments differ.");
+            CollectionAssert.AreEquivalent(comments, ReadComments(document), $"Seed {seed}: the comments differ.");
             Assert.IsTrue(TomlNode.DeepEquals(TomlNode.Parse(plain), TomlNode.Parse(document)), $"Seed {seed}: the values differ.");
         }
 

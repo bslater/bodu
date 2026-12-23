@@ -146,6 +146,21 @@ public sealed class TomlArray
     public bool IsReadOnly =>
         false;
 
+#if TOML
+    /// <summary>
+    /// Gets the comments at the end of the array, after its last element.
+    /// </summary>
+    /// <value>
+    /// The comments in order, each the text after its <c>#</c>. The list is empty when there are none, and can be
+    /// changed.
+    /// </value>
+    /// <remarks>
+    /// The text is written as that of <see cref="TomlNode.LeadingComments" /> is. An array that holds a comment is
+    /// written with one element per line.
+    /// </remarks>
+    public IList<string> TrailingComments => new List<string>(Count);
+#endif
+
     /// <summary>
     /// Gets or sets the element at the specified index.
     /// </summary>

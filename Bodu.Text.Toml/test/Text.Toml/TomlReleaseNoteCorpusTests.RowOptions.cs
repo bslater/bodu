@@ -20,12 +20,15 @@ public sealed partial class TomlReleaseNoteCorpusTests
     /// </summary>
     /// <param name="SpecVersion">The TOML version the reader and the document parse under.</param>
     /// <param name="MaxDepth">The maximum nesting depth, or zero for each surface's default.</param>
+    /// <param name="PreserveComments">
+    /// Whether a round trip goes through a node tree that keeps the document's comments.
+    /// </param>
     /// <remarks>
     /// A row with no <c>SpecVersion</c> option runs at Bodu's default version, the one a default
     /// <see cref="TomlReaderOptions" /> selects. The writer takes no version: its output is valid under both
     /// (<see cref="TomlSpecVersion" />), so the version only decides how the written text is read back.
     /// </remarks>
-    private sealed record RowOptions(TomlSpecVersion SpecVersion, int MaxDepth)
+    private sealed record RowOptions(TomlSpecVersion SpecVersion, int MaxDepth, bool PreserveComments)
     {
         /// <summary>
         /// Reads a row's <c>options</c> field.
@@ -37,7 +40,7 @@ public sealed partial class TomlReleaseNoteCorpusTests
         /// </exception>
         public static RowOptions Parse(string text)
         {
-            var options = new RowOptions(default(TomlReaderOptions).SpecVersion, 0);
+            var options = new RowOptions(default(TomlReaderOptions).SpecVersion, 0, false);
             foreach ((string name, string value) in ReleaseNoteOptions.Parse(text))
             {
                 options = name switch
@@ -46,6 +49,7 @@ public sealed partial class TomlReleaseNoteCorpusTests
                     "SpecVersion" when value == "V1_1" => options with { SpecVersion = TomlSpecVersion.V1_1 },
                     "MaxDepth" when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int depth) && depth > 0 =>
                         options with { MaxDepth = depth },
+                    "PreserveComments" when value == "True" => options with { PreserveComments = true },
                     _ => throw new FormatException($"The option {name}={value} is not one this catalogue maps."),
                 };
             }

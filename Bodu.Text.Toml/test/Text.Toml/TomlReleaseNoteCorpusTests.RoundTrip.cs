@@ -13,7 +13,8 @@ public sealed partial class TomlReleaseNoteCorpusTests
 {
     /// <summary>
     /// Verifies that writing each cataloged input back through <c>TomlDocument</c> and <c>Utf8TomlWriter</c> writes
-    /// the expected text, when the row gives it, and text that reads back to the same values as the input.
+    /// the expected text, when the row gives it, and text that reads back to the same values as the input. A row that
+    /// preserves comments goes through <c>TomlNode</c> instead, and must keep every comment.
     /// </summary>
     /// <param name="fix">The catalog row.</param>
     [TestMethod(UnfoldingStrategy = TestDataSourceUnfoldingStrategy.Unfold)]
@@ -39,5 +40,8 @@ public sealed partial class TomlReleaseNoteCorpusTests
             CollectionAssert.AreEqual(expected, written, $"{fix} wrote {CorpusEscapes.Encode(written)}.");
 
         Assert.AreEqual(first, second, $"{fix} wrote {CorpusEscapes.Encode(written)}.");
+
+        if (options.PreserveComments)
+            CollectionAssert.AreEquivalent(Utf8TomlWriterTests.ReadComments(input), Utf8TomlWriterTests.ReadComments(written), $"{fix} wrote {CorpusEscapes.Encode(written)}.");
     }
 }

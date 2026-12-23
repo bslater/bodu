@@ -5,7 +5,9 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
+using System.Text;
 using Bodu.Test.Kat;
+using Bodu.Text.Toml.Nodes;
 using Bodu.Text.Toml.Serialization;
 using Bodu.Text.Toml.Writer;
 
@@ -468,6 +470,30 @@ public sealed partial class Utf8TomlWriterTests
         });
 
         Assert.AreEqual("text", exception.ParamName);
+    }
+
+    /// <summary>
+    /// Verifies that several lines of TOML given as one comment are all commented out, which other writers did for the
+    /// first line only, leaving the rest to be read as TOML.
+    /// </summary>
+    /// <param name="toml">The lines.</param>
+    [TestMethod]
+    [DataRow("a = [\n  100,\n  200,\n]", DisplayName = "array")]
+    [DataRow("a = [\r\n  [\r\n    \"b\",\r\n  ],\r\n]", DisplayName = "nested array, with CRLF")]
+    [DataRow("s = \"\"\"\nI\nam\n\nx = 1\"\"\"", DisplayName = "multi-line string with a blank line")]
+    public void WriteComment_WhenTextIsSeveralLinesOfToml_ShouldCommentOutEachLine(string toml)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        var writer = new Utf8TomlWriter(buffer);
+        writer.WriteStartTable();
+        writer.WriteComment(toml);
+        writer.WriteInteger("z", 1);
+        writer.WriteEndTable();
+
+        string[] lines = toml.ReplaceLineEndings("\n").Split('\n');
+        Assert.AreEqual("#" + string.Join("\n#", lines) + "\nz = 1\n", Encoding.UTF8.GetString(buffer.WrittenSpan));
+        CollectionAssert.AreEqual(lines, ReadComments(buffer.WrittenSpan.ToArray()));
+        Assert.HasCount(1, TomlNode.Parse(buffer.WrittenSpan)!.AsObject());
     }
 
     /// <summary>
