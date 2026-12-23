@@ -215,7 +215,7 @@ public ref partial struct Utf8TomlWriter
         /// </remarks>
         internal bool BeginRendering()
         {
-            if (Rendering || _frames.Count > 0 || IsComplete)
+            if (Rendering || _frames.Count > 0 || IsComplete || _pendingComments is not null)
                 return false;
 
             Rendering = true;
@@ -232,6 +232,7 @@ public ref partial struct Utf8TomlWriter
         {
             EndRendering();
             _frames.Clear();
+            ClearNodeComments();
             IsComplete = false;
             WriteStack = null;
             StreamBuffer?.Clear();
@@ -310,6 +311,12 @@ public ref partial struct Utf8TomlWriter
             if (_segments.IsStarted)
                 _segments.Release();
 
+            if (_comments.IsStarted)
+                _comments.Release();
+
+            _topLength = 0;
+            _lineEnd = -1;
+            ClearNodeComments();
             Rendering = false;
         }
 

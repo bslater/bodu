@@ -328,7 +328,7 @@ public ref partial struct Utf8TomlWriter
                 ref Level level = ref _levels[depth - 1];
                 if (level.Kind == LevelKind.Table)
                 {
-                    if (level.SectionStart < 0 && (_pendingIndex >= 0 || _pendingBare))
+                    if (level.SectionStart < 0 && _comments.Length == 0 && (_pendingIndex >= 0 || _pendingBare))
                     {
                         int keyLength;
                         if (_pendingIndex >= 0)
@@ -424,6 +424,7 @@ public ref partial struct Utf8TomlWriter
                         ThrowValueWithoutKey();
 
                     TomlWriterBuffer target = InlineTarget(ref level);
+                    FlushComments(target);
                     WritePendingKey(target, ref level);
                     target.Append(" = "u8);
                     ClearPendingKey();
@@ -449,6 +450,12 @@ public ref partial struct Utf8TomlWriter
                     endsLine = false;
                     return target;
                 }
+
+                case LevelKind.TableArray when level.Count == 0 && _pendingComments is not null:
+                    // The array holds a comment and turns out not to be an array of tables.
+                    BufferMemberArray(ref level, depth - 1);
+                    endsLine = false;
+                    return null;
 
                 case LevelKind.PendingArray:
                 case LevelKind.TableArray when level.Count == 0:
@@ -477,7 +484,10 @@ public ref partial struct Utf8TomlWriter
         /// <exception cref="InvalidOperationException">
         /// Thrown when the container is a table with no pending property name.
         /// </exception>
-        private void AddBufferedValue(TomlWriterNode node) =>
+        private void AddBufferedValue(TomlScalarWriterNode node)
+        {
             _levels[_depth - 1].Buffered!.AddValue(node);
+            BeginNode(node);
+        }
     }
 }

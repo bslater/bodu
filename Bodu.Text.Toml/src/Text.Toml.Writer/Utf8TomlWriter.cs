@@ -250,7 +250,9 @@ public ref partial struct Utf8TomlWriter
         if (state.Frames.Count >= state.MaxDepth)
             throw new TomlSerializationException(string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_WriterMaxDepthExceeded, state.MaxDepth));
 
-        state.Frames.Add(new TableFrame());
+        var frame = new TableFrame();
+        state.Frames.Add(frame);
+        state.BeginNode(frame.Table);
     }
 
     /// <summary>
@@ -283,6 +285,7 @@ public ref partial struct Utf8TomlWriter
         if (frame.PendingKey is not null)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterPropertyNameWithoutValue);
 
+        state.EndNode(frame.Table);
         frames.RemoveAt(frames.Count - 1);
         Emit(frame.Table);
     }
@@ -313,7 +316,9 @@ public ref partial struct Utf8TomlWriter
         if (state.Frames.Count >= state.MaxDepth)
             throw new TomlSerializationException(string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_WriterMaxDepthExceeded, state.MaxDepth));
 
-        state.Frames.Add(new ArrayFrame());
+        var frame = new ArrayFrame();
+        state.Frames.Add(frame);
+        state.BeginNode(frame.Array);
     }
 
     /// <summary>
@@ -337,6 +342,7 @@ public ref partial struct Utf8TomlWriter
         if (frames[^1] is not ArrayFrame frame)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterEndMismatch);
 
+        state.EndNode(frame.Array);
         frames.RemoveAt(frames.Count - 1);
         Emit(frame.Array);
     }
@@ -443,7 +449,7 @@ public ref partial struct Utf8TomlWriter
         }
 
         ThrowIfUnpairedSurrogate(value);
-        Emit(TomlScalarWriterNode.FromString(value));
+        EmitScalar(TomlScalarWriterNode.FromString(value));
     }
 
     /// <summary>
@@ -486,7 +492,7 @@ public ref partial struct Utf8TomlWriter
         if (state.Rendering)
             state.WriteInteger(value);
         else
-            Emit(TomlScalarWriterNode.FromInt64(value));
+            EmitScalar(TomlScalarWriterNode.FromInt64(value));
     }
 
     /// <summary>
@@ -503,7 +509,7 @@ public ref partial struct Utf8TomlWriter
         if (state.Rendering)
             state.WriteFloat(value);
         else
-            Emit(TomlScalarWriterNode.FromDouble(value));
+            EmitScalar(TomlScalarWriterNode.FromDouble(value));
     }
 
     /// <summary>
@@ -520,7 +526,7 @@ public ref partial struct Utf8TomlWriter
         if (state.Rendering)
             state.WriteBoolean(value);
         else
-            Emit(TomlScalarWriterNode.FromBoolean(value));
+            EmitScalar(TomlScalarWriterNode.FromBoolean(value));
     }
 
     /// <summary>
@@ -537,7 +543,7 @@ public ref partial struct Utf8TomlWriter
         if (state.Rendering)
             state.WriteOffsetDateTime(value);
         else
-            Emit(TomlScalarWriterNode.FromDateTimeOffset(value));
+            EmitScalar(TomlScalarWriterNode.FromDateTimeOffset(value));
     }
 
     /// <summary>
@@ -554,7 +560,7 @@ public ref partial struct Utf8TomlWriter
         if (state.Rendering)
             state.WriteLocalDateTime(value);
         else
-            Emit(TomlScalarWriterNode.FromDateTime(value));
+            EmitScalar(TomlScalarWriterNode.FromDateTime(value));
     }
 
     /// <summary>
@@ -571,7 +577,7 @@ public ref partial struct Utf8TomlWriter
         if (state.Rendering)
             state.WriteLocalDate(value);
         else
-            Emit(TomlScalarWriterNode.FromDateOnly(value));
+            EmitScalar(TomlScalarWriterNode.FromDateOnly(value));
     }
 
     /// <summary>
@@ -588,7 +594,7 @@ public ref partial struct Utf8TomlWriter
         if (state.Rendering)
             state.WriteLocalTime(value);
         else
-            Emit(TomlScalarWriterNode.FromTimeOnly(value));
+            EmitScalar(TomlScalarWriterNode.FromTimeOnly(value));
     }
 
     /// <summary>
@@ -641,6 +647,20 @@ public ref partial struct Utf8TomlWriter
     }
 
     /// <summary>
+    /// Adds a scalar to the innermost open container, with the comments above it.
+    /// </summary>
+    /// <param name="node">The scalar.</param>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the document is already complete, when the scalar would become the document root, or when the
+    /// enclosing container is a table with no pending property name.
+    /// </exception>
+    private readonly void EmitScalar(TomlScalarWriterNode node)
+    {
+        Emit(node);
+        _state.BeginNode(node);
+    }
+
+    /// <summary>
     /// Emits a completed value to the enclosing container, or records it as the root and serializes the document when
     /// the outermost container has been closed.
     /// </summary>
@@ -675,7 +695,7 @@ public ref partial struct Utf8TomlWriter
     {
         State state = _state;
         var emitter = new TomlUtf8Emitter(state.Output);
-        TomlCanonicalWriter.WriteTableBody(ref emitter, root, []);
+        TomlCanonicalWriter.WriteDocument(ref emitter, root);
         emitter.Complete();
 
         // In buffer-writer mode the bytes were delivered to the caller's writer; in stream mode they await Flush.
@@ -718,7 +738,7 @@ public ref partial struct Utf8TomlWriter
         state.IsComplete = true;
 
         var emitter = new TomlUtf8Emitter(state.Output);
-        TomlCanonicalWriter.WriteInlineValue(ref emitter, value);
+        TomlCanonicalWriter.WriteInlineValue(ref emitter, value, 0);
         emitter.Complete();
         state.Committed += emitter.BytesWritten;
     }

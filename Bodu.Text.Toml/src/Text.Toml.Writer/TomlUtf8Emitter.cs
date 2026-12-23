@@ -130,6 +130,38 @@ internal ref struct TomlUtf8Emitter
     }
 
     /// <summary>
+    /// Appends text encoded as UTF-8.
+    /// </summary>
+    /// <param name="text">The text, holding no unpaired surrogate.</param>
+    internal void AppendText(scoped ReadOnlySpan<char> text)
+    {
+        if (text.IsEmpty)
+            return;
+
+        int written = Encoding.UTF8.GetBytes(text, Reserve(Encoding.UTF8.GetMaxByteCount(text.Length)));
+        _pos += written;
+        _bytesWritten += written;
+        _hasContent = true;
+    }
+
+    /// <summary>
+    /// Appends spaces.
+    /// </summary>
+    /// <param name="count">The number of spaces.</param>
+    internal void AppendSpaces(int count)
+    {
+        for (int i = 0; i < count; i++)
+            Append((byte)' ');
+    }
+
+    /// <summary>
+    /// Makes what follows the start of the document's content, so that its first header has no blank line of its own
+    /// above it.
+    /// </summary>
+    internal void BeginContent() =>
+        _hasContent = false;
+
+    /// <summary>
     /// Commits the unadvanced tail of the current lease to the destination writer.
     /// </summary>
     internal void Complete()

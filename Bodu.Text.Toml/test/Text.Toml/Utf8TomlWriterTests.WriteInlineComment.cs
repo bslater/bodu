@@ -369,9 +369,31 @@ public sealed partial class Utf8TomlWriterTests
     [DataRow("a\r\nb", DisplayName = "carriage return and line feed")]
     [DataRow("a\u0001b", DisplayName = "control character")]
     [DataRow("a\u007fb", DisplayName = "delete")]
-    [DataRow("a\ud800b", DisplayName = "unpaired surrogate")]
     public void WriteInlineComment_WhenTextCannotEndALine_ShouldThrowArgumentException(string text)
     {
+        ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(() =>
+        {
+            var writer = new Utf8TomlWriter(new ArrayBufferWriter<byte>());
+            writer.WriteStartTable();
+            writer.WriteInteger("a", 1);
+            writer.WriteInlineComment(text);
+        });
+
+        Assert.AreEqual("text", exception.ParamName);
+    }
+
+    /// <summary>
+    /// Verifies that text with an unpaired surrogate, which has no UTF-8 encoding, is rejected.
+    /// </summary>
+    /// <param name="surrogate">The code unit of the surrogate.</param>
+    [TestMethod]
+    [DataRow(0xD800, DisplayName = "high surrogate")]
+    [DataRow(0xDC00, DisplayName = "low surrogate")]
+    public void WriteInlineComment_WhenTextHasUnpairedSurrogate_ShouldThrowArgumentException(int surrogate)
+    {
+        // An attribute argument is stored as UTF-8, which would replace the surrogate, so the text is built here.
+        string text = "a" + (char)surrogate + "b";
+
         ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(() =>
         {
             var writer = new Utf8TomlWriter(new ArrayBufferWriter<byte>());

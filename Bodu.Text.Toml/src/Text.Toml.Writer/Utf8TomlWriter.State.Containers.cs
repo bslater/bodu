@@ -158,6 +158,9 @@ public ref partial struct Utf8TomlWriter
             {
                 // The root opens before any key or segment is written, so its restore points are those of an empty
                 // document.
+                if (_comments.Length > 0)
+                    WriteTopComments();
+
                 _ = ref PushLevel(LevelKind.Table, 0);
                 return;
             }
@@ -194,10 +197,7 @@ public ref partial struct Utf8TomlWriter
                 case LevelKind.PendingArray:
                     // A table first makes the array's layout depend on the elements still to come, so the array and
                     // everything in it is buffered and rendered once it closes.
-                    parent.Key = LevelKeyText(depth - 1);
-                    parent.KeyIndex = 0;
-                    parent.Kind = LevelKind.Buffered;
-                    parent.Buffered = new ArrayFrame();
+                    BufferMemberArray(ref parent, depth - 1);
                     PushBuffered(new TableFrame());
                     break;
 
@@ -260,6 +260,12 @@ public ref partial struct Utf8TomlWriter
                     break;
                 }
 
+                case LevelKind.TableArray when parent.Count == 0 && _pendingComments is not null:
+                    // The array holds a comment and turns out not to be an array of tables.
+                    BufferMemberArray(ref parent, depth - 1);
+                    PushBuffered(new ArrayFrame());
+                    break;
+
                 case LevelKind.PendingArray:
                 case LevelKind.TableArray when parent.Count == 0:
                 {
@@ -305,9 +311,17 @@ public ref partial struct Utf8TomlWriter
                         ThrowPropertyNameWithoutValue();
 
                     ApplyLateLines(ref level);
+                    if (_comments.Length > 0)
+                        WriteTrailingComments(hasSection: level.SectionStart >= 0);
+
                     Pop();
+                    EndLine();
                     if (_depth > 0)
                         return false;
+
+                    // Nothing follows the comments above the document, so nothing needs a blank line between.
+                    if (_topLength > 0 && _document.Length == _topLength)
+                        _document.Truncate(_topLength - 1);
 
                     IsComplete = true;
                     return true;
@@ -331,6 +345,7 @@ public ref partial struct Utf8TomlWriter
                     if (frame.PendingKey is not null)
                         ThrowPropertyNameWithoutValue();
 
+                    EndNode(frame.Table);
                     Pop();
                     _levels[_depth - 1].Buffered!.AddValue(frame.Table);
                     return false;
@@ -354,6 +369,9 @@ public ref partial struct Utf8TomlWriter
                 ThrowNoOpenContainer();
 
             ref Level level = ref _levels[depth - 1];
+            if (level.Kind == LevelKind.TableArray && level.Count == 0 && _pendingComments is not null)
+                BufferMemberArray(ref level, depth - 1);
+
             switch (level.Kind)
             {
                 case LevelKind.InlineArray:
@@ -375,8 +393,17 @@ public ref partial struct Utf8TomlWriter
                     {
                         ref Level table = ref _levels[depth - 2];
                         TomlWriterBuffer target = InlineTarget(ref table);
+                        FlushComments(target);
                         WriteLevelKey(target, ref level, ref table);
                         target.Append(" = []\n"u8);
+                    }
+                    else
+                    {
+                        RenderPendingComments();
+                        if (_comments.Length > 0)
+                            WriteTrailingComments(hasSection: true);
+
+                        EndLine();
                     }
 
                     Pop();
@@ -385,6 +412,7 @@ public ref partial struct Utf8TomlWriter
                 case LevelKind.Buffered when level.Buffered is ArrayFrame frame:
                 {
                     string? key = level.Key;
+                    EndNode(frame.Array);
                     Pop();
                     ref Level parent = ref _levels[_depth - 1];
                     if (parent.Kind == LevelKind.Buffered)
@@ -602,6 +630,8 @@ public ref partial struct Utf8TomlWriter
         {
             ref Level table = ref _levels[depth - 2];
             TomlWriterBuffer target = InlineTarget(ref table);
+            FlushComments(target);
+            array.LineStart = target.Length;
             WriteLevelKey(target, ref array, ref table);
             target.Append(" = ["u8);
 
@@ -680,6 +710,7 @@ public ref partial struct Utf8TomlWriter
             if (table.SectionStart < 0)
                 table.SectionStart = _document.Length;
 
+            RenderPendingComments();
             WriteHeader(arrayOfTables: true);
 
             array.Count++;
@@ -688,7 +719,8 @@ public ref partial struct Utf8TomlWriter
 
         /// <summary>
         /// Writes the header line of a section, <c>[path]</c>, or of an element of an array of tables, <c>[[path]]</c>,
-        /// whose path is the segment stack, after the blank line that separates it from the content before it.
+        /// whose path is the segment stack, after the blank line that separates it from the content before it and the
+        /// comments above it.
         /// </summary>
         /// <param name="arrayOfTables">Whether the header opens an element of an array of tables.</param>
         /// <remarks>
@@ -696,9 +728,18 @@ public ref partial struct Utf8TomlWriter
         /// </remarks>
         private void WriteHeader(bool arrayOfTables)
         {
+            int blank = _document.Length > _topLength ? 1 : 0;
+            if (_comments.Length > 0)
+            {
+                if (blank != 0)
+                    _document.Append((byte)'\n');
+
+                FlushComments(_document);
+                blank = 0;
+            }
+
             ReadOnlySpan<byte> path = _segments.WrittenSpan;
             int brackets = arrayOfTables ? 2 : 1;
-            int blank = _document.Length > 0 ? 1 : 0;
             int length = blank + brackets + path.Length + brackets + 1;
             Span<byte> line = _document.Reserve(length);
             int written = 0;
@@ -728,11 +769,39 @@ public ref partial struct Utf8TomlWriter
             PushLevel(kind, _segments.Length).Late = late;
 
         /// <summary>
-        /// Opens a buffered container.
+        /// Opens a buffered table.
         /// </summary>
-        /// <param name="frame">The frame building the container's part of the value tree.</param>
-        private void PushBuffered(Frame frame) =>
+        /// <param name="frame">The frame building the table.</param>
+        private void PushBuffered(TableFrame frame)
+        {
             PushLevel(LevelKind.Buffered, _segments.Length).Buffered = frame;
+            BeginNode(frame.Table);
+        }
+
+        /// <summary>
+        /// Opens a buffered array.
+        /// </summary>
+        /// <param name="frame">The frame building the array.</param>
+        private void PushBuffered(ArrayFrame frame)
+        {
+            PushLevel(LevelKind.Buffered, _segments.Length).Buffered = frame;
+            BeginNode(frame.Array);
+        }
+
+        /// <summary>
+        /// Makes a member array of which nothing has been written a buffered one.
+        /// </summary>
+        /// <param name="array">The member array, the innermost level.</param>
+        /// <param name="index">The array's index among the levels.</param>
+        private void BufferMemberArray(ref Level array, int index)
+        {
+            var frame = new ArrayFrame();
+            frame.Array.IsCommented = _pendingComments is not null;
+            array.Key = LevelKeyText(index);
+            array.KeyIndex = 0;
+            array.Kind = LevelKind.Buffered;
+            array.Buffered = frame;
+        }
 
         /// <summary>
         /// Adds the pending key of a table to the header path, after a dot when the path has a key already.
@@ -762,7 +831,7 @@ public ref partial struct Utf8TomlWriter
             if (table.LateStart < 0)
                 return;
 
-            _document.Insert(table.SectionStart, _late.WrittenSpan[table.LateStart..], lineFeed: table.SectionStart == 0);
+            _document.Insert(table.SectionStart, _late.WrittenSpan[table.LateStart..], lineFeed: table.SectionStart == _topLength);
             _late.Truncate(table.LateStart);
         }
 
@@ -788,22 +857,20 @@ public ref partial struct Utf8TomlWriter
                 }
 
                 path.Add(key);
-                var emitter = new TomlUtf8Emitter(_document, _document.Length > 0);
-                foreach (TomlWriterNode element in array.Items)
-                {
-                    TomlCanonicalWriter.WriteHeaderLine(ref emitter, path, arrayOfTables: true);
-                    TomlCanonicalWriter.WriteTableBody(ref emitter, (TomlTableWriterNode)element, path);
-                }
-
+                var emitter = new TomlUtf8Emitter(_document, _document.Length > _topLength);
+                TomlCanonicalWriter.WriteArrayOfTables(ref emitter, array, path, _comments.WrittenSpan);
                 emitter.Complete();
+                _comments.Truncate(0);
+                EndLine();
                 return;
             }
 
             TomlWriterBuffer target = InlineTarget(ref table);
+            FlushComments(target);
             TomlTextEncoder.WriteKey(target, key);
             target.Append(" = "u8);
             var inline = new TomlUtf8Emitter(target, hasContent: true);
-            TomlCanonicalWriter.WriteInlineValue(ref inline, array);
+            TomlCanonicalWriter.WriteInlineValue(ref inline, array, 0);
             inline.Complete();
             target.Append((byte)'\n');
         }

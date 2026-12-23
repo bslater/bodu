@@ -31,6 +31,13 @@ internal sealed class TomlArrayWriterNode
     internal List<TomlWriterNode> Items => _items;
 
     /// <summary>
+    /// Gets or sets a value indicating whether a comment was written inside the array, other than inside an array it
+    /// holds, so that the array takes a line per element when it is rendered inline.
+    /// </summary>
+    /// <value><see langword="true" /> when the array holds a comment; otherwise, <see langword="false" />.</value>
+    internal bool IsCommented { get; set; }
+
+    /// <summary>
     /// Adds an element to the array.
     /// </summary>
     /// <param name="value">The buffered value node.</param>

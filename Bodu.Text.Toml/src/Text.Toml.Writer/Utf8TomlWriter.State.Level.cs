@@ -35,6 +35,9 @@ public ref partial struct Utf8TomlWriter
             /// <summary>For a table, whether its keys are also held in the level's key set, for a constant-time check.</summary>
             public bool HasKeySet;
 
+            /// <summary>For an inline array that is the value of a line, the offset of the line in the buffer it is written to.</summary>
+            public int LineStart;
+
             /// <summary>For an inline table, the entries written; for an inline array or an array of tables, the elements written.</summary>
             public int Count;
 
