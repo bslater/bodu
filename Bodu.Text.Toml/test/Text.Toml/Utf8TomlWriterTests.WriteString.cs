@@ -156,4 +156,72 @@ public sealed partial class Utf8TomlWriterTests
         Assert.AreEqual("utf8Value", ex.ParamName);
     }
 
+    /// <summary>
+    /// Verifies that the UTF-8 overload writes what the <see cref="string" /> overload writes for the same text,
+    /// wherever a string value may stand, in a document the writer renders as it goes and in one it buffers.
+    /// </summary>
+    /// <param name="value">The text to write.</param>
+    [TestMethod]
+    [DataRow("", DisplayName = "empty")]
+    [DataRow("plain text, 1 + 1 = 2 # not a comment", DisplayName = "plain")]
+    [DataRow("a text of more than thirty-two characters, so that a vector scan reads it whole", DisplayName = "long plain")]
+    [DataRow("say \"hi\"", DisplayName = "quote")]
+    [DataRow("C:\\temp", DisplayName = "backslash")]
+    [DataRow("line\nbreak\ttab\u0001\u007f", DisplayName = "controls")]
+    [DataRow("caf\u00e9 \U0001F600", DisplayName = "non-ASCII")]
+    public void WriteString_WhenValueIsUtf8_ShouldWriteWhatTheStringOverloadWrites(string value)
+    {
+        byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(value);
+
+        foreach (bool rendering in (bool[])[false, true])
+            Assert.AreEqual(Write(rendering, asUtf8: false), Write(rendering, asUtf8: true), $"rendering: {rendering}");
+
+        Assert.AreEqual(Write(rendering: false, asUtf8: true), Write(rendering: true, asUtf8: true));
+
+        string Write(bool rendering, bool asUtf8)
+        {
+            ArrayBufferWriter<byte> buffer = new();
+            Utf8TomlWriter writer = new(buffer);
+            if (rendering)
+                Assert.IsTrue(writer.BeginDocument());
+
+            writer.WriteStartTable();
+            writer.WritePropertyName("line");
+            WriteValue(ref writer);
+            writer.WritePropertyName("quoted key");
+            WriteValue(ref writer);
+            writer.WritePropertyName("strings");
+            writer.WriteStartArray();
+            WriteValue(ref writer);
+            WriteValue(ref writer);
+            writer.WriteEndArray();
+            writer.WritePropertyName("tableFirst");
+            writer.WriteStartArray();
+            writer.WriteStartTable();
+            writer.WritePropertyName("inner");
+            WriteValue(ref writer);
+            writer.WriteEndTable();
+            WriteValue(ref writer);
+            writer.WriteEndArray();
+            writer.WriteStartTable("section");
+            writer.WritePropertyName("inner");
+            WriteValue(ref writer);
+            writer.WriteEndTable();
+            writer.WritePropertyName("late");
+            WriteValue(ref writer);
+            writer.WriteEndTable();
+            if (rendering)
+                writer.EndDocument();
+
+            return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+
+            void WriteValue(ref Utf8TomlWriter writer)
+            {
+                if (asUtf8)
+                    writer.WriteString(utf8);
+                else
+                    writer.WriteString(value);
+            }
+        }
+    }
 }

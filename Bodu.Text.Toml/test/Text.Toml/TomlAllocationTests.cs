@@ -574,8 +574,8 @@ public sealed class TomlAllocationTests
     /// <param name="write">The write to measure.</param>
     private static void AssertWritesRowsWithoutAllocating<T>(Func<byte[], T> parse, Action<T> write)
     {
-        T fewRows = parse(BuildItemsKeysDocument(10));
-        T manyRows = parse(BuildItemsKeysDocument(410));
+        T fewRows = parse(BuildItemsTextDocument(10));
+        T manyRows = parse(BuildItemsTextDocument(410));
 
         long few = MeasureMinimum(() => write(fewRows));
         long many = MeasureMinimum(() => write(manyRows));
@@ -594,6 +594,21 @@ public sealed class TomlAllocationTests
         var sb = new StringBuilder();
         for (int i = 0; i < count; i++)
             sb.Append("[[Items]]\nId = ").Append(i).Append("\nCode = ").Append(i * 7).Append("\nFlag = ").Append(i % 2 == 0 ? "true" : "false").Append('\n');
+
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    /// <summary>
+    /// Builds a TOML document of <paramref name="count" /> array-of-table rows that each hold an integer, a string and
+    /// an array of strings, all of it text a writer can copy as it is.
+    /// </summary>
+    /// <param name="count">The number of rows.</param>
+    /// <returns>The UTF-8 TOML bytes.</returns>
+    private static byte[] BuildItemsTextDocument(int count)
+    {
+        var sb = new StringBuilder();
+        for (int i = 0; i < count; i++)
+            sb.Append("[[Items]]\nId = ").Append(i).Append("\nName = \"item number ").Append(i).Append("\"\nTags = ['web', \"public\"]\n");
 
         return Encoding.UTF8.GetBytes(sb.ToString());
     }
