@@ -62,8 +62,13 @@ public ref partial struct Utf8TomlWriter
     /// Thrown when the document is already complete, when the value would become the document root (the root of a TOML
     /// document must be a table), or when the enclosing container is a table with no pending property name.
     /// </exception>
-    public readonly void WriteString(ReadOnlySpan<byte> utf8Value) =>
-        WriteString(DecodeUtf8(utf8Value));
+    public readonly void WriteString(ReadOnlySpan<byte> utf8Value)
+    {
+        if (_state.Rendering && TomlTextEncoder.IsPlain(utf8Value))
+            _state.WritePlainString(utf8Value);
+        else
+            WriteString(DecodeUtf8(utf8Value));
+    }
 
     /// <summary>
     /// Writes a property name and the start of its table as a pair.

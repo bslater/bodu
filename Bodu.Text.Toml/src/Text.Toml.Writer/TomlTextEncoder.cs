@@ -59,6 +59,10 @@ internal static class TomlTextEncoder
     private static readonly SearchValues<char> s_plainChars =
         SearchValues.Create(" !#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~");
 
+    /// <summary>The UTF-8 bytes of <see cref="s_plainChars" />.</summary>
+    private static readonly SearchValues<byte> s_plainBytes =
+        SearchValues.Create(" !#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~"u8);
+
     /// <summary>The UTF-16 surrogates, <c>U+D800</c> to <c>U+DFFF</c>, either half of a pair.</summary>
     private static readonly SearchValues<char> s_surrogates = CreateSurrogates();
 
@@ -261,6 +265,18 @@ internal static class TomlTextEncoder
 
         source.CopyTo(destination);
     }
+
+    /// <summary>
+    /// Indicates whether UTF-8 text is made only of the characters a basic string holds as themselves, in one byte, so
+    /// that the text between the quotes is the text itself.
+    /// </summary>
+    /// <param name="utf8Value">The UTF-8 text.</param>
+    /// <returns>
+    /// <see langword="true" /> when every byte is printable ASCII other than <c>"</c> and <c>\</c>; otherwise,
+    /// <see langword="false" />.
+    /// </returns>
+    internal static bool IsPlain(ReadOnlySpan<byte> utf8Value) =>
+        !utf8Value.ContainsAnyExcept(s_plainBytes);
 
     /// <summary>
     /// Formats text made only of plain characters as a basic string.

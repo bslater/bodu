@@ -35,7 +35,12 @@ public readonly partial struct TomlElement
         switch (ValueKind)
         {
             case TomlValueKind.String:
-                writer.WriteString(GetString());
+                // Text without escapes is the source's own bytes, which the writer copies when it can hold them as they are.
+                if (_document.TryGetUnescapedString(_index, out ReadOnlySpan<byte> utf8Text))
+                    writer.WriteString(utf8Text);
+                else
+                    writer.WriteString(GetString());
+
                 return;
 
             case TomlValueKind.Integer:

@@ -356,6 +356,31 @@ public sealed partial class TomlDocument
     }
 
     /// <summary>
+    /// Attempts to get the UTF-8 bytes of the string value at the supplied row index as the source holds them, which it
+    /// does when the string has no escapes.
+    /// </summary>
+    /// <param name="index">The row index.</param>
+    /// <param name="utf8Text">
+    /// When this method returns <see langword="true" />, the bytes <see cref="GetString" /> decodes as UTF-8 to give
+    /// the string's text; otherwise, an empty span. They are the document's own, valid until it is disposed.
+    /// </param>
+    /// <returns><see langword="true" /> when the string has no escapes; otherwise, <see langword="false" />.</returns>
+    /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the element is not a string.</exception>
+    internal bool TryGetUnescapedString(int index, out ReadOnlySpan<byte> utf8Text)
+    {
+        ref readonly TomlReaderRow row = ref ScalarRow(index, TomlValueKind.String);
+        if (row.StringHasEscapes)
+        {
+            utf8Text = default;
+            return false;
+        }
+
+        utf8Text = _source!.AsSpan(row.StringContentStart, row.StringContentLength);
+        return true;
+    }
+
+    /// <summary>
     /// Gets the decoded integer value at the supplied row index.
     /// </summary>
     /// <param name="index">The row index.</param>

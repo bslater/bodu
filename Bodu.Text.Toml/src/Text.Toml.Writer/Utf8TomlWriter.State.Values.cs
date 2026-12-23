@@ -50,6 +50,43 @@ public ref partial struct Utf8TomlWriter
         }
 
         /// <summary>
+        /// Writes a string value from UTF-8 text made only of plain characters, which is copied as it is, writing what
+        /// <see cref="WriteString(string, int)" /> writes for the same text.
+        /// </summary>
+        /// <param name="utf8Value">
+        /// The text, for which <see cref="TomlTextEncoder.IsPlain" /> is <see langword="true" />.
+        /// </param>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the document is already complete, when the value would become the document root, or when the
+        /// enclosing container is a table with no pending property name.
+        /// </exception>
+        internal void WritePlainString(ReadOnlySpan<byte> utf8Value)
+        {
+            TomlWriterBuffer? fast = TryBeginFastValue(utf8Value.Length + 2, out Span<byte> span, out int position, out bool fastEndsLine);
+            if (fast is not null)
+            {
+                span[position] = (byte)'"';
+                utf8Value.CopyTo(span[(position + 1)..]);
+                span[position + 1 + utf8Value.Length] = (byte)'"';
+                EndFastValue(fast, span, position + utf8Value.Length + 2, fastEndsLine);
+                return;
+            }
+
+            TomlWriterBuffer? target = BeginValue(out bool endsLine);
+            if (target is null)
+            {
+                AddBufferedValue(TomlScalarWriterNode.FromString(Encoding.UTF8.GetString(utf8Value)));
+                return;
+            }
+
+            target.Append((byte)'"');
+            target.Append(utf8Value);
+            target.Append((byte)'"');
+            if (endsLine)
+                target.Append((byte)'\n');
+        }
+
+        /// <summary>
         /// Writes a string value in a rendered document from the basic string it encodes to.
         /// </summary>
         /// <param name="value">The string value, holding no unpaired surrogate.</param>
