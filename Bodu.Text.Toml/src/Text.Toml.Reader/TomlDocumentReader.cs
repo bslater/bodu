@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Text;
 
 namespace Bodu.Text.Toml.Reader;
@@ -47,6 +48,9 @@ public ref partial struct TomlDocumentReader
 {
     /// <summary>The initial capacity of the traversal stack; it grows on demand for documents nested deeper than this.</summary>
     internal const int InitialStackDepth = 8;
+
+    /// <summary>The bytes that a finite float literal can hold.</summary>
+    private static readonly SearchValues<byte> s_floatBytes = SearchValues.Create("+-.0123456789Ee_"u8);
 
     /// <summary>The UTF-8 source bytes, retained so a string value and a key can be decoded on demand and a token's byte offset mapped to a line and column on a binding failure. Held as a span because the reader is a <see langword="ref struct" /> scoped to a single read.</summary>
     private readonly ReadOnlySpan<byte> _source;
@@ -650,6 +654,29 @@ public ref partial struct TomlDocumentReader
         _tokenType == TomlTokenType.Float
             ? _rows[_currentRow].AsDouble()
             : throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_TomlReaderValueType);
+
+    /// <summary>
+    /// Attempts to read the current token as a decimal, parsed from the digits of the float literal in the document
+    /// rather than from its binary64 value.
+    /// </summary>
+    /// <param name="value">When this method returns <see langword="true" />, the decimal value; otherwise zero.</param>
+    /// <returns>
+    /// <see langword="true" /> when the literal is finite and within the <see cref="decimal" /> range.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the current token is not a <see cref="TomlTokenType.Float" />.
+    /// </exception>
+    internal readonly bool TryGetDecimal(out decimal value)
+    {
+        if (_tokenType != TomlTokenType.Float)
+            throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_TomlReaderValueType);
+
+        // The row keeps where the literal starts; it ends at the first byte no finite float holds. An infinity or a
+        // NaN leaves nothing but its sign, which is no number.
+        ReadOnlySpan<byte> literal = _source[_rows[_currentRow].Offset..];
+        int length = literal.IndexOfAnyExcept(s_floatBytes);
+        return Utf8TomlReader.TryParseDecimal(length < 0 ? literal : literal[..length], out value);
+    }
 
     /// <summary>
     /// Reads the current token as a Boolean.
