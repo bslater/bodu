@@ -758,4 +758,41 @@ public partial class TomlSerializerTests
             TomlSerializer.Serialize(destination, model);
         });
     }
+
+    /// <summary>
+    /// Verifies that a local <see cref="DateTime" /> whose UTC instant is before the first or after the last one that
+    /// a <see cref="DateTimeOffset" /> can hold is reported as a value that cannot be written.
+    /// </summary>
+    /// <param name="timeZone">The time zone to make the process's own while the value is written.</param>
+    /// <param name="isMinimum">Whether the value is the calendar's first instant rather than its last.</param>
+    [TestMethod]
+    [DoNotParallelize]
+    [DataRow("Australia/Sydney", true)]
+    [DataRow("America/New_York", false)]
+    public void Serialize_WhenLocalDateTimeHasNoUtcInstant_ShouldThrowTomlSerializationException(string timeZone, bool isMinimum)
+    {
+        var value = DateTime.SpecifyKind(isMinimum ? DateTime.MinValue : DateTime.MaxValue, DateTimeKind.Local);
+        string? original = Environment.GetEnvironmentVariable("TZ");
+        try
+        {
+            // .NET reads TZ on Unix only, so elsewhere this runs in the machine's own time zone.
+            Environment.SetEnvironmentVariable("TZ", timeZone);
+            TimeZoneInfo.ClearCachedData();
+            TimeSpan offset = TimeZoneInfo.Local.GetUtcOffset(value);
+            if (isMinimum ? offset <= TimeSpan.Zero : offset >= TimeSpan.Zero)
+                Assert.Inconclusive("The local time zone gives the value a UTC instant.");
+
+            TomlSerializationException ex = Assert.ThrowsExactly<TomlSerializationException>(() =>
+            {
+                _ = TomlSerializer.Serialize(new ValueModel<DateTime> { Value = value });
+            });
+
+            Assert.IsInstanceOfType<ArgumentOutOfRangeException>(ex.InnerException);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TZ", original);
+            TimeZoneInfo.ClearCachedData();
+        }
+    }
 }
