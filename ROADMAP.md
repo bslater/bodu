@@ -412,7 +412,7 @@ README that lists its sources and what the rows found
 | Catalogue | Held to it | Libraries | Rows |
 | --- | --- | ---: | ---: |
 | `corpus/bencode/` | `Bodu.Text.Bencode` | 7 | 135 |
-| `corpus/toml/` | `Bodu.Text.Toml` | 9 projects, 14 files | 1,119 |
+| `corpus/toml/` | `Bodu.Text.Toml` | 12 projects, 17 files | 1,704 |
 | `corpus/yaml/` | `Bodu.Text.Yaml` | 9 | 1,505 |
 | `corpus/delimited/` | `Bodu.Text.Delimited` | 9 | 789 |
 | `corpus/dotenv/` | `Bodu.Text.DotEnv` | 8 | 506 |
@@ -702,26 +702,34 @@ public `TomlReaderState` for resumable reads), `TomlSerializer`, and the
 `TomlSpecVersion` (v1.0.0 by default, v1.1.0 on request) and
 `TomlByteArrayHandling` / `TomlDecimalHandling`. It is validated in both
 profiles against the vendored **toml-test conformance corpus**, 266
-valid and 505 invalid cases (pinned in its `provenance.json`), and, for
-1.3.0, against 1,119 release-note fix rows from nine TOML projects
-(`corpus/toml/`).
+valid and 505 invalid cases (pinned in its `provenance.json`), and
+against 1,704 release-note fix rows from twelve TOML projects
+(`corpus/toml/`), last read on 2026-12-23.
 
 - **Feature-complete for the grammar.** The remaining work on it is to
   keep the vendored corpus current with upstream `toml-test`, whose
   `provenance.json` does not yet record the upstream commit.
-- **Measured against the other TOML libraries (2026-12-22).**
+- **Measured against the other TOML libraries (2026-12-23).**
   `Bodu.Text.Toml/docs/toml-library-comparison.md` compares features,
   conformance and speed with Tomlyn, Nett, Tomlet, Tommy, Carbon.Toml and
   CsToml, and `Bodu.Text.Toml/bench` reproduces it. The gaps it names:
-  comments are lost on a round trip, there is no source generator, the
-  layout of the output cannot be chosen, `TomlNode.Parse` reads TOML 1.0
-  only, and the first call in a process is slower than Tomlyn's and
-  CsToml's. Writing a `TomlNode` was slower than both as well, because it
-  buffered the document as a second tree; it now renders each value as it
-  is written, 2.5 to 5.5 times as fast, and is ahead of both.
-  `TomlElement.WriteTo` still buffers. For comments, the document finds
-  Tomlet's model the one to follow, not CsToml's, which loses half of
-  them on a rewrite and gives a program no access to the rest.
+  there is no source generator, the layout of the output cannot be
+  chosen, `TomlNode.Parse` reads TOML 1.0 only, and the first call in
+  a process is slower than Tomlyn's and CsToml's. Writing a `TomlNode`
+  was slower than both as well, because it buffered the document as a
+  second tree; it now renders each value as it is written, 2.5 to 5.5
+  times as fast, and is ahead of both. `TomlElement.WriteTo` does the
+  same.
+- **Comments survive an edit.** A `TomlNode` tree keeps a document's
+  comments when it is parsed with `TomlNodeOptions.PreserveComments`, a
+  program can read, add and change them, and `Utf8TomlWriter` writes
+  them. It keeps all 14 of the comparison's comments in place, where
+  CsToml keeps 6. The read-only document model and the serializer carry
+  none; comments from attributes on a model are open.
+- **Performance budgets.** `TomlPerformanceTests` and
+  `YamlPerformanceTests` time each operation against System.Text.Json
+  doing the same to the same model and bound what it allocates, through
+  `Bodu.Test.Performance`, which any library can use.
 - **Enum and integer conversion is stricter (1.3.0).** An integer that
   does not fit its enum or integer member is a serialization error
   rather than a narrowed value, and a string enum converter created with

@@ -21,6 +21,8 @@ namespace Bodu.Text.Toml.Benchmarks;
 [MemoryDiagnoser]
 public class DocumentParseBenchmarks
 {
+    private static readonly TomlNodeOptions s_preserveComments = new() { PreserveComments = true };
+
     private byte[] _utf8 = [];
 
     /// <summary>
@@ -43,6 +45,14 @@ public class DocumentParseBenchmarks
     [Benchmark(Baseline = true)]
     public TomlNode? Bodu_TomlNode() =>
         TomlNode.Parse(_utf8);
+
+    /// <summary>
+    /// Reads Bodu's mutable document model with the document's comments.
+    /// </summary>
+    /// <returns>The document's root.</returns>
+    [Benchmark]
+    public TomlNode? Bodu_TomlNode_Comments() =>
+        TomlNode.Parse(_utf8, s_preserveComments);
 
     /// <summary>
     /// Reads Bodu's read-only document model, which decodes a string only when it is asked for.

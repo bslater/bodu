@@ -1,6 +1,6 @@
 # TOML libraries for .NET compared with `Bodu.Text.Toml`
 
-**Date:** 2026-12-22.
+**Date:** 2026-12-23.
 **Question:** where does `Bodu.Text.Toml` have fewer features than other TOML readers and writers, and where is it
 slower?
 
@@ -11,12 +11,15 @@ slower?
   quicker than in the other libraries, usually by several times and with less memory. CsToml comes closest: it takes
   about twice as long for objects and 1.5 times as long to write a document, and is close at reading documents.
 - **Writing a document was the exception** until the change described under [Speed](#speed). It took Bodu 1.7 to 3.1
-  times as long as CsToml, and now takes about 0.6 of CsToml's time.
-- **Fewer features, mostly around editing and tooling.** Comments are lost when a file is read, changed and written
-  back; there is no source generator for trimmed or NativeAOT applications; the layout of the output cannot be chosen;
-  and `TomlNode.Parse` cannot read TOML 1.1. The full list is under [Where Bodu is behind](#where-bodu-is-behind).
-- **CsToml is ahead on comments, but not by much.** It keeps 6 of 14 in place through an unedited copy, and a program
-  can neither read, add nor change one. Tomlet and Tomlyn do this better. See [Comments](#comments).
+  times as long as CsToml. It now takes about two thirds of CsToml's time, and about the same time for a document of
+  1 KB.
+- **Fewer features, mostly around tooling and layout.** There is no source generator for trimmed or NativeAOT
+  applications, the layout of the output cannot be chosen, and `TomlNode.Parse` cannot read TOML 1.1. The full list is
+  under [Where Bodu is behind](#where-bodu-is-behind).
+- **Ahead on comments, where it was last.** Bodu lost every comment when a file was read, changed and written back. It
+  now keeps all 14 of 14 in place when asked to, and a program can read, add and change them. CsToml keeps 6 and gives
+  no access to them. Only Tomlyn's syntax tree, which is not a document model, keeps as many. See
+  [Comments](#comments).
 - **Level with the best on correctness.** Bodu and CsToml are the only two that pass the whole toml-test corpus for both
   versions of the language.
 
@@ -117,9 +120,35 @@ when it is asked for, from pooled memory. The others, `TomlNode` included, build
 | Tommy `TomlTable` | 15.7 us (6.5x) | 919 us (13x) | 1.85 ms (27x) | 1.8 MB |
 | CsToml `TomlDocument` | 3.60 us (1.48x) | 119 us (1.64x) | 111 us (1.62x) | 0 B |
 
-Bodu was ahead of the others at every size in all three passes. The model it writes holds no comments, where CsToml,
-Nett, Tomlet and Tommy also write those they kept. That is not what separates them: the Medium document has 102 comments
-and the lock file one, and the gap to CsToml is about the same on both.
+Bodu was ahead of the others at every size in all three passes. The model it writes here holds no comments, where
+CsToml, Nett, Tomlet and Tommy also write those they kept. The next section has Bodu keep them too.
+
+### Keeping the comments
+
+The same documents with Bodu told to keep their comments, against CsToml, which always keeps those it can. The Medium
+document has 102 comments and the lock file one. These figures come from a later session than the tables above, so
+compare them only with each other. Each is the fastest of its passes, two for reading and three for writing, because the
+other load on a shared machine only ever adds time.
+
+| Reading | Small | Medium | Large | LockFile | Allocated, Medium |
+|---|---:|---:|---:|---:|---:|
+| **Bodu** `TomlNode` | 5.41 us | 184 us | 3.58 ms | 192 us | 261 KB |
+| **Bodu** `TomlNode`, comments kept | 6.86 us (1.27x) | 215 us (1.17x) | 4.57 ms (1.28x) | 216 us (1.12x) | 283 KB |
+| CsToml `TomlDocument` | 5.88 us (1.09x) | 262 us (1.42x) | 4.14 ms (1.16x) | 197 us (1.02x) | 350 KB |
+
+| Writing | Small | Medium | LockFile | Allocated, Medium |
+|---|---:|---:|---:|---:|
+| **Bodu** `TomlNode` | 2.54 us | 65.8 us | 65.1 us | 5.4 KB |
+| **Bodu** `TomlNode`, comments kept | 2.78 us (1.10x) | 68.1 us (1.03x) | 56.7 us (0.87x) | 16.0 KB |
+| **Bodu** `TomlDocument` | 2.46 us (0.97x) | 69.8 us (1.06x) | 67.4 us (1.04x) | 5.4 KB |
+| CsToml `TomlDocument` | 2.50 us (0.99x) | 104 us (1.58x) | 91.3 us (1.40x) | 0 B |
+
+- **Reading** with comments costs Bodu 12 to 28% more than reading without them. That puts it about level with CsToml:
+  behind by 10 to 17% on three of the documents, and ahead on the Medium one.
+- **Writing** with comments keeps Bodu ahead of CsToml on the Medium document and the lock file, and level with it on the
+  Small one. The three Bodu rows differ by less than one pass differs from the next.
+- **CsToml does less here.** It drops 8 of the 14 comments in the [table below](#comments), and allows none to be read or
+  changed.
 
 ### Tables of plain strings
 
@@ -237,6 +266,14 @@ version switch is judged against both versions with the one behavior it has.
 - Nett, Tomlet, Tommy and CsToml end the process with a stack overflow on an array nested 100,000 deep, about 200 KB of
   input. Bodu and Tomlyn throw an exception. This matters for any program that reads TOML it did not write.
 
+### What the other libraries fixed
+
+A bug one library has fixed is one another may still have, so the release notes of twelve TOML projects were read for
+their fixes: the five above other than Carbon.Toml, and seven for other languages. Each of the 1,070 fixes is recorded
+in `corpus/toml/fixes/` with the input that shows it, and each of the 1,118 inputs that Bodu can be given is a test. They
+found the last three of the [defects below](#defects-found-on-the-way). `corpus/toml/README.md` lists the projects and
+says how each fix was classed.
+
 ## Features side by side
 
 "Yes" means the published package does it, checked against its assembly or by running it. The rows marked † come from
@@ -253,7 +290,7 @@ Carbon.Toml is left out of these tables: it has none of these features beyond re
 | Low-level writer | `Utf8TomlWriter` | converters only | no | no | no | formatters only |
 | Read-only document model | `TomlDocument` | no | no | no | no | `TomlDocument` |
 | Editable document model | `TomlNode` | `TomlTable` | `TomlTable` | `TomlDocument` | `TomlTable` | no |
-| **[Comments](#comments) survive read and write back** † | **none** | most, with a metadata store | some | most | some | some |
+| [Comments](#comments) survive read and write back † | all, with `PreserveComments` | most, with a metadata store | some | most | some | some |
 | **Byte-for-byte rewrite** † | **no** | `SyntaxParser` | no | no | no | no |
 | Number and string spellings kept † | no | with a metadata store | some | no | yes | yes |
 | Key order kept † | yes | yes | yes | no | yes | yes |
@@ -265,32 +302,33 @@ Carbon.Toml is left out of these tables: it has none of these features beyond re
 ### Comments
 
 What is left of a document with one comment in each of these places after a model has read it and written it back
-unedited †. "Moved" means the comment is still there but beside something else.
+unedited †. "Moved" means the comment is still there but beside something else. Bodu's column is for a `TomlNode` parsed
+with `TomlNodeOptions.PreserveComments`; without it, the default, a parse drops comments.
 
 | Comment | Bodu | Tomlyn, metadata store | Tomlyn, syntax tree | Nett | Tomlet | Tommy | CsToml |
 |---|---|---|---|---|---|---|---|
-| Above the first key of the document | lost | kept | kept | kept | kept | kept | kept |
-| Above a later key | lost | kept | kept | kept | kept | kept | kept |
-| After a value | lost | kept | kept | kept | kept | lost | lost |
-| Above an array element | lost | lost | kept | lost | lost | lost | lost |
-| After an array element | lost | moved | kept | lost | lost | lost | lost |
-| Above a `[table]` header | lost | kept | kept | kept | kept | kept | kept |
-| After a `[table]` header | lost | kept | kept | moved | kept | lost | lost |
-| Above the first key of a `[table]` | lost | kept | kept | kept | kept | kept | lost |
-| Above a later key of a `[table]` | lost | kept | kept | kept | kept | kept | kept |
-| Above the first `[[table]]` header | lost | kept | kept | lost | lost | moved | kept |
-| After a `[[table]]` header | lost | kept | kept | lost | kept | lost | lost |
-| Above the first key of a `[[table]]` | lost | kept | kept | kept | kept | kept | kept |
-| Above a later `[[table]]` header | lost | moved | kept | lost | moved | moved | moved |
-| At the end of the document | lost | lost | kept | lost | kept | lost | lost |
-| **Kept in place, of 14** | **0** | **10** | **14** | **7** | **10** | **6** | **6** |
+| Above the first key of the document | kept | kept | kept | kept | kept | kept | kept |
+| Above a later key | kept | kept | kept | kept | kept | kept | kept |
+| After a value | kept | kept | kept | kept | kept | lost | lost |
+| Above an array element | kept | lost | kept | lost | lost | lost | lost |
+| After an array element | kept | moved | kept | lost | lost | lost | lost |
+| Above a `[table]` header | kept | kept | kept | kept | kept | kept | kept |
+| After a `[table]` header | kept | kept | kept | moved | kept | lost | lost |
+| Above the first key of a `[table]` | kept | kept | kept | kept | kept | kept | lost |
+| Above a later key of a `[table]` | kept | kept | kept | kept | kept | kept | kept |
+| Above the first `[[table]]` header | kept | kept | kept | lost | lost | moved | kept |
+| After a `[[table]]` header | kept | kept | kept | lost | kept | lost | lost |
+| Above the first key of a `[[table]]` | kept | kept | kept | kept | kept | kept | kept |
+| Above a later `[[table]]` header | kept | moved | kept | lost | moved | moved | moved |
+| At the end of the document | kept | lost | kept | lost | kept | lost | lost |
+| **Kept in place, of 14** | **14** | **10** | **14** | **7** | **10** | **6** | **6** |
 
 Tomlyn's `TomlTable` keeps none without the metadata store. What a program can do with the comments differs more than
 how many survive:
 
 | | Read, add and change them in the model | Write them from attributes |
 |---|---|---|
-| **Bodu** | no; `Utf8TomlReader` reports every one of the 14 as a token | no |
+| **Bodu** | `LeadingComments` and `InlineComment` on every node, `TrailingComments` on tables and arrays; `WriteComment` and `WriteInlineComment` on the writer | no |
 | Tomlyn | `LeadingTrivia` and `TrailingTrivia` in the metadata store, or the syntax tree | no |
 | Nett | `TomlObject.Comments`, `AddComment`, `ClearComments` | `TomlComment` |
 | Tomlet | `TomlValue.Comments` (`PrecedingComment`, `InlineComment`), `TomlDocument.TrailingComment` | `TomlPrecedingComment`, `TomlInlineComment` |
@@ -307,6 +345,9 @@ how many survive:
 - **Writing.** Two of the comments it holds go wrong. One above the first key of a `[table]` is never written. Those
   above every `[[table]]` of an array share one list, so they all come out above the first.
 - **Object mapping.** Mapping to and from classes carries no comments, and the writer has no method for one.
+
+**What Bodu does not keep** is the layout around a comment: the blank lines, the spaces before it, and the spelling of
+the value beside it are the writer's own. The comments of a document read into `TomlDocument` or a class are dropped.
 
 ### Object mapping
 
@@ -338,25 +379,19 @@ In a suggested order, by how many of the other libraries have the feature and ho
 
 ### Features
 
-1. **Comments are lost on a round trip.** Reading a file into `TomlNode`, changing one value and writing it back drops
-   every comment. All five other libraries keep at least some. Tomlet is the simplest model to follow: each value has
-   a comment above it and one at the end of its line, and a program can set both. Bodu's reader already reports
-   comments, so three things are missing:
-   - **Places for them on the nodes:** the lines above, the end of the line, and the end of a table or document. The INI
-     package's `LeadingComments` and `TrailingComments` are a precedent for the first and last.
-   - **A comment method on `Utf8TomlWriter`,** which the nodes would use.
-   - **An option to read them into `TomlNode`,** so that a program that has no use for them does not pay for them.
-2. **No source generator.** `TomlSerializer` is marked `RequiresUnreferencedCode` and `RequiresDynamicCode`, so a
+1. **No source generator.** `TomlSerializer` is marked `RequiresUnreferencedCode` and `RequiresDynamicCode`, so a
    trimmed or NativeAOT application cannot map objects without warnings. Tomlyn and CsToml can.
-3. **No control over layout.** `TomlWriterOptions` holds only a depth limit. The others offer some of: inline or header
+2. **No control over layout.** `TomlWriterOptions` holds only a depth limit. The others offer some of: inline or header
    tables, multi-line arrays, literal strings, hexadecimal integers, indentation.
-4. **`TomlNode.Parse` reads TOML 1.0 only.** `TomlNodeOptions` has no version, although `TomlDocument`, the reader and
+3. **`TomlNode.Parse` reads TOML 1.0 only.** `TomlNodeOptions` has no version, although `TomlDocument`, the reader and
    the serializer all accept 1.1. `TomlSerializer.Deserialize<TomlNode>` with `SpecVersion = V1_1` is the way round it.
-5. **Collection types.** `ISet<T>`, `IReadOnlySet<T>`, and the immutable and frozen collections cannot be read. CsToml
-   reads them all.
-6. **Only the first error is reported.** Tommy, CsToml and Tomlyn's syntax tree report every error in a document, which
+4. **Collection types.** `ISet<T>`, `IReadOnlySet<T>`, and the immutable and frozen collections cannot be read, and are
+   written wrongly ([#1427](https://github.com/bslater/bodu/issues/1427)). CsToml reads them all.
+5. **Only the first error is reported.** Tommy, CsToml and Tomlyn's syntax tree report every error in a document, which
    matters to an editor or a linter.
-7. **Polymorphism needs a custom converter.** Tomlyn has attributes and runtime mappings for it.
+6. **Polymorphism needs a custom converter.** Tomlyn has attributes and runtime mappings for it.
+7. **Comments from attributes.** Nett and Tomlet write a comment that an attribute on a member gives. Bodu's serializer
+   writes none.
 8. **Smaller things Tomlyn has:** `Type` overloads, `TryDeserialize`, `TextReader` input, writing to a stream without
    `async`, a policy for dictionary keys, reuse of System.Text.Json attributes, and a depth limit above 64.
 9. **No netstandard2.0 build.** Tomlyn, Nett, Tomlet and Tommy all run on .NET Framework.
@@ -364,7 +399,7 @@ In a suggested order, by how many of the other libraries have the feature and ho
 ### Speed
 
 **The first call in a process** is the one task at which Bodu is slower. Its reflection mapper compiles its accessors on
-first use. A source generator, the second item above, would leave nothing to compile there and would also remove the
+first use. A source generator, the first item above, would leave nothing to compile there and would also remove the
 trimming warnings.
 
 **Writing a document** was slower too when this comparison was first made. `Utf8TomlWriter` can render each value as it
@@ -394,8 +429,12 @@ Before and after on .NET 10, three passes each in the same session, with the fig
   valid toml-test documents and 36 constructed edge cases, through nine ways of writing, including using a writer again
   after a write to it had failed. The package's tests, less the on-demand tiers, pass: 6,456 on .NET 10 and 6,406 on
   .NET 8.
-- **Still on the slow path:** `TomlElement.WriteTo`, which writes the read-only `TomlDocument`. In a quick check it took
-  about 350 us and 251 KB for the Medium document, where `TomlNode` took 75 us and 5.3 KB. The same changes would apply.
+- **The read-only model:** `TomlElement.WriteTo`, which writes a `TomlDocument`, was still on the slow path after those
+  changes, at about 350 us and 251 KB for the Medium document. It has since been given the same ones, and now takes the
+  time and memory of `TomlNode`.
+- **Held there by tests:** `TomlPerformanceTests` fails when one of these operations takes a larger multiple of what
+  System.Text.Json needs for the same model, or allocates more, than its budget allows. CI runs it on both frameworks,
+  and `YamlPerformanceTests` does the same for `Bodu.Text.Yaml`.
 
 ### Defects found on the way
 
@@ -403,11 +442,19 @@ Before and after on .NET 10, three passes each in the same session, with the fig
   read back empty, in the TOML, YAML and Bencode serializers.
 - [#1424](https://github.com/bslater/bodu/issues/1424): an invalid number or date is reported past its end rather than
   at the invalid character.
+- [#1425](https://github.com/bslater/bodu/issues/1425), fixed: a float read into a `decimal` kept only the digits a
+  `double` holds.
+- [#1426](https://github.com/bslater/bodu/issues/1426), fixed: writing a local `DateTime` too close to year 1 or 9999
+  for its offset threw `ArgumentOutOfRangeException` rather than `TomlSerializationException`.
+- [#1427](https://github.com/bslater/bodu/issues/1427): an immutable or read-only collection that cannot be read is
+  written without an error, as a table of the collection's own properties.
 
 ## Where Bodu is ahead
 
 - It is the only one that passes the whole corpus in both versions, keeps every value on a rewrite and survives
   deeply nested input. CsToml matches it on the first two, and Tomlyn on the last two.
+- Its editable document model is the only one that keeps every comment where it was, and it gives a program access to all
+  of them.
 - `Utf8TomlReader` and `Utf8TomlWriter` are the only public low-level pair over UTF-8, and the reader can resume across
   buffers.
 - It can reject keys that match no member, and is the only one that reads `Queue<T>`, `Stack<T>` and

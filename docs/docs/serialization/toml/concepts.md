@@ -47,7 +47,7 @@ The attributes, callbacks, and naming policies are shared with the other Bodu te
 
 When you do not want a model, TOML offers two DOMs:
 
-- **Mutable** - <xref:Bodu.Text.Toml.Nodes.TomlNode> / `TomlObject` / `TomlArray` / `TomlValue`. `Parse` a document, index into it, mutate values, and write it back (`ToUtf8Bytes()`).
+- **Mutable** - <xref:Bodu.Text.Toml.Nodes.TomlNode> / `TomlObject` / `TomlArray` / `TomlValue`. `Parse` a document, index into it, mutate values, and write it back (`ToUtf8Bytes()`). It keeps the document's comments when `TomlNodeOptions.PreserveComments` is set; see [editing a commented document](../../../guides/serialization/toml/using.md#keep-the-comments-of-a-document-you-edit).
 - **Read-only** - <xref:Bodu.Text.Toml.Document.TomlDocument> / `TomlElement` / `TomlProperty`. A low-allocation view over a parsed buffer, walked through `RootElement`.
 
 ## The low-level reader and writer
@@ -61,7 +61,7 @@ There are in fact **two readers**, and they project the document differently:
 
 The `Utf8TomlReader` decodes scalars during `Read()` (a malformed number or date-time throws from `Read()` even if the value is never requested); the `TomlDocumentReader` parses and validates the whole document in its constructor, so a malformed document throws from the constructor rather than from `Read()`. Both expose `CurrentDepth`. The `Utf8TomlReader` additionally carries full position state - `LineNumber`, `ColumnNumber`, `BytesConsumed`, and `TokenStartIndex` as byte-true offsets into the UTF-8 source - and supports **incremental** parsing: construct it with `isFinalBlock: false` and a <xref:Bodu.Text.Toml.Reader.TomlReaderState>, and when `Read()` returns `false` mid-token it rewinds wholly so the caller can resume over the next block carrying `CurrentState`.
 
-The <xref:Bodu.Text.Toml.Writer.Utf8TomlWriter> emits normalized TOML (deterministic for a given member order, but not a canonical form) to an `IBufferWriter<byte>` or directly to a `Stream` (with `Flush` / `Dispose`). It writes a structural skeleton - `WriteStartTable` / `WriteEndTable`, `WriteStartArray` / `WriteEndArray`, `WritePropertyName`, and a typed `Write*` per value kind (`WriteString`, `WriteInteger`, `WriteFloat`, `WriteBoolean`, and one per date-time kind). Its output is valid under both spec versions, so it takes no version (the `SpecVersion` option on <xref:Bodu.Text.Toml.Writer.TomlWriterOptions> is obsolete and ignored).
+The <xref:Bodu.Text.Toml.Writer.Utf8TomlWriter> emits normalized TOML (deterministic for a given member order, but not a canonical form) to an `IBufferWriter<byte>` or directly to a `Stream` (with `Flush` / `Dispose`). It writes a structural skeleton - `WriteStartTable` / `WriteEndTable`, `WriteStartArray` / `WriteEndArray`, `WritePropertyName`, and a typed `Write*` per value kind (`WriteString`, `WriteInteger`, `WriteFloat`, `WriteBoolean`, and one per date-time kind). `WriteComment` puts a comment on lines of its own, and `WriteInlineComment` puts one at the end of a line. Its output is valid under both spec versions, so it takes no version (the `SpecVersion` option on <xref:Bodu.Text.Toml.Writer.TomlWriterOptions> is obsolete and ignored).
 
 ## Value mapping
 

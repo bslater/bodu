@@ -34,6 +34,12 @@ namespace Bodu.Text.Toml.Writer;
 /// <c>-inf</c>, and <c>nan</c> and otherwise use their shortest round-trippable spelling; date-times use the RFC 3339
 /// form matching their kind.
 /// </para>
+/// <para>
+/// A comment belongs to what is written around it: <see cref="WriteComment(string)" /> puts one on lines of its own
+/// above what comes next, or at the end of the table or array that closes next, and
+/// <see cref="WriteInlineComment(string)" /> puts one at the end of a line. It stays with that key, table or element
+/// wherever the layout puts it.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code language="csharp">

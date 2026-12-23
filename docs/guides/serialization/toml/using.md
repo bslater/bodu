@@ -180,6 +180,53 @@ int port = root["server"]!["port"]!.GetValue<int>();   // 8080
 byte[] bytes = root.ToUtf8Bytes();
 ```
 
+### Keep the comments of a document you edit
+
+A parse drops comments unless you ask for them, so a program that has no use for them does not pay for them. Set `PreserveComments` to edit a file that people also edit by hand:
+
+```csharp
+using Bodu.Text.Toml.Nodes;
+
+byte[] utf8Toml = """
+    # Settings for the staging server.
+
+    [Server]
+    Host = "localhost" # loopback only
+    # Port 80 needs root.
+    Port = 8080
+    # Timeout = 30
+    """u8.ToArray();
+
+TomlNode node = TomlNode.Parse(utf8Toml, new TomlNodeOptions { PreserveComments = true })!;
+
+node["Server"]!["Port"] = 9090;                              // the new value takes over the old one's comments
+node["Server"]!["Port"]!.InlineComment = " was 8080";
+node["Server"]!["Retries"] = 3;
+node["Server"]!["Retries"]!.LeadingComments.Add(" Added by the deploy script.");
+
+string text = node.ToString();
+```
+
+```toml
+# Settings for the staging server.
+
+[Server]
+Host = "localhost" # loopback only
+# Port 80 needs root.
+Port = 9090 # was 8080
+# Added by the deploy script.
+Retries = 3
+# Timeout = 30
+```
+
+- **`LeadingComments`** are the lines above a key, a table's header, or an array element.
+- **`InlineComment`** is the comment at the end of the line.
+- **`TrailingComments`**, on `TomlObject` and `TomlArray`, are the lines after the last key or element, such as the setting that is commented out above.
+
+Each text is what follows the `#`, with its space. The comments stay with their node: removing a key removes them, and `DeepClone()` copies them. `TomlNode.DeepEquals` ignores them. Between two sections, a blank line decides which one a comment belongs to, as the remarks on <xref:Bodu.Text.Toml.Nodes.TomlNodeOptions.PreserveComments> explain.
+
+Only the comments are kept as they were. The layout is still normalized: spacing, quotes, number bases and inline tables are written in the writer's own style. The read-only DOM and the serializer do not carry comments, although serializing a `TomlNode` writes those it has.
+
 ## Pattern 7 - Inspect a document with the read-only DOM
 
 The read-only counterpart is a low-allocation view walked through `RootElement`:

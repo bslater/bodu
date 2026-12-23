@@ -14,6 +14,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Text;
 using System.Text.Json;
+using Bodu.Text.Toml.Nodes;
 
 namespace Bodu.Text.Toml.Benchmarks;
 
@@ -217,8 +218,17 @@ internal static class FeatureReport
     private static IEnumerable<(string Name, Func<byte[], string> Rewrite)> Rewriters() =>
         TomlLibrary.All
             .Select(library => (library.Name, (Func<byte[], string>)(bytes => library.Write(library.Load(bytes, false)))))
+            .Append(("Bodu, comments preserved", RewriteBoduWithComments))
             .Append(("Tomlyn, metadata store", RewriteTomlynWithMetadata))
             .Append(("Tomlyn, syntax tree", bytes => Tomlyn.Parsing.SyntaxParser.Parse(Encoding.UTF8.GetString(bytes)).ToString()!));
+
+    /// <summary>
+    /// Rewrites a document through Bodu's mutable model, asked to preserve comments.
+    /// </summary>
+    /// <param name="bytes">The document's UTF-8 bytes.</param>
+    /// <returns>The document written.</returns>
+    private static string RewriteBoduWithComments(byte[] bytes) =>
+        TomlNode.Parse(bytes, new TomlNodeOptions { PreserveComments = true })!.ToString();
 
     /// <summary>
     /// Prints how each library reports a document with two errors.
