@@ -22,7 +22,7 @@ An uploaded file, an email attachment, a downloaded feed, or a configuration fil
 
 | Reader | Limit | Default | Ceiling | When it trips | Documented in |
 |---|---|---|---|---|---|
-| `Bodu.Text.Toml` (reader, documents, serializer) | `MaxDepth`: nested tables and arrays | 64 | 64; a larger value is clamped | `TomlFormatException` | [TOML options](../serialization/toml/concepts.md#options) |
+| `Bodu.Text.Toml` (reader, documents, serializer) | `MaxDepth`: nested tables and arrays, whether a header, a dotted key or brackets create them | 64 | 64; a larger value is clamped | `TomlFormatException` | [TOML options](../serialization/toml/concepts.md#options) |
 | `Bodu.Text.Yaml` (reader, documents, serializer) | `MaxDepth`: nested collections | 64 | 64; a larger value is clamped | `YamlFormatException` | [YAML options](../serialization/yaml/concepts.md#options) |
 | `Bodu.Text.Yaml` | Nodes after aliases are expanded, which stops "billion laughs" amplification | 10,000,000 | Fixed | `YamlFormatException` | [The YAML reader](../serialization/yaml/concepts.md#the-buffered-reader-and-the-writer) |
 | `Bodu.Text.Bencode` (reader, documents, serializer) | `MaxDepth`: nested lists and dictionaries | 64 | 64; a larger value is clamped | `BencodeFormatException` | [Bencode options](../serialization/bencode/concepts.md#options) |

@@ -48,5 +48,10 @@ public struct TomlDocumentOptions
     /// The maximum nesting depth; <c>0</c> selects the default of 64, which is also the hard ceiling a larger value is
     /// clamped to.
     /// </value>
+    /// <remarks>
+    /// The levels are counted from the root of the document, whatever creates each one: a table named by a header or by
+    /// a dotted key, an inline table, or an array. An element of an array of tables lies two levels below the table
+    /// that holds the array.
+    /// </remarks>
     public int MaxDepth { get; set; }
 }

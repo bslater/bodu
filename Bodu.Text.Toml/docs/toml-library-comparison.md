@@ -271,7 +271,7 @@ version switch is judged against both versions with the one behavior it has.
 A bug one library has fixed is one another may still have, so the release notes of twelve TOML projects were read for
 their fixes: the five above other than Carbon.Toml, and seven for other languages. Each of the 1,070 fixes is recorded
 in `corpus/toml/fixes/` with the input that shows it, and each of the 1,120 inputs that Bodu can be given is a test. They
-found the last three of the [defects below](#defects-found-on-the-way). `corpus/toml/README.md` lists the projects and
+found the last four of the [defects below](#defects-found-on-the-way). `corpus/toml/README.md` lists the projects and
 says how each fix was classed.
 
 ## Features side by side
@@ -446,6 +446,8 @@ Before and after on .NET 10, three passes each in the same session, with the fig
   `double` holds.
 - [#1426](https://github.com/bslater/bodu/issues/1426), fixed: writing a local `DateTime` too close to year 1 or 9999
   for its offset threw `ArgumentOutOfRangeException` rather than `TomlSerializationException`.
+- Nesting past the depth limit, fixed: a document that mixed dotted keys with inline tables could pass the limit of 64
+  and overflow the stack.
 - [#1427](https://github.com/bslater/bodu/issues/1427): an immutable or read-only collection that cannot be read is
   written without an error, as a table of the collection's own properties.
 

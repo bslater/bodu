@@ -278,6 +278,11 @@ public sealed partial class TomlSerializerOptions
     /// as a depth-limit failure.
     /// </para>
     /// <para>
+    /// The levels of a document are counted from its root, whatever creates each one: a table named by a header or by a
+    /// dotted key, an inline table, or an array. An element of an array of tables lies two levels below the table that
+    /// holds the array.
+    /// </para>
+    /// <para>
     /// Although any non-negative value is accepted here, the <em>effective</em> limit is clamped to the library's hard
     /// ceiling of 64; setting a larger value - even <see cref="int.MaxValue" /> - does not raise it. The ceiling exists
     /// because the serializer and parser recurse one call-stack frame per nested container, so an unbounded depth on

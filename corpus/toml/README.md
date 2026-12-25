@@ -216,6 +216,9 @@ these defects, each fixed test first:
 - **#1426.** A local `DateTime` within the machine's offset of either end of the calendar failed with
   `ArgumentOutOfRangeException` on write (Nett v0.12.0, #25). It is now a serialization error. An unset member, which
   is what Nett's fix is about, was always written.
+- **Nesting past the limit.** The tables of headers and dotted keys were counted apart from inline tables and arrays, so
+  a document could nest far past 64 levels and overflow the stack (toml++ v3.5.0, #242, cases 5 and 6). Every level now
+  counts from the root of the document.
 
 One finding is open:
 
