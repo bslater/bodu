@@ -320,7 +320,7 @@ public abstract class TomlNode
             if (reader.Comments is not { Count: > 0 } comments)
                 return Materialize(ref reader, reader.CurrentRowIndex, options, nodes: null);
 
-            // A comment names the row it belongs to, so the node built from each row is kept until they are placed.
+            // A comment names the row it belongs to, so the node built from each such row is kept until it has them.
             nodes = ArrayPool<TomlNode?>.Shared.Rent(reader.Rows.Length);
             TomlNode root = Materialize(ref reader, reader.CurrentRowIndex, options, nodes);
             nodes[reader.CurrentRowIndex] = root;
@@ -331,7 +331,13 @@ public abstract class TomlNode
         {
             // The pool must not keep the tree alive.
             if (nodes is not null)
-                ArrayPool<TomlNode?>.Shared.Return(nodes, clearArray: true);
+            {
+                nodes[reader.CurrentRowIndex] = null;
+                foreach (TomlCommentSpan comment in reader.Comments!)
+                    nodes[comment.Row] = null;
+
+                ArrayPool<TomlNode?>.Shared.Return(nodes);
+            }
 
             reader.Release();
         }
@@ -442,8 +448,8 @@ public abstract class TomlNode
     /// <param name="row">The index of the row of the value to build.</param>
     /// <param name="options">The node options controlling property-name case sensitivity.</param>
     /// <param name="nodes">
-    /// The array that receives the node built from each row beneath the row, at the row's index, or
-    /// <see langword="null" /> when nothing needs them.
+    /// The array that receives the node built from each row beneath the row that a comment belongs to, at the row's
+    /// index, or <see langword="null" /> when the build recorded no comments.
     /// </param>
     /// <returns>The node built for the row.</returns>
     /// <exception cref="TomlFormatException">
@@ -478,8 +484,8 @@ public abstract class TomlNode
                     }
 
                     TomlNode value = Materialize(ref reader, child, options, nodes);
-                    if (nodes is not null)
-                        nodes[child] = value;
+                    if ((rows[child].Flags & TomlReaderRowFlags.Commented) != 0)
+                        nodes![child] = value;
 
                     obj.AddParsed(key, value);
                 }
@@ -494,8 +500,8 @@ public abstract class TomlNode
                 for (int child = rows[row].FirstChild; child >= 0; child = rows[child].NextSibling)
                 {
                     TomlNode element = Materialize(ref reader, child, options, nodes);
-                    if (nodes is not null)
-                        nodes[child] = element;
+                    if ((rows[child].Flags & TomlReaderRowFlags.Commented) != 0)
+                        nodes![child] = element;
 
                     array.AddParsed(element);
                 }
@@ -524,7 +530,9 @@ public abstract class TomlNode
     /// Gives the nodes of a parsed document's tree the comments that belong to them.
     /// </summary>
     /// <param name="reader">The reader over the document's store.</param>
-    /// <param name="nodes">The node built from each row of the store, at the row's index.</param>
+    /// <param name="nodes">
+    /// The node built from each row of the store that a comment belongs to, at the row's index.
+    /// </param>
     /// <param name="comments">The comments, in source order.</param>
     private static void AddComments(ref TomlDocumentReader reader, TomlNode?[] nodes, List<TomlCommentSpan> comments)
     {

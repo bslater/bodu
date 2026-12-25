@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Runtime.CompilerServices;
 using System.Text;
 using Bodu.Test.Kat;
 
@@ -169,6 +170,34 @@ public sealed partial class TomlNodeTests
     [TestCategory("Regression")]
     public void Parse_WhenManyRandomDocumentsHoldComments_ShouldLoseNone() =>
         AssertRandomCommentsSurvive(RandomCommentedDocuments, 10_000);
+
+    /// <summary>
+    /// Verifies that nothing but the caller keeps the nodes of a tree alive once it has been read with its comments,
+    /// although the read looks the commented ones up in an array it takes from a pool.
+    /// </summary>
+    [TestMethod]
+    public void Parse_WhenCommentsWereKept_ShouldNotKeepTheTreeAlive()
+    {
+        WeakReference[] nodes = ParseAndTrack();
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        CollectionAssert.AreEqual(new[] { false, false, false, false }, Array.ConvertAll(nodes, static node => node.IsAlive));
+    }
+
+    /// <summary>
+    /// Reads a document with a comment on a value, a table and an array's element, from a method of its own, so that no
+    /// local of the caller keeps the tree alive.
+    /// </summary>
+    /// <returns>Weak references to the root and the three commented nodes.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference[] ParseAndTrack()
+    {
+        TomlObject root = ParseWithComments("a = 1 # inline\nb = [\n  # leading\n  2,\n]\n# leading\n[t]\nc = 3\n# last\n");
+        return [new WeakReference(root), new WeakReference(root["a"]), new WeakReference(root["b"]![0]), new WeakReference(root["t"])];
+    }
 
     /// <summary>
     /// Asserts that a run of seeded random documents keep their comments and values through a parse and a write.

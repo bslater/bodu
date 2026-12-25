@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Bodu.Text.Toml.Reader;
 
@@ -19,14 +20,17 @@ namespace Bodu.Text.Toml.Reader;
 // None of this is inlined into the loops that read a document, which test one local for a comment that waits.
 internal sealed partial class TomlDocumentBuilder
 {
-    /// <summary>The comments of the last build in source order; <see langword="null" /> when it did not record them.</summary>
-    private List<TomlCommentSpan>? _comments;
+    /// <summary>The key segments of the header of the section being read; empty for the root's own keys. Kept only while comments are recorded.</summary>
+    private readonly List<KeySegment> _header = [];
 
-    /// <summary>The rows on the path of the section being read, the root's aside, down to its table; empty for the root's own keys. An array of tables on the path stands before the element of it the path leads into. Kept only while comments are recorded.</summary>
-    private List<int> _section = [];
+    /// <summary>The rows on the path of a section, the root's aside, down to its table, found only once comments wait at its end. An array of tables on the path stands before the element of it the path leads into.</summary>
+    private readonly List<int> _section = [];
 
     /// <summary>The rows on the path of the section a header starts, while it is compared with <see cref="_section" />.</summary>
-    private List<int> _nextSection = [];
+    private readonly List<int> _nextSection = [];
+
+    /// <summary>The comments of the last build in source order; <see langword="null" /> when it did not record them.</summary>
+    private List<TomlCommentSpan>? _comments;
 
     /// <summary>
     /// Gets the comments of the last build.
@@ -91,6 +95,7 @@ internal sealed partial class TomlDocumentBuilder
         if (previous >= 0 && !IsOnOwnLine(lexer.Source, lexer.ValueStart - 1))
         {
             comments.Add(new TomlCommentSpan(previous, TomlCommentPlace.Inline, lexer.ValueStart, lexer.ValueLength));
+            AddFlag(previous, TomlReaderRowFlags.Commented);
             return;
         }
 
@@ -129,7 +134,41 @@ internal sealed partial class TomlDocumentBuilder
     }
 
     /// <summary>
-    /// Assigns the comments that wait when a header starts a section, and keeps the section's path.
+    /// Finds the rows on the path of the section being read, for the comments that wait at its end.
+    /// </summary>
+    /// <param name="source">The source.</param>
+    /// <remarks>
+    /// The path of an array of tables leads into its last element, so the rows are found before a header that ends the
+    /// section adds another.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void FindSection(ReadOnlySpan<byte> source) =>
+        FindPath(CollectionsMarshal.AsSpan(_header), _section, source);
+
+    /// <summary>
+    /// Finds the rows on the path a header's keys name.
+    /// </summary>
+    /// <param name="keys">The key segments of the header, whose section has been defined.</param>
+    /// <param name="rows">The list that receives the rows, which is cleared first.</param>
+    /// <param name="source">The source.</param>
+    private void FindPath(ReadOnlySpan<KeySegment> keys, List<int> rows, ReadOnlySpan<byte> source)
+    {
+        rows.Clear();
+        int row = 0;
+        foreach (KeySegment key in keys)
+        {
+            row = FindChild(row, key, source);
+            rows.Add(row);
+            if (_rows[row].Kind == TomlReaderNodeKind.Array)
+            {
+                row = _rows[row].LastChild;
+                rows.Add(row);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Assigns the comments that wait when a header starts a section, and keeps the header's keys.
     /// </summary>
     /// <param name="path">The index in the segment stack of the header's first key segment.</param>
     /// <param name="waiting">The index of the first comment that waits, or <c>-1</c>; set to <c>-1</c>.</param>
@@ -140,30 +179,26 @@ internal sealed partial class TomlDocumentBuilder
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void EnterSection(int path, ref int waiting, int previous, ReadOnlySpan<byte> source)
     {
-        List<int> next = _nextSection;
-        next.Clear();
-        int row = 0;
-        for (int i = path; i < _segmentCount; i++)
-        {
-            row = FindChild(row, _segments[i], source);
-            next.Add(row);
-            if (_rows[row].Kind == TomlReaderNodeKind.Array)
-            {
-                row = _rows[row].LastChild;
-                next.Add(row);
-            }
-        }
-
+        ReadOnlySpan<KeySegment> keys = _segments.AsSpan(path, _segmentCount - path);
         if (waiting >= 0)
         {
-            int start = previous < 0
-                ? AssignTopComments(waiting, source)
-                : AssignEndingComments(waiting, _comments!.Count, CountShared(_section, next), source);
+            int start;
+            if (previous < 0)
+            {
+                start = AssignTopComments(waiting, source);
+            }
+            else
+            {
+                FindPath(keys, _nextSection, source);
+                start = AssignEndingComments(waiting, _comments!.Count, CountShared(_section, _nextSection), source);
+            }
+
             AssignComments(start, _comments!.Count, _current, TomlCommentPlace.Leading);
             waiting = -1;
         }
 
-        (_section, _nextSection) = (next, _section);
+        _header.Clear();
+        _header.AddRange(keys);
     }
 
     /// <summary>
@@ -184,6 +219,7 @@ internal sealed partial class TomlDocumentBuilder
             return;
         }
 
+        FindSection(source);
         int last = end - 1;
         while (last > waiting && !IsBeforeBlankLine(source, _comments[last - 1]))
             last--;
@@ -321,9 +357,14 @@ internal sealed partial class TomlDocumentBuilder
     /// <param name="place">Where the comments stand relative to the row's value.</param>
     private void AssignComments(int start, int end, int row, TomlCommentPlace place)
     {
+        if (start >= end)
+            return;
+
         List<TomlCommentSpan> comments = _comments!;
         for (int i = start; i < end; i++)
             comments[i] = comments[i] with { Row = row, Place = place };
+
+        AddFlag(row, TomlReaderRowFlags.Commented);
     }
 
     /// <summary>

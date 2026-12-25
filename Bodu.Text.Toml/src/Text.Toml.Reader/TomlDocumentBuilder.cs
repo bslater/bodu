@@ -290,6 +290,9 @@ internal sealed partial class TomlDocumentBuilder
                     {
                         bool isArrayTable = lexer.TokenType == TomlTokenType.ArrayTableHeader;
                         int path = ReadHeaderPath(ref lexer, out int keyOffset);
+                        if (waiting >= 0)
+                            FindSection(source);
+
                         if (isArrayTable)
                             DefineArrayTable(path, keyOffset, ref lexer);
                         else
@@ -422,7 +425,7 @@ internal sealed partial class TomlDocumentBuilder
         _keyOffsets = null;
         _keyOffsetCount = 0;
         _comments = null;
-        _section.Clear();
+        _header.Clear();
         _segmentCount = 0;
         _depth = 0;
         _current = 0;
