@@ -1,15 +1,19 @@
 # TOML libraries for .NET compared with `Bodu.Text.Toml`
 
-**Date:** 2026-12-23.
+**Date:** 2026-12-23. The first call and the comments were measured again on 2026-12-25, after the changes under
+[Speed](#speed).
 **Question:** where does `Bodu.Text.Toml` have fewer features than other TOML readers and writers, and where is it
 slower?
 
 ## The answer
 
-- **Slower on the first call** in a new process, by about 20 ms against Tomlyn and CsToml.
+- **Slower at nothing that was measured.** The first call in a new process was the exception, by about 20 ms against
+  Tomlyn and CsToml. It now takes about the same time as their generated mappers, and less than Tomlyn's reflection
+  mapper.
 - **Faster at every repeated task.** Reading and writing objects, reading and writing documents and reading tokens are
   quicker than in the other libraries, usually by several times and with less memory. CsToml comes closest: it takes
-  about twice as long for objects and 1.5 times as long to write a document, and is close at reading documents.
+  about twice as long for objects and 1.5 times as long to write a document, and is close at reading documents, level
+  for some of them.
 - **Writing a document was the exception** until the change described under [Speed](#speed). It took Bodu 1.7 to 3.1
   times as long as CsToml. It now takes about two thirds of CsToml's time, and about the same time for a document of
   1 KB.
@@ -127,26 +131,27 @@ CsToml, Nett, Tomlet and Tommy also write those they kept. The next section has 
 
 The same documents with Bodu told to keep their comments, against CsToml, which always keeps those it can. The Medium
 document has 102 comments and the lock file one. These figures come from a later session than the tables above, so
-compare them only with each other. Each is the fastest of its passes, two for reading and three for writing, because the
-other load on a shared machine only ever adds time.
+compare them only with each other. Each is the fastest of five passes, because the other load on a shared machine only
+ever adds time.
 
 | Reading | Small | Medium | Large | LockFile | Allocated, Medium |
 |---|---:|---:|---:|---:|---:|
-| **Bodu** `TomlNode` | 5.41 us | 184 us | 3.58 ms | 192 us | 261 KB |
-| **Bodu** `TomlNode`, comments kept | 6.86 us (1.27x) | 215 us (1.17x) | 4.57 ms (1.28x) | 216 us (1.12x) | 283 KB |
-| CsToml `TomlDocument` | 5.88 us (1.09x) | 262 us (1.42x) | 4.14 ms (1.16x) | 197 us (1.02x) | 350 KB |
+| **Bodu** `TomlNode` | 6.08 us | 240 us | 4.65 ms | 247 us | 261 KB |
+| **Bodu** `TomlNode`, comments kept | 7.06 us (1.16x) | 260 us (1.08x) | 5.16 ms (1.11x) | 245 us (0.99x) | 283 KB |
+| CsToml `TomlDocument` | 7.06 us (1.16x) | 290 us (1.21x) | 5.65 ms (1.22x) | 255 us (1.03x) | 350 KB |
 
 | Writing | Small | Medium | LockFile | Allocated, Medium |
 |---|---:|---:|---:|---:|
-| **Bodu** `TomlNode` | 2.54 us | 65.8 us | 65.1 us | 5.4 KB |
-| **Bodu** `TomlNode`, comments kept | 2.78 us (1.10x) | 68.1 us (1.03x) | 56.7 us (0.87x) | 16.0 KB |
-| **Bodu** `TomlDocument` | 2.46 us (0.97x) | 69.8 us (1.06x) | 67.4 us (1.04x) | 5.4 KB |
-| CsToml `TomlDocument` | 2.50 us (0.99x) | 104 us (1.58x) | 91.3 us (1.40x) | 0 B |
+| **Bodu** `TomlNode` | 2.79 us | 83.2 us | 76.3 us | 5.4 KB |
+| **Bodu** `TomlNode`, comments kept | 3.36 us (1.20x) | 95.6 us (1.15x) | 78.6 us (1.03x) | 16.0 KB |
+| **Bodu** `TomlDocument` | 3.14 us (1.13x) | 96.1 us (1.16x) | 89.9 us (1.18x) | 5.4 KB |
+| CsToml `TomlDocument` | 4.03 us (1.44x) | 137 us (1.65x) | 119 us (1.56x) | 0 B |
 
-- **Reading** with comments costs Bodu 12 to 28% more than reading without them. That puts it about level with CsToml:
-  behind by 10 to 17% on three of the documents, and ahead on the Medium one.
-- **Writing** with comments keeps Bodu ahead of CsToml on the Medium document and the lock file, and level with it on the
-  Small one. The three Bodu rows differ by less than one pass differs from the next.
+- **Reading** with comments costs Bodu up to 16% more than reading without them, where it cost up to 28% before the
+  change described under [Speed](#speed). Bodu was ahead of CsToml on the Medium document in all five passes and on the
+  Large one in four. The two are level on the Small document and the lock file.
+- **Writing** with comments was faster than CsToml on the Medium document and the lock file in all five passes, and on
+  the Small one in four.
 - **CsToml does less here.** It drops 8 of the 14 comments in the [table below](#comments), and allows none to be read or
   changed.
 
@@ -177,16 +182,17 @@ Only Bodu and Tomlyn have a public token reader. Tomlyn's works on a string, who
 
 | | Time | Allocated |
 |---|---:|---:|
-| **Bodu** | 80.5 ms | 2.7 KB |
-| Tomlyn, reflection | 63.2 ms (0.79x) | 119 KB |
-| Tomlyn, generated | 62.9 ms (0.78x) | 13.0 KB |
-| Nett | 103 ms (1.27x) | 334 KB |
-| Tomlet | 80.8 ms (1.00x) | 148 KB |
-| CsToml, generated | 59.9 ms (0.74x) | 10.7 KB |
+| **Bodu** | 56.8 ms | 2.7 KB |
+| Tomlyn, reflection | 68.9 ms (1.21x) | 119 KB |
+| Tomlyn, generated | 60.6 ms (1.07x) | 13.0 KB |
+| Nett | 106 ms (1.87x) | 334 KB |
+| Tomlet | 86.6 ms (1.52x) | 148 KB |
+| CsToml, generated | 58.4 ms (1.03x) | 10.7 KB |
 
-Reading the Small document as the first thing a new process does, over 20 processes in each pass. CsToml and Tomlyn
-were ahead of Bodu in all three, by 15 to 36 ms. Bodu builds its member accessors from expression trees, which are
-compiled on first use; the generated mappers have none to compile.
+Reading the Small document as the first thing a new process does, over 20 processes in each of three passes. Bodu and
+the two generated mappers are level: the order of the three changed from pass to pass. Bodu was ahead of the other
+three, which map by reflection as it does, in every pass. It took 80.5 ms, behind both Tomlyn and CsToml, until the
+change described under [Speed](#speed).
 
 ### .NET 8
 
@@ -398,9 +404,27 @@ In a suggested order, by how many of the other libraries have the feature and ho
 
 ### Speed
 
-**The first call in a process** is the one task at which Bodu is slower. Its reflection mapper compiles its accessors on
-first use. A source generator, the first item above, would leave nothing to compile there and would also remove the
-trimming warnings.
+No task measured here is slower in Bodu than in the fastest of the others by more than the passes differ. Three were,
+for the reasons below.
+
+**The first call in a process** took about 20 ms longer than Tomlyn's and CsToml's. Almost all of a first call is the
+runtime loading assemblies and compiling methods, and Bodu made it do more of both:
+
+1. The mapper compiled an expression tree for every property it read or wrote, which brought in the expression compiler.
+   It now writes the same accessors directly, with `DynamicMethod`, when they are first needed. Where dynamic code is not
+   supported it uses reflection.
+2. The mapper no longer sorts and groups members with LINQ, whose generic methods were compiled for the first type
+   mapped.
+3. The library's check of an enum argument no longer sorts the enum's values.
+
+In two passes of the benchmark before the change and two after it, on the same machine, Bodu went from 89.0 ms to
+59.2 ms while CsToml stayed at 58.2 ms and 60.4 ms. Repeated reads and writes take the time they did. YAML and Bencode
+share the mapper and have the change too. A source generator, the first item above, would still remove the trimming
+warnings.
+
+**Reading with comments** looked each comment's value up in an array that held every value of the document, and found the
+tables of every section whether or not a comment ended it. Both are now done only where there is a comment, which takes
+about a tenth off the time.
 
 **Writing a document** was slower too when this comparison was first made. `Utf8TomlWriter` can render each value as it
 arrives, but the document model did not let it: a writer used directly built a second tree of nodes and rendered that at
@@ -434,7 +458,8 @@ Before and after on .NET 10, three passes each in the same session, with the fig
   time and memory of `TomlNode`.
 - **Held there by tests:** `TomlPerformanceTests` fails when one of these operations takes a larger multiple of what
   System.Text.Json needs for the same model, or allocates more, than its budget allows. CI runs it on both frameworks,
-  and `YamlPerformanceTests` does the same for `Bodu.Text.Yaml`.
+  and `YamlPerformanceTests` does the same for `Bodu.Text.Yaml`. Both also limit the number of methods that the first
+  call compiles, which does not vary with the load on the machine as its time does.
 
 ### Defects found on the way
 

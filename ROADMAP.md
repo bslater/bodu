@@ -714,8 +714,10 @@ against 1,706 release-note fix rows from twelve TOML projects
   conformance and speed with Tomlyn, Nett, Tomlet, Tommy, Carbon.Toml and
   CsToml, and `Bodu.Text.Toml/bench` reproduces it. The gaps it names:
   there is no source generator, the layout of the output cannot be
-  chosen, `TomlNode.Parse` reads TOML 1.0 only, and the first call in
-  a process is slower than Tomlyn's and CsToml's. Writing a `TomlNode`
+  chosen, and `TomlNode.Parse` reads TOML 1.0 only. The first call in
+  a process was slower than Tomlyn's and CsToml's, because the mapper
+  compiled expression trees; it now takes about two thirds of the time
+  it did, level with their generated mappers. Writing a `TomlNode`
   was slower than both as well, because it buffered the document as a
   second tree; it now renders each value as it is written, 2.5 to 5.5
   times as fast, and is ahead of both. `TomlElement.WriteTo` does the
