@@ -6,7 +6,6 @@
 
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Bodu.Text.Serialization;
@@ -39,22 +38,6 @@ internal sealed partial class PropertyMetadata
     private static readonly MethodInfo s_findCastFailure =
         typeof(PropertyMetadata).GetMethod(nameof(FindCastFailure), BindingFlags.NonPublic | BindingFlags.Static)!;
 
-    /// <summary>The method of <see cref="MemberBuffer" /> that gets a value held as its bytes, which a construction plan closes over a parameter's type.</summary>
-    private static readonly MethodInfo s_getRaw =
-        typeof(MemberBuffer).GetMethod(nameof(MemberBuffer.GetRaw), BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-    /// <summary>The method of <see cref="MemberBuffer" /> that gets a value held as its bytes boxed, which a construction plan closes over the member's type to convert the value to a parameter of another type.</summary>
-    private static readonly MethodInfo s_getRawBoxed =
-        typeof(MemberBuffer).GetMethod(nameof(MemberBuffer.GetRawBoxed), BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-    /// <summary>The method of <see cref="MemberBuffer" /> that gets a value held as a reference.</summary>
-    private static readonly MethodInfo s_getReference =
-        typeof(MemberBuffer).GetMethod(nameof(MemberBuffer.GetReference), BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-    /// <summary>The method of <see cref="MemberBuffer" /> that reads a value from a buffer's bytes, which a compiled assignment plan closes over a member's type.</summary>
-    private static readonly MethodInfo s_readRaw =
-        typeof(MemberBuffer).GetMethod(nameof(MemberBuffer.ReadRaw), BindingFlags.NonPublic | BindingFlags.Static)!;
-
     /// <summary>Reads the member's value into a member buffer and assigns it from there, typed as the member's type.</summary>
     private readonly Binder _binder;
 
@@ -80,24 +63,8 @@ internal sealed partial class PropertyMetadata
     internal int RawOffset { get; set; } = -1;
 
     /// <summary>
-    /// Converts a value typed as <see cref="object" /> to a type as the compiled setters and construction plans always
-    /// have: a <see langword="null" /> value becomes the type's default when the type is a non-nullable value type,
-    /// matching the documented coercion of reflection invocation, and any other value is cast or unboxed.
-    /// </summary>
-    /// <param name="value">The expression that produces the value.</param>
-    /// <param name="type">The type to convert to.</param>
-    /// <returns>The expression that produces the converted value.</returns>
-    internal static Expression ConvertFromObject(Expression value, Type type) =>
-        type.IsValueType && Nullable.GetUnderlyingType(type) is null
-            ? Expression.Condition(
-                Expression.ReferenceEqual(value, Expression.Constant(null)),
-                Expression.Default(type),
-                Expression.Convert(value, type))
-            : Expression.Convert(value, type);
-
-    /// <summary>
-    /// Finds the failure of converting a value typed as <see cref="object" /> to a type as
-    /// <see cref="ConvertFromObject" /> converts it, without converting it.
+    /// Finds the failure of converting a value typed as <see cref="object" /> to a type as a construction plan converts
+    /// it, without converting it.
     /// </summary>
     /// <param name="value">The value.</param>
     /// <param name="type">The type to convert to.</param>
@@ -230,66 +197,6 @@ internal sealed partial class PropertyMetadata
         _binder.GetBufferedValue(this, buffer);
 
     /// <summary>
-    /// Creates the expression that produces the member's value held in a member buffer as the argument of a constructor
-    /// parameter of a given type, for a construction plan.
-    /// </summary>
-    /// <param name="buffer">The expression that produces the member buffer.</param>
-    /// <param name="parameterType">The type of the constructor parameter.</param>
-    /// <returns>The expression that produces the argument.</returns>
-    /// <remarks>
-    /// A value held as its bytes is read as the member's type when that is the parameter's type. Any other value is
-    /// boxed, when it is held as its bytes, by <see cref="MemberBuffer.GetRawBoxed{T}(int)" />, and converted from
-    /// <see cref="object" /> with <see cref="ConvertFromObject" />, exactly as the boxed value always was, so that a
-    /// parameter whose type differs from the member's is given the same argument, or fails with the same exception, as
-    /// before.
-    /// </remarks>
-    internal Expression CreateArgumentExpression(Expression buffer, Type parameterType)
-    {
-        if (RawLength == 0)
-            return ConvertFromObject(Expression.Call(buffer, s_getReference, Expression.Constant(SlotIndex)), parameterType);
-
-        return parameterType == PropertyType
-            ? Expression.Call(buffer, s_getRaw.MakeGenericMethod(PropertyType), Expression.Constant(RawOffset))
-            : ConvertFromObject(Expression.Call(buffer, s_getRawBoxed.MakeGenericMethod(PropertyType), Expression.Constant(RawOffset)), parameterType);
-    }
-
-    /// <summary>
-    /// Creates the expression that assigns the member's value held in a member buffer through the member's setter when
-    /// the member was read, for a compiled assignment plan.
-    /// </summary>
-    /// <param name="instance">
-    /// The expression that produces the instance to assign on: the instance typed as its type, or, for a value type,
-    /// the boxed instance unboxed in place.
-    /// </param>
-    /// <param name="present">The expression that produces the buffer's generation of each member.</param>
-    /// <param name="generation">
-    /// The expression that produces the generation of the object being read, which a member's generation is when the
-    /// member was read.
-    /// </param>
-    /// <param name="raw">The expression that produces the buffer's bytes.</param>
-    /// <param name="references">The expression that produces the buffer's references.</param>
-    /// <returns>The expression that assigns the member when it was read.</returns>
-    /// <remarks>
-    /// The caller lists only members that can be set. A value held as its bytes is read as the member's type and
-    /// assigned as it is; a value held as a reference is converted from <see cref="object" /> with
-    /// <see cref="ConvertFromObject" />, which is the conversion <see cref="SetValue" /> applies, so the member is
-    /// given the same value, or the assignment fails with the same exception, as <see cref="AssignValue" /> would.
-    /// </remarks>
-    internal Expression CreateAssignmentExpression(Expression instance, Expression present, Expression generation, Expression raw, Expression references)
-    {
-        Expression value = RawLength > 0
-            ? Expression.Call(s_readRaw.MakeGenericMethod(PropertyType), raw, Expression.Constant(RawOffset))
-            : ConvertFromObject(Expression.ArrayIndex(references, Expression.Constant(SlotIndex)), PropertyType);
-        MemberExpression member = _property is not null
-            ? Expression.Property(instance, _property)
-            : Expression.Field(instance, _field!);
-
-        return Expression.IfThen(
-            Expression.Equal(Expression.ArrayIndex(present, Expression.Constant(SlotIndex)), generation),
-            Expression.Assign(member, value));
-    }
-
-    /// <summary>
     /// Creates the binder of the member, closed over the member's type.
     /// </summary>
     /// <returns>The binder.</returns>
@@ -305,12 +212,11 @@ internal sealed partial class PropertyMetadata
     /// <returns>The binder.</returns>
     private static Binder CreateTypedBinder<TValue>(PropertyMetadata property)
     {
-        Action<object, TValue>? setter = property.CanSet ? property.BuildSetter<TValue>() : null;
         var converter = new TypedConverter<TValue>(property.Converter);
 
         return converter.IsTyped && !RuntimeHelpers.IsReferenceOrContainsReferences<TValue>() && property.Converter is not IPopulatingConverter
-            ? new RawBinder<TValue>(converter, setter)
-            : new ReferenceBinder<TValue>(converter, setter);
+            ? new RawBinder<TValue>(converter)
+            : new ReferenceBinder<TValue>(converter);
     }
 
     /// <summary>
@@ -332,25 +238,5 @@ internal sealed partial class PropertyMetadata
         {
             return ex;
         }
-    }
-
-    /// <summary>
-    /// Compiles the member writer, typed as the member's type.
-    /// </summary>
-    /// <typeparam name="TValue">The member type.</typeparam>
-    /// <returns>A delegate that assigns the member on a boxed target.</returns>
-    /// <remarks>
-    /// The value needs no conversion, since it is of the member's type; <see cref="Binder.SetValue" /> applies the
-    /// conversion from <see cref="object" /> for a value that is not.
-    /// </remarks>
-    private Action<object, TValue> BuildSetter<TValue>()
-    {
-        ParameterExpression target = Expression.Parameter(typeof(object), "target");
-        ParameterExpression value = Expression.Parameter(typeof(TValue), "value");
-        MemberExpression member = _property is not null
-            ? Expression.Property(TypedTarget(target), _property)
-            : Expression.Field(TypedTarget(target), _field!);
-
-        return Expression.Lambda<Action<object, TValue>>(Expression.Assign(member, value), target, value).Compile();
     }
 }

@@ -83,11 +83,11 @@ internal sealed partial class PropertyMetadata
         /// <summary>
         /// Initializes a new instance of the <see cref="Accessor{TValue}" /> class.
         /// </summary>
-        /// <param name="getter">The compiled member reader.</param>
-        /// <param name="converter">The converter that handles the member value.</param>
-        public Accessor(Func<object, TValue> getter, FormatConverter converter)
+        /// <param name="property">The member, whose converter handles its value.</param>
+        public Accessor(PropertyMetadata property)
         {
-            _getter = getter;
+            FormatConverter converter = property.Converter;
+            _getter = MemberEmitter.CreateGetter<TValue>(property.Member);
             _converter = new TypedConverter<TValue>(converter);
 #if YAML
             _writesScalar = converter.WritesScalar;

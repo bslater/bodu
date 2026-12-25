@@ -68,6 +68,7 @@ internal sealed partial class PropertyMetadata
         /// <summary>
         /// Assigns a value typed as <see cref="object" /> through the member's setter.
         /// </summary>
+        /// <param name="property">The member.</param>
         /// <param name="target">The object to assign on, boxed when its type is a value type.</param>
         /// <param name="value">The value to assign.</param>
         /// <remarks>
@@ -75,7 +76,7 @@ internal sealed partial class PropertyMetadata
         /// the documented coercion of <see cref="PropertyInfo.SetValue(object, object)" />; any other value is cast or
         /// unboxed to the member type, which throws <see cref="InvalidCastException" /> for a value of another type.
         /// </remarks>
-        internal abstract void SetValue(object target, object? value);
+        internal abstract void SetValue(PropertyMetadata property, object target, object? value);
     }
 
     /// <summary>
@@ -91,18 +92,16 @@ internal sealed partial class PropertyMetadata
         /// <summary>The member's converter, which has a typed form.</summary>
         private readonly TypedConverter<TValue> _converter;
 
-        /// <summary>The compiled member writer, or <see langword="null" /> when the member cannot be assigned.</summary>
-        private readonly Action<object, TValue>? _setter;
+        /// <summary>The compiled member writer, or <see langword="null" /> until the member is first assigned on its own.</summary>
+        private Action<object, TValue>? _setter;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="RawBinder{TValue}" /> class.
         /// </summary>
         /// <param name="converter">The member's converter, which has a typed form.</param>
-        /// <param name="setter">The compiled member writer, or <see langword="null" />.</param>
-        public RawBinder(TypedConverter<TValue> converter, Action<object, TValue>? setter)
+        public RawBinder(TypedConverter<TValue> converter)
         {
             _converter = converter;
-            _setter = setter;
         }
 
         /// <inheritdoc />
@@ -114,15 +113,23 @@ internal sealed partial class PropertyMetadata
 
         /// <inheritdoc />
         internal override void Assign(PropertyMetadata property, object target, MemberBuffer buffer) =>
-            _setter!(target, buffer.GetRaw<TValue>(property.RawOffset));
+            GetSetter(property)(target, buffer.GetRaw<TValue>(property.RawOffset));
 
         /// <inheritdoc />
         internal override object? GetBufferedValue(PropertyMetadata property, MemberBuffer buffer) =>
             buffer.GetRaw<TValue>(property.RawOffset);
 
         /// <inheritdoc />
-        internal override void SetValue(object target, object? value) =>
-            _setter!(target, value is null ? default! : (TValue)value);
+        internal override void SetValue(PropertyMetadata property, object target, object? value) =>
+            GetSetter(property)(target, value is null ? default! : (TValue)value);
+
+        /// <summary>
+        /// Gets the member's setter, compiling it the first time it is asked for.
+        /// </summary>
+        /// <param name="property">The member, which can be set.</param>
+        /// <returns>The setter.</returns>
+        private Action<object, TValue> GetSetter(PropertyMetadata property) =>
+            _setter ??= MemberEmitter.CreateSetter<TValue>(property.Member);
     }
 
     /// <summary>
@@ -139,18 +146,16 @@ internal sealed partial class PropertyMetadata
         /// <summary>The member's converter, with its typed form when it has one.</summary>
         private readonly TypedConverter<TValue> _converter;
 
-        /// <summary>The compiled member writer, or <see langword="null" /> when the member cannot be assigned.</summary>
-        private readonly Action<object, TValue>? _setter;
+        /// <summary>The compiled member writer, or <see langword="null" /> until the member is first assigned on its own.</summary>
+        private Action<object, TValue>? _setter;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ReferenceBinder{TValue}" /> class.
         /// </summary>
         /// <param name="converter">The member's converter, with its typed form when it has one.</param>
-        /// <param name="setter">The compiled member writer, or <see langword="null" />.</param>
-        public ReferenceBinder(TypedConverter<TValue> converter, Action<object, TValue>? setter)
+        public ReferenceBinder(TypedConverter<TValue> converter)
         {
             _converter = converter;
-            _setter = setter;
         }
 
         /// <inheritdoc />
@@ -181,15 +186,23 @@ internal sealed partial class PropertyMetadata
 
         /// <inheritdoc />
         internal override void Assign(PropertyMetadata property, object target, MemberBuffer buffer) =>
-            SetValue(target, buffer.GetReference(property.SlotIndex));
+            SetValue(property, target, buffer.GetReference(property.SlotIndex));
 
         /// <inheritdoc />
         internal override object? GetBufferedValue(PropertyMetadata property, MemberBuffer buffer) =>
             buffer.GetReference(property.SlotIndex);
 
         /// <inheritdoc />
-        internal override void SetValue(object target, object? value) =>
-            _setter!(target, value is null ? default! : (TValue)value);
+        internal override void SetValue(PropertyMetadata property, object target, object? value) =>
+            GetSetter(property)(target, value is null ? default! : (TValue)value);
+
+        /// <summary>
+        /// Gets the member's setter, compiling it the first time it is asked for.
+        /// </summary>
+        /// <param name="property">The member, which can be set.</param>
+        /// <returns>The setter.</returns>
+        private Action<object, TValue> GetSetter(PropertyMetadata property) =>
+            _setter ??= MemberEmitter.CreateSetter<TValue>(property.Member);
 
         /// <summary>
         /// Checks a value of another type than <typeparamref name="TValue" />, which a converter with no typed form

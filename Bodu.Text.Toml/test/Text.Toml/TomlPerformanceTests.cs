@@ -85,6 +85,62 @@ public sealed class TomlPerformanceTests
     }
 
     /// <summary>
+    /// Verifies that the first read of a model in a process compiles no more methods than its budget allows.
+    /// </summary>
+    [TestMethod]
+    [TestCategory(TestCategories.Regression)]
+    [TestCategory(TestCategories.Performance)]
+    public void Deserialize_WhenCalledFirst_ShouldCompileNoMoreMethodsThanItsBudget()
+    {
+        int compiled = PerformanceAssert.FirstUseCompilesAtMost(500, DeserializeSmallCatalog, typeof(TomlSerializer).Assembly);
+
+        TestContext.WriteLine($"first deserialize: {compiled} methods compiled");
+    }
+
+    /// <summary>
+    /// Verifies that the first write of a model in a process compiles no more methods than its budget allows.
+    /// </summary>
+    [TestMethod]
+    [TestCategory(TestCategories.Regression)]
+    [TestCategory(TestCategories.Performance)]
+    public void Serialize_WhenCalledFirst_ShouldCompileNoMoreMethodsThanItsBudget()
+    {
+        int compiled = PerformanceAssert.FirstUseCompilesAtMost(490, SerializeSmallCatalog, typeof(TomlSerializer).Assembly);
+
+        TestContext.WriteLine($"first serialize: {compiled} methods compiled");
+    }
+
+    /// <summary>
+    /// Reads a small catalog, with nothing prepared beforehand.
+    /// </summary>
+    private static void DeserializeSmallCatalog() =>
+        _ = TomlSerializer.Deserialize<PerformanceCatalog>(
+            """
+            Title = "Service catalog"
+            Generated = 2026-05-27T07:32:00-08:00
+            Ports = [8000, 8001]
+
+            [[Services]]
+            Name = "service-0"
+            Host = "10.0.0.0"
+            Port = 8000
+            Enabled = true
+            Weight = 0.5
+            Tags = ["web", "public"]
+
+            [[Services.Endpoints]]
+            Name = "endpoint-0"
+            Url = "https://service-0.example.com/v1"
+            TimeoutMilliseconds = 1000
+            """);
+
+    /// <summary>
+    /// Writes a small catalog, with nothing prepared beforehand.
+    /// </summary>
+    private static void SerializeSmallCatalog() =>
+        _ = TomlSerializer.Serialize(PerformanceCatalog.Create(1));
+
+    /// <summary>
     /// Reads every token of a document.
     /// </summary>
     /// <param name="toml">The document.</param>

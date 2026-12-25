@@ -5,7 +5,6 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
-using System.Linq.Expressions;
 using Bodu.Text.Serialization;
 #if BENCODE
 using Bodu.Text.Bencode.Serialization.Converters;
@@ -79,7 +78,7 @@ internal sealed partial class TypeMetadata
 
             _members = [.. members];
             _populates = [.. populates];
-            Assignment = _members.Length == 0 || populates.Contains(true) ? null : CompileAssignment(metadata.Type, _members);
+            Assignment = _members.Length == 0 || populates.Contains(true) ? null : MemberEmitter.CreateAssignment(metadata.Type, _members);
         }
 
         /// <summary>
@@ -95,7 +94,7 @@ internal sealed partial class TypeMetadata
         /// </summary>
         /// <value>
         /// The compiled assignment, or <see langword="null" /> when the plan lists no member or a member assigned
-        /// through the population paths, which are then assigned in turn.
+        /// through the population paths, or the runtime cannot generate code; the members are then assigned in turn.
         /// </value>
         internal Action<object, int[], int, byte[], object?[]>? Assignment { get; }
 
@@ -111,47 +110,5 @@ internal sealed partial class TypeMetadata
         /// </summary>
         /// <value>The flags, one per member.</value>
         internal ReadOnlySpan<bool> Populates => _populates;
-
-        /// <summary>
-        /// Compiles the assignment of the listed members, each when it was read, in order.
-        /// </summary>
-        /// <param name="type">The type whose members are assigned.</param>
-        /// <param name="members">The members assigned, in write order, each of which can be set.</param>
-        /// <returns>The compiled assignment.</returns>
-        /// <remarks>
-        /// The instance of a reference type is cast to the type once, which every member's declaring type is or is a
-        /// base of; an instance of a value type is unboxed in place for each member, so the members are assigned on the
-        /// box, as each member's own setter assigns them. Compiled expression trees fall back to the expression
-        /// interpreter where runtime code generation is unavailable.
-        /// </remarks>
-        private static Action<object, int[], int, byte[], object?[]> CompileAssignment(Type type, PropertyMetadata[] members)
-        {
-            ParameterExpression target = Expression.Parameter(typeof(object), "target");
-            ParameterExpression present = Expression.Parameter(typeof(int[]), "present");
-            ParameterExpression generation = Expression.Parameter(typeof(int), "generation");
-            ParameterExpression raw = Expression.Parameter(typeof(byte[]), "raw");
-            ParameterExpression references = Expression.Parameter(typeof(object?[]), "references");
-
-            var variables = new List<ParameterExpression>(1);
-            var statements = new List<Expression>(members.Length + 1);
-            Expression instance;
-            if (type.IsValueType)
-            {
-                instance = Expression.Unbox(target, type);
-            }
-            else
-            {
-                ParameterExpression typed = Expression.Variable(type, "instance");
-                variables.Add(typed);
-                statements.Add(Expression.Assign(typed, Expression.Convert(target, type)));
-                instance = typed;
-            }
-
-            foreach (PropertyMetadata member in members)
-                statements.Add(member.CreateAssignmentExpression(instance, present, generation, raw, references));
-
-            return Expression.Lambda<Action<object, int[], int, byte[], object?[]>>(
-                Expression.Block(variables, statements), target, present, generation, raw, references).Compile();
-        }
     }
 }

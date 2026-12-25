@@ -53,109 +53,32 @@ internal static class MetadataResolver
         // public getter or carries [Include], and a public field when fields are included or it carries [Include]. A
         // member the serializer never sees does not hide the base member of the same name.
         List<PropertyInfo> properties = GetCandidateProperties(type).FindAll(IsSurfaced);
-        List<FieldInfo> fields = [.. type.GetFields(MemberFlags).Where(field => options.IncludeFields || field.IsDefined(typeof(IncludeAttribute), inherit: true))];
+        List<FieldInfo> fields = [.. type.GetFields(MemberFlags)];
+        if (!options.IncludeFields)
+            fields.RemoveAll(static field => !field.IsDefined(typeof(IncludeAttribute), inherit: true));
+
         Dictionary<string, Type> nearestDeclaringTypes = GetNearestDeclaringTypes(properties, fields);
 
         List<Draft> drafts = [];
         PropertyMetadata? extensionData = null;
-        int declarationIndex = 0;
         foreach (PropertyInfo property in properties)
         {
-            if (property.DeclaringType != nearestDeclaringTypes[property.Name])
-                continue;
-
-            bool included = property.IsDefined(typeof(IncludeAttribute), inherit: true);
-            IgnoreAttribute? ignore = property.GetCustomAttribute<IgnoreAttribute>(inherit: true);
-            if (ignore is not null && ignore.Condition == IgnoreCondition.Always)
-                continue;
-
-            FormatConverter converter = ResolveMemberConverter(property, property.PropertyType, options);
-            int order = property.GetCustomAttribute<PropertyOrderAttribute>(inherit: true)?.Order ?? 0;
-            IgnoreCondition? conditional = ignore?.Condition;
-            ObjectCreationHandling? creationHandling = property.GetCustomAttribute<ObjectCreationHandlingAttribute>(inherit: true)?.Handling;
-            bool requiredByAttribute = property.IsDefined(typeof(RequiredMemberAttribute), inherit: false)
-                || property.IsDefined(typeof(RequiredAttribute), inherit: false);
-
-            if (property.IsDefined(typeof(ExtensionDataAttribute), inherit: true))
-            {
-#if YAML
-                if (extensionData is not null)
-                    throw new FormatSerializationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_YamlMultipleExtensionData, type));
-
-                if (!IsSupportedExtensionDataType(property.PropertyType))
-                    throw new FormatSerializationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_YamlExtensionDataType, property.Name, type));
-#else
-                if (extensionData is not null)
-                    throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_MultipleExtensionData, type));
-
-                if (!IsSupportedExtensionDataType(property.PropertyType))
-                    throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_ExtensionDataType, property.Name, type));
-#endif
-
-                extensionData = new Draft(property, property.Name, converter, conditional, creationHandling, order, requiredByAttribute, included, declarationIndex++).ToMetadata();
-                continue;
-            }
-
-            string wireName = property.GetCustomAttribute<PropertyNameAttribute>(inherit: true)?.Name
-                ?? namingPolicy?.ConvertName(property.Name)
-                ?? property.Name;
-
-            drafts.Add(new Draft(property, wireName, converter, conditional, creationHandling, order, requiredByAttribute, included, declarationIndex++));
+            if (property.DeclaringType == nearestDeclaringTypes[property.Name])
+                AddDraft(drafts, ref extensionData, type, property, property.PropertyType, namingPolicy, options);
         }
 
         foreach (FieldInfo field in fields)
         {
-            if (field.DeclaringType != nearestDeclaringTypes[field.Name])
-                continue;
-
-            bool included = field.IsDefined(typeof(IncludeAttribute), inherit: true);
-            IgnoreAttribute? ignore = field.GetCustomAttribute<IgnoreAttribute>(inherit: true);
-            if (ignore is not null && ignore.Condition == IgnoreCondition.Always)
-                continue;
-
-            FormatConverter converter = ResolveMemberConverter(field, field.FieldType, options);
-            int order = field.GetCustomAttribute<PropertyOrderAttribute>(inherit: true)?.Order ?? 0;
-            IgnoreCondition? conditional = ignore?.Condition;
-            ObjectCreationHandling? creationHandling = field.GetCustomAttribute<ObjectCreationHandlingAttribute>(inherit: true)?.Handling;
-            bool requiredByAttribute = field.IsDefined(typeof(RequiredMemberAttribute), inherit: false)
-                || field.IsDefined(typeof(RequiredAttribute), inherit: false);
-
-            if (field.IsDefined(typeof(ExtensionDataAttribute), inherit: true))
-            {
-#if YAML
-                if (extensionData is not null)
-                    throw new FormatSerializationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_YamlMultipleExtensionData, type));
-
-                if (!IsSupportedExtensionDataType(field.FieldType))
-                    throw new FormatSerializationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_YamlExtensionDataType, field.Name, type));
-#else
-                if (extensionData is not null)
-                    throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_MultipleExtensionData, type));
-
-                if (!IsSupportedExtensionDataType(field.FieldType))
-                    throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_ExtensionDataType, field.Name, type));
-#endif
-
-                extensionData = new Draft(field, field.Name, converter, conditional, creationHandling, order, requiredByAttribute, included, declarationIndex++).ToMetadata();
-                continue;
-            }
-
-            string wireName = field.GetCustomAttribute<PropertyNameAttribute>(inherit: true)?.Name
-                ?? namingPolicy?.ConvertName(field.Name)
-                ?? field.Name;
-
-            drafts.Add(new Draft(field, wireName, converter, conditional, creationHandling, order, requiredByAttribute, included, declarationIndex++));
+            if (field.DeclaringType == nearestDeclaringTypes[field.Name])
+                AddDraft(drafts, ref extensionData, type, field, field.FieldType, namingPolicy, options);
         }
 
         ConstructorInfo? constructor = ChooseConstructor(type);
         ParameterInfo[] parameters = constructor?.GetParameters() ?? [];
         BindConstructorParameters(drafts, parameters);
 
-        PropertyMetadata[] ordered = drafts
-            .OrderBy(static draft => draft.Order)
-            .ThenBy(static draft => draft.DeclarationIndex)
-            .Select(static draft => draft.ToMetadata())
-            .ToArray();
+        SortByOrder(drafts);
+        PropertyMetadata[] ordered = [.. drafts.ConvertAll(static draft => draft.ToMetadata())];
 
         StringComparer comparer = options.PropertyNameCaseInsensitive ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         Dictionary<string, PropertyMetadata> byWireName = new(comparer);
@@ -274,7 +197,9 @@ internal static class MetadataResolver
     private static List<PropertyInfo> GetCandidateProperties(Type type)
     {
         List<PropertyInfo> properties = [.. type.GetProperties(PropertyFlags)];
-        HashSet<string> names = new(properties.Select(static property => property.Name), StringComparer.Ordinal);
+        HashSet<string> names = new(StringComparer.Ordinal);
+        foreach (PropertyInfo property in properties)
+            names.Add(property.Name);
 
         for (Type? baseType = type.BaseType; baseType is not null; baseType = baseType.BaseType)
         {
@@ -317,14 +242,102 @@ internal static class MetadataResolver
     private static Dictionary<string, Type> GetNearestDeclaringTypes(List<PropertyInfo> properties, List<FieldInfo> fields)
     {
         Dictionary<string, Type> nearest = new(StringComparer.Ordinal);
-        foreach (MemberInfo member in properties.Concat<MemberInfo>(fields))
-        {
-            Type declaringType = member.DeclaringType!;
-            if (!nearest.TryGetValue(member.Name, out Type? current) || declaringType.IsSubclassOf(current))
-                nearest[member.Name] = declaringType;
-        }
+        foreach (PropertyInfo property in properties)
+            AddNearest(nearest, property);
+
+        foreach (FieldInfo field in fields)
+            AddNearest(nearest, field);
 
         return nearest;
+    }
+
+    /// <summary>
+    /// Records the type that declares a member as the nearest one that declares its name, when it is.
+    /// </summary>
+    /// <param name="nearest">The declaring type of the most derived declaration found so far of each name.</param>
+    /// <param name="member">The property or field.</param>
+    private static void AddNearest(Dictionary<string, Type> nearest, MemberInfo member)
+    {
+        Type declaringType = member.DeclaringType!;
+        if (!nearest.TryGetValue(member.Name, out Type? current) || declaringType.IsSubclassOf(current))
+            nearest[member.Name] = declaringType;
+    }
+
+    /// <summary>
+    /// Adds the draft of a property or field to the drafts, or keeps it as the type's extension-data member, unless the
+    /// member is always ignored.
+    /// </summary>
+    /// <param name="drafts">The drafts of the members in declaration order.</param>
+    /// <param name="extensionData">The extension-data member of the type, once it has been found.</param>
+    /// <param name="type">The type being resolved.</param>
+    /// <param name="member">The property or field.</param>
+    /// <param name="memberType">The declared type of the member.</param>
+    /// <param name="namingPolicy">The naming policy of the type, or <see langword="null" /> for none.</param>
+    /// <param name="options">The serializer options.</param>
+    private static void AddDraft(
+        List<Draft> drafts,
+        ref PropertyMetadata? extensionData,
+        Type type,
+        MemberInfo member,
+        Type memberType,
+        NamingPolicy? namingPolicy,
+        FormatOptions options)
+    {
+        bool included = member.IsDefined(typeof(IncludeAttribute), inherit: true);
+        IgnoreAttribute? ignore = member.GetCustomAttribute<IgnoreAttribute>(inherit: true);
+        if (ignore is not null && ignore.Condition == IgnoreCondition.Always)
+            return;
+
+        FormatConverter converter = ResolveMemberConverter(member, memberType, options);
+        int order = member.GetCustomAttribute<PropertyOrderAttribute>(inherit: true)?.Order ?? 0;
+        IgnoreCondition? conditional = ignore?.Condition;
+        ObjectCreationHandling? creationHandling = member.GetCustomAttribute<ObjectCreationHandlingAttribute>(inherit: true)?.Handling;
+        bool requiredByAttribute = member.IsDefined(typeof(RequiredMemberAttribute), inherit: false)
+            || member.IsDefined(typeof(RequiredAttribute), inherit: false);
+
+        if (member.IsDefined(typeof(ExtensionDataAttribute), inherit: true))
+        {
+            ThrowIfExtensionDataInvalid(extensionData, type, member, memberType);
+            extensionData = new Draft(member, member.Name, converter, conditional, creationHandling, order, requiredByAttribute, included).ToMetadata();
+            return;
+        }
+
+        string wireName = member.GetCustomAttribute<PropertyNameAttribute>(inherit: true)?.Name
+            ?? namingPolicy?.ConvertName(member.Name)
+            ?? member.Name;
+
+        drafts.Add(new Draft(member, wireName, converter, conditional, creationHandling, order, requiredByAttribute, included));
+    }
+
+    /// <summary>
+    /// Throws when a member cannot be the type's extension-data member, because the type already has one or the member
+    /// is of an unsupported type.
+    /// </summary>
+    /// <param name="existing">
+    /// The type's extension-data member found so far, or <see langword="null" /> for none.
+    /// </param>
+    /// <param name="type">The type being resolved.</param>
+    /// <param name="member">The property or field marked as the extension-data member.</param>
+    /// <param name="memberType">The declared type of the member.</param>
+    /// <remarks>
+    /// YAML reports the failure as a <c>YamlSerializationException</c>, and the other formats as an
+    /// <see cref="InvalidOperationException" />.
+    /// </remarks>
+    private static void ThrowIfExtensionDataInvalid(PropertyMetadata? existing, Type type, MemberInfo member, Type memberType)
+    {
+#if YAML
+        if (existing is not null)
+            throw new FormatSerializationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_YamlMultipleExtensionData, type));
+
+        if (!IsSupportedExtensionDataType(memberType))
+            throw new FormatSerializationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_YamlExtensionDataType, member.Name, type));
+#else
+        if (existing is not null)
+            throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_MultipleExtensionData, type));
+
+        if (!IsSupportedExtensionDataType(memberType))
+            throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture, FormatResourceStrings.Op_Invalid_ExtensionDataType, member.Name, type));
+#endif
     }
 
     /// <summary>
@@ -395,6 +408,27 @@ internal static class MetadataResolver
     }
 
     /// <summary>
+    /// Sorts drafts into write order: by the order each member sets, and as declared among members of the same order.
+    /// </summary>
+    /// <param name="drafts">The drafts, in declaration order.</param>
+    /// <remarks>
+    /// Most types set no order, so their drafts are already sorted and none is moved. The first sort of a type of
+    /// element through <see cref="Enumerable" /> or <see cref="List{T}.Sort()" /> costs more than resolving the type.
+    /// </remarks>
+    private static void SortByOrder(List<Draft> drafts)
+    {
+        for (int i = 1; i < drafts.Count; i++)
+        {
+            Draft draft = drafts[i];
+            int position = i;
+            for (; position > 0 && drafts[position - 1].Order > draft.Order; position--)
+                drafts[position] = drafts[position - 1];
+
+            drafts[position] = draft;
+        }
+    }
+
+    /// <summary>
     /// Returns the default value of the specified type as a boxed object.
     /// </summary>
     /// <param name="type">The type whose default value is produced.</param>
@@ -425,7 +459,6 @@ internal static class MetadataResolver
         /// <param name="included">
         /// Whether the member is opted into binding through non-public accessors by <see cref="IncludeAttribute" />.
         /// </param>
-        /// <param name="declarationIndex">The declaration order index.</param>
         internal Draft(
             MemberInfo member,
             string wireName,
@@ -434,8 +467,7 @@ internal static class MetadataResolver
             ObjectCreationHandling? creationHandling,
             int order,
             bool requiredByAttribute,
-            bool included,
-            int declarationIndex)
+            bool included)
         {
             Member = member;
             WireName = wireName;
@@ -445,7 +477,6 @@ internal static class MetadataResolver
             Order = order;
             RequiredByAttribute = requiredByAttribute;
             Included = included;
-            DeclarationIndex = declarationIndex;
             ConstructorParameterIndex = -1;
         }
 
@@ -497,12 +528,6 @@ internal static class MetadataResolver
         /// </summary>
         /// <value><see langword="true" /> when opted in.</value>
         internal bool Included { get; }
-
-        /// <summary>
-        /// Gets the declaration order index.
-        /// </summary>
-        /// <value>The declaration index.</value>
-        internal int DeclarationIndex { get; }
 
         /// <summary>
         /// Gets or sets the bound constructor parameter index, or -1.

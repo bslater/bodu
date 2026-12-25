@@ -5,7 +5,6 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
-using System.Linq.Expressions;
 using System.Reflection;
 using System.Text;
 using Bodu.Text.Serialization;
@@ -280,10 +279,10 @@ internal sealed partial class TypeMetadata
     /// <see langword="false" />.
     /// </returns>
     /// <remarks>
-    /// The arguments are checked in parameter order, the order in which the plan converts them, each as
-    /// <see cref="PropertyMetadata.ConvertFromObject" /> converts it, so the member found is the one whose conversion
-    /// failed. A parameter's own default that does not convert is not a value read, and ends the search. This is called
-    /// only once the plan has failed, so its reflection does not cost a construction that succeeds.
+    /// The arguments are checked in parameter order, the order in which the plan converts them, each as the plan
+    /// converts it, so the member found is the one whose conversion failed. A parameter's own default that does not
+    /// convert is not a value read, and ends the search. This is called only once the plan has failed, so its
+    /// reflection does not cost a construction that succeeds.
     /// </remarks>
     internal bool TryFindUnconvertibleArgument(
         MemberBuffer buffer,
@@ -325,7 +324,7 @@ internal sealed partial class TypeMetadata
         Type.GetConstructor(Type.EmptyTypes) is not null;
 
     /// <summary>
-    /// Compiles the construction plan, replacing per-instance <see cref="ConstructorInfo.Invoke(object?[])" /> and
+    /// Makes the construction plan, replacing per-instance <see cref="ConstructorInfo.Invoke(object?[])" /> and
     /// <see cref="Activator.CreateInstance(Type)" /> on the deserialization hot path.
     /// </summary>
     /// <returns>
@@ -334,51 +333,19 @@ internal sealed partial class TypeMetadata
     /// construction).
     /// </returns>
     /// <remarks>
-    /// A parameter bound to a member takes the member's read value, and the parameter's default when the member was not
-    /// read; an unbound parameter takes its default. The plan reads them in place, so constructing an instance
-    /// allocates no argument array, and reads a value the buffer holds as its bytes as the parameter's type when it is
-    /// the member's, so the argument is not boxed. A <see langword="null" /> argument assigns the parameter type's
-    /// default for a non-nullable value-type parameter, matching the documented coercion of reflection invocation.
-    /// Compiled expression trees fall back to the expression interpreter where runtime code generation is unavailable.
+    /// The plan reads the members' values in place, so constructing an instance allocates no argument array, and reads
+    /// a value the buffer holds as its bytes as the parameter's type when it is the member's, so the argument is not
+    /// boxed.
     /// </remarks>
     private Func<MemberBuffer, object>? BuildFactory()
     {
-        ParameterExpression buffer = Expression.Parameter(typeof(MemberBuffer), "buffer");
-
         if (_constructor is not null && _constructorParameters.Length > 0)
-        {
-            ParameterInfo[] parameters = _constructor.GetParameters();
-            var arguments = new Expression[parameters.Length];
-            for (int i = 0; i < parameters.Length; i++)
-            {
-                Type parameterType = parameters[i].ParameterType;
-                Expression fallback = PropertyMetadata.ConvertFromObject(
-                    Expression.ArrayIndex(Expression.Constant(_constructorDefaults), Expression.Constant(i)),
-                    parameterType);
-                PropertyMetadata? bound = _constructorParameters[i];
-                arguments[i] = bound is null
-                    ? fallback
-                    : Expression.Condition(
-                        Expression.Call(buffer, s_isPresent, Expression.Constant(bound.SlotIndex)),
-                        bound.CreateArgumentExpression(buffer, parameterType),
-                        fallback);
-            }
+            return MemberEmitter.CreateFactory(_constructor, _constructorParameters, _constructorDefaults);
 
-            return Expression.Lambda<Func<MemberBuffer, object>>(
-                Expression.Convert(Expression.New(_constructor, arguments), typeof(object)), buffer).Compile();
-        }
-
-        // Prefer the declared parameterless constructor so a struct that declares one has it invoked (Expression.New
-        // over the bare value type produces default(T) without calling it, unlike Activator.CreateInstance).
-        ConstructorInfo? parameterless = Type.GetConstructor(Type.EmptyTypes);
-        NewExpression? construct = _constructor is not null
-            ? Expression.New(_constructor)
-            : parameterless is not null ? Expression.New(parameterless)
-            : Type.IsValueType ? Expression.New(Type)
+        // A value type may declare a parameterless constructor, which its default does not run.
+        ConstructorInfo? parameterless = _constructor ?? Type.GetConstructor(Type.EmptyTypes);
+        return parameterless is not null || Type.IsValueType
+            ? MemberEmitter.CreateFactory(Type, parameterless)
             : null;
-
-        return construct is null
-            ? null
-            : Expression.Lambda<Func<MemberBuffer, object>>(Expression.Convert(construct, typeof(object)), buffer).Compile();
     }
 }

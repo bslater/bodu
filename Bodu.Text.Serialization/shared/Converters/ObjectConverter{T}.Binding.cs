@@ -100,7 +100,8 @@ internal sealed partial class ObjectConverter<T>
             (instance as IOnDeserializing)?.OnDeserializing();
 
         ObjectBinder.AssignMembers(metadata, buffer, instance, options.PreferredObjectCreationHandling);
-        PopulateExtensionData(metadata, instance, extensionEntries);
+        if (metadata.ExtensionData is { } extensionData)
+            PopulateExtensionData(extensionData, instance, extensionEntries);
 
         if (metadata.MayBeDeserialized)
             (instance as IOnDeserialized)?.OnDeserialized();
@@ -134,15 +135,12 @@ internal sealed partial class ObjectConverter<T>
     /// Assigns the captured unmatched entries to the type's extension-data member, reusing the dictionary the member
     /// already holds or assigning a fresh one through the setter.
     /// </summary>
-    /// <param name="metadata">The type metadata.</param>
+    /// <param name="member">The extension-data member.</param>
     /// <param name="instance">The constructed instance.</param>
     /// <param name="entries">The captured unmatched entries, or <see langword="null" /> when none were read.</param>
     [SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "The extension-data member may hold any IDictionary<string, object?>, as MetadataResolver accepts; only the fallback is a Dictionary, so narrowing the pattern would stop other dictionaries matching.")]
-    private static void PopulateExtensionData(TypeMetadata metadata, object instance, Dictionary<string, object?>? entries)
+    private static void PopulateExtensionData(PropertyMetadata member, object instance, Dictionary<string, object?>? entries)
     {
-        if (metadata.ExtensionData is not { } member)
-            return;
-
         if (member.GetValue(instance) is not IDictionary<string, object?> dictionary)
         {
             if (!member.CanSet)
@@ -163,12 +161,12 @@ internal sealed partial class ObjectConverter<T>
     /// Assigns the captured unmatched entries to the type's extension-data member, materializing the member's declared
     /// type or adding into a pre-initialized instance when the member is get-only.
     /// </summary>
-    /// <param name="metadata">The type metadata.</param>
+    /// <param name="member">The extension-data member.</param>
     /// <param name="instance">The constructed instance, boxed when its type is a value type.</param>
     /// <param name="entries">The captured unmatched entries, or <see langword="null" /> when none were read.</param>
-    private static void PopulateExtensionData(TypeMetadata metadata, object instance, Dictionary<string, FormatNode?>? entries)
+    private static void PopulateExtensionData(PropertyMetadata member, object instance, Dictionary<string, FormatNode?>? entries)
     {
-        if (entries is null || entries.Count == 0 || metadata.ExtensionData is not { } member)
+        if (entries is null || entries.Count == 0)
             return;
 
         if (member.CanSet)

@@ -5,8 +5,8 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
-using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Bodu.Text.Serialization;
 
@@ -37,8 +37,8 @@ internal sealed partial class PropertyMetadata
     /// <summary>The reflected field used to read and write the member value, or <see langword="null" /> when the member is a property.</summary>
     private readonly FieldInfo? _field;
 
-    /// <summary>The member reader and writer, typed as the member's type, built on a compiled reader that replaces per-call reflection invoke on the serialization hot paths.</summary>
-    private readonly Accessor _accessor;
+    /// <summary>The member reader and writer, typed as the member's type, built on a compiled reader that replaces per-call reflection invoke on the serialization hot paths; <see langword="null" /> until the member is first read from an instance.</summary>
+    private Accessor? _accessor;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PropertyMetadata" /> class.
@@ -87,9 +87,14 @@ internal sealed partial class PropertyMetadata
         IsRequired = isRequired;
         DefaultValue = defaultValue;
         DefaultTypeValue = PropertyType.IsValueType ? Activator.CreateInstance(PropertyType) : null;
-        _accessor = CreateAccessor();
         _binder = CreateBinder();
     }
+
+    /// <summary>
+    /// Gets the reflected member.
+    /// </summary>
+    /// <value>The <see cref="PropertyInfo" /> or <see cref="FieldInfo" />.</value>
+    internal MemberInfo Member => (MemberInfo?)_property ?? _field!;
 
     /// <summary>
     /// Gets the CLR name of the member.
@@ -216,7 +221,7 @@ internal sealed partial class PropertyMetadata
     /// <param name="target">The object to read from.</param>
     /// <returns>The member value.</returns>
     internal object? GetValue(object target) =>
-        _accessor.GetValue(target);
+        GetAccessor().GetValue(target);
 
     /// <summary>
     /// Writes the member of an instance as a key and its value, unless the format omits the value, passing a value-type
@@ -234,7 +239,7 @@ internal sealed partial class PropertyMetadata
     /// returns. Either way the caller then stops the write.
     /// </remarks>
     internal bool WriteMember(FormatWriter writer, object owner, FormatOptions options) =>
-        _accessor.WriteMember(this, writer, owner, options);
+        GetAccessor().WriteMember(this, writer, owner, options);
 
     /// <summary>
     /// Assigns the member value on the specified target.
@@ -242,42 +247,31 @@ internal sealed partial class PropertyMetadata
     /// <param name="target">The object to assign on.</param>
     /// <param name="value">The value to assign.</param>
     internal void SetValue(object target, object? value) =>
-        _binder.SetValue(target, value);
+        _binder.SetValue(this, target, value);
 
     /// <summary>
-    /// Compiles the member reader, typed as the member's type, and wraps it in the accessor of that type.
+    /// Gets the member reader and writer, compiling it the first time it is asked for.
     /// </summary>
     /// <returns>The accessor that reads and writes the member.</returns>
     /// <remarks>
-    /// Compiled expression trees access non-public accessors (the <see cref="IncludeAttribute" /> opt-in) without
-    /// visibility checks, matching reflection invoke, and fall back to the expression interpreter where runtime code
-    /// generation is unavailable.
+    /// Reading a document reads no member of the instances it makes, so a program that only reads never compiles one.
+    /// Two threads that ask for it at once may each compile it, and either serves.
     /// </remarks>
-    private Accessor CreateAccessor()
-    {
-        ParameterExpression target = Expression.Parameter(typeof(object), "target");
-        MemberExpression member = _property is not null
-            ? Expression.Property(TypedTarget(target), _property)
-            : Expression.Field(TypedTarget(target), _field!);
-
-        Delegate getter = Expression.Lambda(typeof(Func<,>).MakeGenericType(typeof(object), PropertyType), member, target).Compile();
-        return (Accessor)Activator.CreateInstance(typeof(Accessor<>).MakeGenericType(PropertyType), getter, Converter)!;
-    }
+    private Accessor GetAccessor() =>
+        _accessor ?? InitializeAccessor();
 
     /// <summary>
-    /// Produces the typed instance expression for the boxed target.
+    /// Compiles the member reader and writer and keeps it.
     /// </summary>
-    /// <param name="target">The boxed-target parameter.</param>
-    /// <returns>The typed instance expression.</returns>
-    /// <remarks>
-    /// A value-type target uses <see cref="Expression.Unbox" /> so member assignment mutates the caller's box in
-    /// place - the invariant the object converter's boxed assignment phase relies on - rather than a copied value.
-    /// </remarks>
-    private UnaryExpression TypedTarget(ParameterExpression target)
-    {
-        Type declaringType = (_property?.DeclaringType ?? _field!.DeclaringType)!;
-        return declaringType.IsValueType
-            ? Expression.Unbox(target, declaringType)
-            : Expression.Convert(target, declaringType);
-    }
+    /// <returns>The accessor that reads and writes the member.</returns>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Accessor InitializeAccessor() =>
+        _accessor = CreateAccessor();
+
+    /// <summary>
+    /// Creates the accessor of the member, closed over the member's type.
+    /// </summary>
+    /// <returns>The accessor that reads and writes the member.</returns>
+    private Accessor CreateAccessor() =>
+        (Accessor)Activator.CreateInstance(typeof(Accessor<>).MakeGenericType(PropertyType), this)!;
 }
