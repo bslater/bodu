@@ -412,7 +412,7 @@ README that lists its sources and what the rows found
 | Catalogue | Held to it | Libraries | Rows |
 | --- | --- | ---: | ---: |
 | `corpus/bencode/` | `Bodu.Text.Bencode` | 7 | 135 |
-| `corpus/toml/` | `Bodu.Text.Toml` | 12 projects, 17 files | 1,704 |
+| `corpus/toml/` | `Bodu.Text.Toml` | 12 projects, 17 files | 1,706 |
 | `corpus/yaml/` | `Bodu.Text.Yaml` | 9 | 1,505 |
 | `corpus/delimited/` | `Bodu.Text.Delimited` | 9 | 789 |
 | `corpus/dotenv/` | `Bodu.Text.DotEnv` | 8 | 506 |
@@ -703,7 +703,7 @@ public `TomlReaderState` for resumable reads), `TomlSerializer`, and the
 `TomlByteArrayHandling` / `TomlDecimalHandling`. It is validated in both
 profiles against the vendored **toml-test conformance corpus**, 266
 valid and 505 invalid cases (pinned in its `provenance.json`), and
-against 1,704 release-note fix rows from twelve TOML projects
+against 1,706 release-note fix rows from twelve TOML projects
 (`corpus/toml/`), last read on 2026-12-23.
 
 - **Feature-complete for the grammar.** The remaining work on it is to

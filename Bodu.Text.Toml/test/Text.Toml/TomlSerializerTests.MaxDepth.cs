@@ -95,12 +95,11 @@ public partial class TomlSerializerTests
     }
 
     /// <summary>
-    /// Verifies that tables defined through <c>[dotted.path]</c> header blocks are not bounded by
-    /// <see cref="TomlSerializerOptions.MaxDepth" /> on read, pinning the current reader behavior in which the limit
-    /// applies to value nesting (inline tables and arrays) rather than to header-defined table paths.
+    /// Verifies that tables defined through <c>[dotted.path]</c> headers can nest as deep as
+    /// <see cref="TomlSerializerOptions.MaxDepth" />.
     /// </summary>
     [TestMethod]
-    public void Deserialize_WhenHeaderTablePathExceedsMaxDepth_ShouldNotThrow()
+    public void Deserialize_WhenHeaderTablePathEqualsMaxDepth_ShouldSucceed()
     {
         var options = new TomlSerializerOptions { MaxDepth = 2 };
 
@@ -344,6 +343,40 @@ public partial class TomlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that inline tables whose keys are dotted are rejected once their tables together pass the ceiling, on a
+    /// small stack, rather than nesting by the length of a key at each level.
+    /// </summary>
+    /// <param name="levels">The number of inline tables, each with a key of 64 parts.</param>
+    [TestMethod]
+    [DataRow(2)]
+    [DataRow(20)]
+    [DataRow(64)]
+    public void Deserialize_WhenInlineTablesHaveLongDottedKeysOnConstrainedStack_ShouldThrowTomlFormatException(int levels)
+    {
+        string key = string.Join('.', Enumerable.Repeat("Child", TomlLimits.AbsoluteMaxDepth));
+        string toml = key + " = " + string.Concat(Enumerable.Repeat("{" + key + " = ", levels - 1)) + "{}" + new string('}', levels - 1) + "\n";
+
+        Exception? captured = RunOnConstrainedStack(() => TomlSerializer.Deserialize<RecursiveModel>(toml));
+
+        Assert.IsInstanceOfType<TomlFormatException>(captured);
+    }
+
+    /// <summary>
+    /// Verifies that a value that cannot be bound, as deep as the ceiling allows, is reported with its whole path on a
+    /// small stack, where throwing the exception again at each level would exhaust it.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenValueAtTheCeilingCannotBeBoundOnConstrainedStack_ShouldThrowTomlSerializationException()
+    {
+        string path = string.Join('.', Enumerable.Repeat("Child", TomlLimits.AbsoluteMaxDepth));
+
+        Exception? captured = RunOnConstrainedStack(() => TomlSerializer.Deserialize<RecursiveModel>(path + " = 1\n"));
+
+        Assert.IsInstanceOfType<TomlSerializationException>(captured);
+        Assert.AreEqual(path, ((TomlSerializationException)captured).Path);
+    }
+
+    /// <summary>
     /// Verifies that a <see cref="TomlSerializerOptions.MaxDepth" /> larger than the absolute ceiling is still accepted
     /// by the property, confirming the ceiling is enforced while parsing or writing rather than at configuration time.
     /// </summary>
@@ -365,7 +398,16 @@ public partial class TomlSerializerTests
     /// <param name="value">The value to serialize.</param>
     /// <param name="options">The serializer options.</param>
     /// <returns>The captured exception, or <see langword="null" /> when serialization completed.</returns>
-    private static Exception? SerializeOnConstrainedStack<T>(T value, TomlSerializerOptions options)
+    private static Exception? SerializeOnConstrainedStack<T>(T value, TomlSerializerOptions options) =>
+        RunOnConstrainedStack(() => TomlSerializer.Serialize(value, options));
+
+    /// <summary>
+    /// Runs <paramref name="function" /> on a deliberately constrained 256 KB thread stack, returning the exception it
+    /// threw, or <see langword="null" /> when it completed.
+    /// </summary>
+    /// <param name="function">The function to run.</param>
+    /// <returns>The captured exception, or <see langword="null" /> when the function completed.</returns>
+    private static Exception? RunOnConstrainedStack(Func<object?> function)
     {
         Exception? captured = null;
         var worker = new Thread(
@@ -373,7 +415,7 @@ public partial class TomlSerializerTests
             {
                 try
                 {
-                    _ = TomlSerializer.Serialize(value, options);
+                    _ = function();
                 }
                 catch (Exception ex)
                 {

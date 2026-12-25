@@ -270,7 +270,7 @@ version switch is judged against both versions with the one behavior it has.
 
 A bug one library has fixed is one another may still have, so the release notes of twelve TOML projects were read for
 their fixes: the five above other than Carbon.Toml, and seven for other languages. Each of the 1,070 fixes is recorded
-in `corpus/toml/fixes/` with the input that shows it, and each of the 1,118 inputs that Bodu can be given is a test. They
+in `corpus/toml/fixes/` with the input that shows it, and each of the 1,120 inputs that Bodu can be given is a test. They
 found the last three of the [defects below](#defects-found-on-the-way). `corpus/toml/README.md` lists the projects and
 says how each fix was classed.
 

@@ -51,7 +51,7 @@ public sealed partial class TomlReleaseNoteCorpusTests
             ("tomlet", 103, 1, 12, 0),
             ("tomli", 47, 6, 8, 0),
             ("tomllib", 0, 0, 2, 0),
-            ("tomlplusplus", 113, 5, 172, 0),
+            ("tomlplusplus", 115, 5, 172, 0),
             ("tomlyn", 128, 5, 32, 1),
             ("tommy", 64, 1, 5, 0),
         ];

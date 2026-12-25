@@ -66,12 +66,12 @@ release had the defect.
 
 | Class | Rows | Meaning |
 |---|---:|---|
-| `applies` | 1,185 | The row carries the fix's scenario and runs: Bodu must do what the fix established |
+| `applies` | 1,187 | The row carries the fix's scenario and runs: Bodu must do what the fix established |
 | `dialect` | 69 | The row runs, asserting Bodu's documented behaviour where it deliberately differs; `reason` cites the Bodu document or the TOML specification section |
 | `n/a` | 447 | The fix concerns an API Bodu does not have, the library's language or runtime, a platform, packaging, performance only, or exception message text; `reason` says which |
 | `unknown` | 3 | No scenario could be found; `reason` names what was read |
 
-That is 1,070 fix listings, 1,018 distinct fixes, in 1,704 rows.
+That is 1,070 fix listings, 1,018 distinct fixes, in 1,706 rows.
 
 | Library | Fixes | Rows | applies | dialect | n/a | unknown |
 |---|---:|---:|---:|---:|---:|---:|
@@ -91,8 +91,8 @@ That is 1,070 fix listings, 1,018 distinct fixes, in 1,704 rows.
 | nett | 48 | 79 | 67 | 3 | 9 | 0 |
 | tommy | 34 | 70 | 64 | 1 | 5 | 0 |
 | smol-toml | 35 | 67 | 52 | 4 | 11 | 0 |
-| tomlplusplus | 224 | 290 | 113 | 5 | 172 | 0 |
-| **Total** | **1,070** | **1,704** | **1,185** | **69** | **447** | **3** |
+| tomlplusplus | 224 | 292 | 115 | 5 | 172 | 0 |
+| **Total** | **1,070** | **1,706** | **1,187** | **69** | **447** | **3** |
 
 Some kinds of fix are classed the same way throughout:
 
@@ -171,12 +171,12 @@ and that each `unit` row names a test that exists.
 * Each row has a 10-second timeout, so a parser that loops forever fails rather than hangs, and the nesting rows
   (up to 10,001 levels) check that Bodu rejects deep input cleanly instead of overflowing the stack.
 
-Of the 1,704 rows, 1,118 run this way, and 136 are `unit` rows that describe a typed test. The `n/a` and `unknown`
+Of the 1,706 rows, 1,120 run this way, and 136 are `unit` rows that describe a typed test. The `n/a` and `unknown`
 rows run nothing but keep the record.
 
 ## What the catalogue found
 
-**All 1,118 runnable rows pass**, and so do the typed tests the 136 `unit` rows name. The first run against Bodu found
+**All 1,120 runnable rows pass**, and so do the typed tests the 136 `unit` rows name. The first run against Bodu found
 these defects, each fixed test first:
 
 - **#826 and #827** (fixed by #830). `[Include]` on a property with no public accessor was ignored (Tomlyn 2.4.0 #121),

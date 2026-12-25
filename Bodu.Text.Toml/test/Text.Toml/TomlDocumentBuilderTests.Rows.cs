@@ -32,17 +32,17 @@ public sealed partial class TomlDocumentBuilderTests
             static object[] Row(string name, string toml, string hash) => [new ValidKat<string, string>(name, toml, hash)];
 
             yield return Row("one-segment keys of every spelling", "a = 1\nb = 'x'\n\"c\" = 1.5\n'd' = true\n", "0811540011CE550C8A938F385262FC8F");
-            yield return Row("inline tables", "t = { a = 1, \"b\" = [1, { c = 2 }], d.e = 3, 'f' = {} }\n", "BD53089383DCC75D234A3EC1D35DB5CE");
-            yield return Row("arrays of containers and arrays of tables", "[t]\na = [[1, 2], [3], [], [{ x = 1 }]]\n[[aot]]\nx = 1\n[[aot]]\nx = 2\ny = [true, 'z']\n", "FA5D28E766A2716EF5A0ACDE4A994D93");
+            yield return Row("inline tables", "t = { a = 1, \"b\" = [1, { c = 2 }], d.e = 3, 'f' = {} }\n", "D4FB54C3B908F1BCCC7C20703B11BD26");
+            yield return Row("arrays of containers and arrays of tables", "[t]\na = [[1, 2], [3], [], [{ x = 1 }]]\n[[aot]]\nx = 1\n[[aot]]\nx = 2\ny = [true, 'z']\n", "AA123E15EF124C7EDE9861CCF5E49600");
             yield return Row("dotted keys and headers", "a.b.c = 1\na.d = 2\n[x.y]\nz = 1\n[x]\nw = 3\n", "6CE77258B9C78764B07E7D31924AD6AC");
-            yield return Row("keys spelled with escapes", "\"k\\u00e9\" = 1\nplain = 2\n\"q\" = { \"\\u0071\" = 3, r = 4 }\n", "251AA01E32B781F69A4638876A7ABE7A");
+            yield return Row("keys spelled with escapes", "\"k\\u00e9\" = 1\nplain = 2\n\"q\" = { \"\\u0071\" = 3, r = 4 }\n", "E483A1A973784CEACA7EB9B724513AEC");
             yield return Row(
                 "tables past the key index threshold",
                 string.Concat(Enumerable.Range(0, 34).Select(i => string.Create(CultureInfo.InvariantCulture, $"k{i} = {i}\n")))
                     + "[t]\n" + string.Concat(Enumerable.Range(0, 33).Select(i => string.Create(CultureInfo.InvariantCulture, $"'v{i}' = {{ w = {i} }}\n"))),
-                "CC643F6FCD52D7C55C2A1735BC81F362");
+                "2285DB9F5D149CA8730C60BBAD1386B4");
             yield return Row("scalars of every kind", "a = 2020-01-01T00:00:00Z\nb = 07:32:00.5\nc = 1979-05-27\nd = 1979-05-27T07:32:00\ne = -inf\nf = 0x1F\ng = \"\"\"\nml\"\"\"\n", "E12C817F0F027B8A617FB1F48F9050CF");
-            yield return Row("comments", "# comment\n[a] # c\nb = 1 # c\n[[c]]\n[[c]]\nd = [ # c\n  1, # c\n  2,\n]\n", "DF4EA232145B4B748926F15B39BABA06");
+            yield return Row("comments", "# comment\n[a] # c\nb = 1 # c\n[[c]]\n[[c]]\nd = [ # c\n  1, # c\n  2,\n]\n", "43AD36720B8F3CE3A40D3B56724B0121");
         }
     }
 
