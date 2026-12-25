@@ -74,6 +74,37 @@ public static class PerformanceAssert
     }
 
     /// <summary>
+    /// Asserts that an operation compiles no more methods than it may the first time it runs.
+    /// </summary>
+    /// <param name="maximum">The most methods the first run may compile.</param>
+    /// <param name="operation">
+    /// The operation, a static method, as <see cref="FirstUseMeter.CountCompiledMethods" /> requires.
+    /// </param>
+    /// <param name="library">
+    /// The assembly whose code the operation runs. When it was compiled without optimizations the test is inconclusive,
+    /// because an unoptimized build has other methods to compile.
+    /// </param>
+    /// <returns>The number compiled, which a test writes to its output so that its limit can be reviewed.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="operation" /> or <paramref name="library" /> is <see langword="null" />.
+    /// </exception>
+    /// <exception cref="ArgumentException"><paramref name="operation" /> is not a static method.</exception>
+    /// <exception cref="AssertInconclusiveException">
+    /// <paramref name="library" /> was compiled without optimizations.
+    /// </exception>
+    /// <exception cref="AssertFailedException">The first run compiles more methods than it may.</exception>
+    public static int FirstUseCompilesAtMost(int maximum, Action operation, Assembly library)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(library);
+        OptimizedCode.Require(library);
+
+        int compiled = FirstUseMeter.CountCompiledMethods(operation);
+        Assert.IsLessThanOrEqualTo(maximum, compiled, "The first use compiles more methods than its budget allows.");
+        return compiled;
+    }
+
+    /// <summary>
     /// Determines whether a measurement is within a budget.
     /// </summary>
     /// <param name="budget">The budget.</param>

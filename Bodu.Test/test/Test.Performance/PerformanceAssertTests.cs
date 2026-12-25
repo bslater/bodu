@@ -120,4 +120,34 @@ public sealed class PerformanceAssertTests
         Assert.AreEqual("budget", budget.ParamName);
         Assert.AreEqual("library", library.ParamName);
     }
+
+    /// <summary>
+    /// Verifies that an operation whose first run compiles no more methods than it may passes, and that the number
+    /// compiled is returned.
+    /// </summary>
+    [TestMethod]
+    public void FirstUseCompilesAtMost_WhenOperationMeetsItsLimit_ShouldReturnTheNumberCompiled()
+    {
+        int compiled = PerformanceAssert.FirstUseCompilesAtMost(1_000, CreateCatalog, typeof(object).Assembly);
+
+        Assert.IsGreaterThan(1, compiled);
+    }
+
+    /// <summary>
+    /// Verifies that an operation whose first run compiles more methods than it may fails the test.
+    /// </summary>
+    [TestMethod]
+    public void FirstUseCompilesAtMost_WhenOperationIsOverItsLimit_ShouldFail()
+    {
+        _ = Assert.ThrowsExactly<AssertFailedException>(() =>
+        {
+            _ = PerformanceAssert.FirstUseCompilesAtMost(1, CreateCatalog, typeof(object).Assembly);
+        });
+    }
+
+    /// <summary>
+    /// Creates a small catalog, which needs its constructors and setters compiled.
+    /// </summary>
+    private static void CreateCatalog() =>
+        _ = PerformanceCatalog.Create(1);
 }
