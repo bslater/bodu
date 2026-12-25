@@ -103,10 +103,8 @@ internal sealed partial class ObjectConverter<T>
                     else
                         property.ReadValue(ref reader, options, buffer);
                 }
-                catch (TomlSerializationException ex)
+                catch (TomlSerializationException ex) when (reader.LocateFailure(ex, name ?? reader.GetKeyString(nameRow)))
                 {
-                    ex.Path = TomlSerializationException.CombinePath(name ?? reader.GetKeyString(nameRow), ex.Path);
-                    reader.StampPosition(ex);
                     throw;
                 }
 

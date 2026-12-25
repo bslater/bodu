@@ -156,4 +156,22 @@ public sealed class YamlSerializationException
 
         return childPath[0] == '[' ? segment + childPath : segment + "." + childPath;
     }
+
+    /// <summary>
+    /// Prepends the segment of a container to the member path as the exception passes the container.
+    /// </summary>
+    /// <param name="segment">The key or index, of the form <c>[i]</c>, of the value inside the container.</param>
+    /// <returns>
+    /// Always <see langword="false" />, so that an exception filter that calls this method handles nothing.
+    /// </returns>
+    /// <remarks>
+    /// Each container calls this from an exception filter rather than catching the exception and throwing it again. The
+    /// frames of every level stay on the stack while a rethrow is dispatched, so a failure near the depth limit would
+    /// need several times the stack that reading the document does, whereas filters all run in one pass over it.
+    /// </remarks>
+    internal bool PrependPath(string segment)
+    {
+        Path = CombinePath(segment, Path);
+        return false;
+    }
 }

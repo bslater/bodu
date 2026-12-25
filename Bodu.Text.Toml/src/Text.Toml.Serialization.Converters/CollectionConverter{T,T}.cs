@@ -59,10 +59,8 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
             {
                 items.Add(_elementConverter.Read(ref reader, options));
             }
-            catch (TomlSerializationException ex)
+            catch (TomlSerializationException ex) when (reader.LocateFailure(ex, "[" + index.ToString(CultureInfo.InvariantCulture) + "]"))
             {
-                ex.Path = TomlSerializationException.CombinePath("[" + index.ToString(CultureInfo.InvariantCulture) + "]", ex.Path);
-                reader.StampPosition(ex);
                 throw;
             }
 
@@ -93,10 +91,8 @@ internal sealed partial class CollectionConverter<[DynamicallyAccessedMembers(Dy
             {
                 element = _elementConverter.Read(ref reader, options);
             }
-            catch (TomlSerializationException ex)
+            catch (TomlSerializationException ex) when (reader.LocateFailure(ex, "[" + index.ToString(CultureInfo.InvariantCulture) + "]"))
             {
-                ex.Path = TomlSerializationException.CombinePath("[" + index.ToString(CultureInfo.InvariantCulture) + "]", ex.Path);
-                reader.StampPosition(ex);
                 throw;
             }
 
