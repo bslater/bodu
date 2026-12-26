@@ -609,7 +609,7 @@ public sealed partial class TomlReleaseNoteCorpusTests
     private static byte[] Rewrite(byte[] toml, RowOptions options)
     {
         if (options.PreserveComments)
-            return TomlNode.Parse(toml, new TomlNodeOptions { PreserveComments = true })!.ToUtf8Bytes();
+            return TomlNode.Parse(toml, new TomlNodeOptions { SpecVersion = options.SpecVersion, PreserveComments = true })!.ToUtf8Bytes();
 
         using var document = TomlDocument.Parse(toml, options.ToDocumentOptions());
 

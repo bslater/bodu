@@ -20,7 +20,7 @@ This guide lists every member of every such struct with its default, and shows t
 | <xref:Bodu.Text.Yaml.Writer.YamlWriterOptions> | `Utf8YamlWriter(output, options)` | `IndentSize`, `MaxDepth`, `NewLine` |
 | <xref:Bodu.Text.Bencode.Nodes.BencodeNodeOptions> | `BencodeNode.Parse(data, options[, documentOptions])`, `new BencodeObject(options)` | `PropertyNameCaseInsensitive` |
 | <xref:Bodu.Text.Bencode.Document.BencodeDocumentOptions> | `BencodeDocument.Parse(data, options)` | `MaxDepth`, `AllowUnsortedKeys`, `AllowDuplicateKeys` |
-| <xref:Bodu.Text.Toml.Nodes.TomlNodeOptions> | `TomlNode.Parse(utf8, options)`, `new TomlObject(options)` | `PropertyNameCaseInsensitive` |
+| <xref:Bodu.Text.Toml.Nodes.TomlNodeOptions> | `TomlNode.Parse(utf8, options)`, `new TomlObject(options)` | `SpecVersion`, `PropertyNameCaseInsensitive`, `PreserveComments` |
 | <xref:Bodu.Text.Toml.Document.TomlDocumentOptions> | `TomlDocument.Parse(text, options)` | `SpecVersion`, `MaxDepth` |
 | <xref:Bodu.Text.Yaml.Document.YamlDocumentOptions> | `YamlDocument.Parse(text, options)`, `ParseAllDocuments(text, options)` | `SpecVersion`, `DuplicateKeyBehavior`, `MergeKeyBehavior`, `MaxDepth` |
 | <xref:Bodu.Text.Ini.IniDocumentOptions> | `IniNode.Parse(utf8, readerOptions, documentOptions)`, `IniDocument.Parse(…)`, `new IniDocumentReader(…)` | `DuplicateSectionBehavior`, `DuplicateKeyBehavior` |
@@ -277,7 +277,8 @@ long viaNode = BencodeNode.Parse("d1:bi1e1:ai2ee"u8, default, new BencodeDocumen
 | Struct | Member | Default | Effect |
 |---|---|---|---|
 | `TomlNodeOptions` | `PropertyNameCaseInsensitive` | `false` | Key lookups on the `TomlObject` ignore case. `TomlNode.Parse` throws `TomlFormatException` at the second of two keys in one table that differ only in case, since the table cannot hold both. |
-| `TomlDocumentOptions` | `SpecVersion` | `V1_0` | Parse under TOML v1.0.0 or v1.1.0 (v1.1.0 adds multi-line inline tables, trailing commas, and second-precision omission). |
+| `TomlNodeOptions` | `PreserveComments` | `false` | `TomlNode.Parse` keeps the document's comments with the nodes they belong to, and a write puts them back. |
+| `TomlNodeOptions`, `TomlDocumentOptions` | `SpecVersion` | `V1_0` | Parse under TOML v1.0.0 or v1.1.0 (v1.1.0 adds multi-line inline tables, trailing commas, and second-precision omission). |
 | `TomlDocumentOptions` | `MaxDepth` | `0` → 64 | Deepest nesting the parser accepts; exceeding it throws `TomlFormatException`. |
 
 ```csharp
@@ -296,6 +297,8 @@ TomlDocument.Parse("x = {\n a = 1\n}", new TomlDocumentOptions { SpecVersion = T
 // → throws TomlFormatException: Expected a key.
 using TomlDocument d = TomlDocument.Parse("x = {\n a = 1\n}", new TomlDocumentOptions { SpecVersion = TomlSpecVersion.V1_1 });
 long inner = d.RootElement.GetProperty("x").GetProperty("a").GetInt64();   // 1
+TomlNode n = TomlNode.Parse("x = {\n a = 1\n}"u8, new TomlNodeOptions { SpecVersion = TomlSpecVersion.V1_1 })!;
+string normalized = n.ToString();   // [x]\na = 1 - valid under both versions
 ```
 
 <xref:Bodu.Text.Toml.Reader.TomlReaderOptions> carries the same `SpecVersion` / `MaxDepth` pair for the token reader; `TomlSerializerOptions` exposes both plus `PropertyNameCaseInsensitive`.

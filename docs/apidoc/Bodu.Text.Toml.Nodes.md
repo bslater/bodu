@@ -14,7 +14,7 @@ uid: Bodu.Text.Toml.Nodes
 - <xref:Bodu.Text.Toml.Nodes.TomlObject> - a table node keyed by string, with `Add` / `Remove` / `TryGetValue` and an indexer.
 - <xref:Bodu.Text.Toml.Nodes.TomlArray> - an array node implementing `IList<TomlNode?>`.
 - <xref:Bodu.Text.Toml.Nodes.TomlValue> - a scalar leaf (string, integer, float, boolean, or one of the four date-time kinds), created via `Create` and read via `GetValue<T>` / `TryGetValue<T>`.
-- <xref:Bodu.Text.Toml.Nodes.TomlNodeOptions> - parsing options for `Parse`.
+- <xref:Bodu.Text.Toml.Nodes.TomlNodeOptions> - `SpecVersion` and `PreserveComments`, for `Parse`, and `PropertyNameCaseInsensitive`.
 
 ## Example
 

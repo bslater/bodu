@@ -137,7 +137,7 @@ the field (`"a\\nb"` in the CSV is the JSON string `a\nb`).
 
 | Option | Maps to | Values |
 |---|---|---|
-| `SpecVersion` | `TomlReaderOptions.SpecVersion` and `TomlDocumentOptions.SpecVersion` | `V1_0` (Bodu's default, used when the option is absent) or `V1_1` |
+| `SpecVersion` | `TomlReaderOptions.SpecVersion`, `TomlDocumentOptions.SpecVersion` and, with `PreserveComments`, `TomlNodeOptions.SpecVersion` | `V1_0` (Bodu's default, used when the option is absent) or `V1_1` |
 | `PreserveComments` | `TomlNodeOptions.PreserveComments`; `roundtrip` rows only | `True`, or absent |
 | `MaxDepth` | the reader, document and writer `MaxDepth` | an integer; no row needs it today |
 

@@ -288,15 +288,19 @@ public abstract class TomlNode
         Parse(utf8Toml, default);
 
     /// <summary>
-    /// Parses a single TOML document into a node tree, using the supplied options for every table created while
-    /// parsing.
+    /// Parses a single TOML document into a node tree, using the supplied options for the parse and for every table it
+    /// creates.
     /// </summary>
     /// <param name="utf8Toml">The UTF-8 TOML source bytes.</param>
-    /// <param name="options">The node options controlling property-name case sensitivity.</param>
+    /// <param name="options">
+    /// The options, which select the TOML version to parse, whether property names ignore case, and whether comments
+    /// are kept.
+    /// </param>
     /// <returns>The root node of the parsed tree, which is always a <see cref="TomlObject" />.</returns>
     /// <exception cref="TomlFormatException">
-    /// Thrown when <paramref name="utf8Toml" /> is not a valid TOML document, or when <paramref name="options" />
-    /// selects case-insensitive lookups and a table holds two keys that differ only in case.
+    /// Thrown when <paramref name="utf8Toml" /> is not a valid document of the TOML version
+    /// <see cref="TomlNodeOptions.SpecVersion" /> selects, or when <paramref name="options" /> selects case-insensitive
+    /// lookups and a table holds two keys that differ only in case.
     /// </exception>
     /// <remarks>
     /// Every <see cref="TomlObject" /> materialized while parsing adopts the comparison selected by
@@ -310,7 +314,8 @@ public abstract class TomlNode
         // A case-insensitive parse records where each key starts, so a collision is reported at the second key. The
         // reader walks the parse's pooled buffers in place, and the tree it builds holds none of them, so they go back
         // to the pools when the tree is built, or when building it fails.
-        var reader = new TomlDocumentReader(utf8Toml, default, recordKeyOffsets: options.PropertyNameCaseInsensitive, pooled: true, recordComments: options.PreserveComments);
+        var readerOptions = new TomlReaderOptions { SpecVersion = options.SpecVersion };
+        var reader = new TomlDocumentReader(utf8Toml, readerOptions, recordKeyOffsets: options.PropertyNameCaseInsensitive, pooled: true, recordComments: options.PreserveComments);
         TomlNode?[]? nodes = null;
         try
         {

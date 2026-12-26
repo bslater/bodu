@@ -86,6 +86,35 @@ public sealed partial class TomlNodeTests
     }
 
     /// <summary>
+    /// Gets TOML v1.1.0 documents with comments inside an inline table, with the text their node trees write.
+    /// </summary>
+    /// <returns>One row per place.</returns>
+    public static IEnumerable<object[]> GetCommentedV11Documents()
+    {
+        yield return [new ValidKat<string, string>("in an inline table, which is written as a section", "t = { # one\n  # two\n  k = 1, # three\n  # four\n} # five\n", "[t] # five\n# one\n# two\nk = 1 # three\n# four\n")];
+        yield return [new ValidKat<string, string>("in an inline table in an array", "a = [1, { # one\n  k = 2, # two\n  # three\n}]\n", "a = [\n    1,\n    # one\n    # two\n    # three\n    { k = 2 },\n]\n")];
+        yield return [new ValidKat<string, string>("in an empty inline table", "t = {\n  # one\n}\n", "[t]\n# one\n")];
+        yield return [new ValidKat<string, string>("in an inline table in an inline table", "t = {\n  # one\n  u = { # two\n    k = 1 # three\n  }\n}\n", "[t]\n\n# one\n[t.u]\n# two\nk = 1 # three\n")];
+    }
+
+    /// <summary>
+    /// Verifies that a parse under TOML v1.1.0, whose inline tables can hold comments, gives a tree that writes every
+    /// comment back, and that the document it writes is written back unchanged.
+    /// </summary>
+    /// <param name="kat">The document and the text its tree writes.</param>
+    [TestMethod]
+    [DynamicData(nameof(GetCommentedV11Documents), DynamicDataDisplayName = nameof(KatDisplayName.GetDisplayName), DynamicDataDisplayNameDeclaringType = typeof(KatDisplayName))]
+    public void Parse_WhenCommentsArePreserved_ForV11_ShouldWriteThemBackInPlace(ValidKat<string, string> kat)
+    {
+        ArgumentNullException.ThrowIfNull(kat);
+
+        var options = new TomlNodeOptions { SpecVersion = TomlSpecVersion.V1_1, PreserveComments = true };
+
+        Assert.AreEqual(kat.Expected, TomlNode.Parse(Encoding.UTF8.GetBytes(kat.Input), options)!.ToString());
+        Assert.AreEqual(kat.Expected, ParseWithComments(kat.Expected).ToString(), "The document written is not written back unchanged.");
+    }
+
+    /// <summary>
     /// Verifies that a parse with the default options drops every comment and reads the same values.
     /// </summary>
     /// <param name="kat">The document.</param>

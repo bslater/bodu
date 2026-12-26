@@ -550,11 +550,12 @@ public sealed partial class Utf8TomlWriterTests
     /// Reads the comments of a document.
     /// </summary>
     /// <param name="document">The document.</param>
+    /// <param name="version">The TOML version of the document.</param>
     /// <returns>The text of each comment, in order.</returns>
-    internal static List<string> ReadComments(byte[] document)
+    internal static List<string> ReadComments(byte[] document, TomlSpecVersion version = TomlSpecVersion.V1_0)
     {
         List<string> comments = [];
-        var reader = new Utf8TomlReader(document);
+        var reader = new Utf8TomlReader(document, new TomlReaderOptions { SpecVersion = version });
         while (reader.Read())
         {
             if (reader.TokenType == TomlTokenType.Comment)

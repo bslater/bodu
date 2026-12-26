@@ -42,6 +42,6 @@ public sealed partial class TomlReleaseNoteCorpusTests
         Assert.AreEqual(first, second, $"{fix} wrote {CorpusEscapes.Encode(written)}.");
 
         if (options.PreserveComments)
-            CollectionAssert.AreEquivalent(Utf8TomlWriterTests.ReadComments(input), Utf8TomlWriterTests.ReadComments(written), $"{fix} wrote {CorpusEscapes.Encode(written)}.");
+            CollectionAssert.AreEquivalent(Utf8TomlWriterTests.ReadComments(input, options.SpecVersion), Utf8TomlWriterTests.ReadComments(written), $"{fix} wrote {CorpusEscapes.Encode(written)}.");
     }
 }

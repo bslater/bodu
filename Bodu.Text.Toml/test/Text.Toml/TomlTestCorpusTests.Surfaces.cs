@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------------------------------------------
 // <copyright file="TomlTestCorpusTests.Surfaces.cs" company="Bodu Pty. Ltd.">
 // Copyright (c) Bodu Pty. Ltd. All rights reserved.
 // </copyright>
@@ -65,6 +65,28 @@ public sealed partial class TomlTestCorpusTests
         AssertNodeRoundTrip(kat);
 
     /// <summary>
+    /// Verifies that every document the corpus lists as invalid under v1.0.0 is refused by
+    /// <see cref="TomlNode.Parse(ReadOnlySpan{byte}, TomlNodeOptions)" /> with <see cref="TomlFormatException" />.
+    /// </summary>
+    /// <param name="kat">The corpus case under test.</param>
+    [TestMethod]
+    [DynamicData(nameof(InvalidCasesV10), DynamicDataDisplayName = nameof(KatDisplayName.GetDisplayName), DynamicDataDisplayNameDeclaringType = typeof(KatDisplayName))]
+    [TestCategory("Regression")]
+    public void Parse_WhenCorpusDocumentIsInvalid_ForNodeV10_ShouldThrowTomlFormatException(CorpusKat kat) =>
+        AssertNodeRejects(kat);
+
+    /// <summary>
+    /// Verifies that every document the corpus lists as invalid under v1.1.0 is refused by
+    /// <see cref="TomlNode.Parse(ReadOnlySpan{byte}, TomlNodeOptions)" /> with <see cref="TomlFormatException" />.
+    /// </summary>
+    /// <param name="kat">The corpus case under test.</param>
+    [TestMethod]
+    [DynamicData(nameof(InvalidCasesV11), DynamicDataDisplayName = nameof(KatDisplayName.GetDisplayName), DynamicDataDisplayNameDeclaringType = typeof(KatDisplayName))]
+    [TestCategory("Regression")]
+    public void Parse_WhenCorpusDocumentIsInvalid_ForNodeV11_ShouldThrowTomlFormatException(CorpusKat kat) =>
+        AssertNodeRejects(kat);
+
+    /// <summary>
     /// Asserts that a valid corpus document parses through <see cref="TomlDocument.Parse(ReadOnlySpan{byte}, TomlDocumentOptions)" />.
     /// </summary>
     /// <param name="kat">The corpus case under test.</param>
@@ -107,10 +129,23 @@ public sealed partial class TomlTestCorpusTests
     /// <param name="toml">The UTF-8 TOML bytes.</param>
     /// <param name="version">The specification profile to parse under.</param>
     /// <returns>The root node.</returns>
-    private static TomlNode ParseNode(byte[] toml, TomlSpecVersion version)
+    private static TomlNode ParseNode(byte[] toml, TomlSpecVersion version) =>
+        TomlNode.Parse(toml, new TomlNodeOptions { SpecVersion = version })!;
+
+    /// <summary>
+    /// Asserts that a malformed corpus document is refused by the mutable node tree, with and without its comments.
+    /// </summary>
+    /// <param name="kat">The corpus case under test.</param>
+    private static void AssertNodeRejects(CorpusKat kat)
     {
-        var reader = new TomlDocumentReader(toml, new TomlReaderOptions { SpecVersion = version });
-        Assert.IsTrue(reader.Read(), "The document produced no tokens.");
-        return TomlNode.ReadFrom(ref reader, default);
+        byte[] toml = File.ReadAllBytes(Path.Combine(CorpusRoot, kat.RelativePath));
+
+        foreach (bool preserveComments in new[] { false, true })
+        {
+            _ = Assert.ThrowsExactly<TomlFormatException>(() =>
+            {
+                _ = TomlNode.Parse(toml, new TomlNodeOptions { SpecVersion = kat.SpecVersion, PreserveComments = preserveComments });
+            });
+        }
     }
 }

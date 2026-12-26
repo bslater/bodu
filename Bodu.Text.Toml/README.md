@@ -24,7 +24,7 @@ The public surface follows the same `System.Text.Json`-shaped architecture as th
 | `Utf8TomlReader` (+ `TomlReaderOptions`) | `Bodu.Text.Toml.Reader` | Forward-only, allocation-free `ref struct` token reader. |
 | `Utf8TomlWriter` (+ `TomlWriterOptions`) | `Bodu.Text.Toml.Writer` | Forward-only `ref struct` token writer. |
 | `TomlDocument` / `TomlElement` / `TomlProperty` | `Bodu.Text.Toml.Document` | Read-only, low-allocation document object model. |
-| `TomlNode` / `TomlObject` / `TomlArray` / `TomlValue` | `Bodu.Text.Toml.Nodes` | Mutable document object model: parse, edit, write back. `TomlNodeOptions.PreserveComments` keeps the document's comments, which a program can read, add and change. |
+| `TomlNode` / `TomlObject` / `TomlArray` / `TomlValue` | `Bodu.Text.Toml.Nodes` | Mutable document object model: parse, edit, write back. `TomlNodeOptions.SpecVersion` selects the TOML version to parse, and `TomlNodeOptions.PreserveComments` keeps the document's comments, which a program can read, add and change. |
 | `TomlConverter<T>` / `TomlConverterFactory`, `TomlStringEnumConverter` (+ generic) / `TomlNumberEnumConverter<TEnum>` | `Bodu.Text.Toml.Serialization` | Custom converters, converter factories, and the public enum converters; the per-member attribute family is the shared `Bodu.Text.Serialization` set (`[PropertyName]` / `[Ignore]` / `[Converter]` / …). |
 
 ```csharp

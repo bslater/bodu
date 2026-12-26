@@ -16,6 +16,16 @@ namespace Bodu.Text.Toml.Nodes;
 public struct TomlNodeOptions
 {
     /// <summary>
+    /// Gets or sets the version of the TOML specification a parse enforces.
+    /// </summary>
+    /// <value>The specification version; the default is <see cref="TomlSpecVersion.V1_0" />.</value>
+    /// <remarks>
+    /// The option affects <see cref="TomlNode.Parse(ReadOnlySpan{byte}, TomlNodeOptions)" /> alone. What a node writes
+    /// is valid under every version.
+    /// </remarks>
+    public TomlSpecVersion SpecVersion { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether <see cref="TomlObject" /> property-name lookups ignore case.
     /// </summary>
     /// <value>
