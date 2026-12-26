@@ -18,8 +18,8 @@ slower?
   times as long as CsToml. It now takes about two thirds of CsToml's time, and about the same time for a document of
   1 KB.
 - **Fewer features, mostly around tooling and layout.** There is no source generator for trimmed or NativeAOT
-  applications, the layout of the output cannot be chosen, and `TomlNode.Parse` cannot read TOML 1.1. The full list is
-  under [Where Bodu is behind](#where-bodu-is-behind).
+  applications, and the layout of the output cannot be chosen. The full list is under
+  [Where Bodu is behind](#where-bodu-is-behind).
 - **Ahead on comments, where it was last.** Bodu lost every comment when a file was read, changed and written back. It
   now keeps all 14 of 14 in place when asked to, and a program can read, add and change them. CsToml keeps 6 and gives
   no access to them. Only Tomlyn's syntax tree, which is not a document model, keeps as many. See
@@ -373,8 +373,8 @@ Tommy has no object mapper.
 | Required members, extension data, callbacks | yes | yes | no | no | no |
 | Unknown keys can be rejected | yes | no | callback | no | no |
 | Comments from attributes | no | no | yes | yes | no |
-| Immutable and frozen collections † | no | immutable lists and sets | no | no | yes |
-| `ISet<T>` / `IReadOnlySet<T>` † | no / no | yes / no | no / no | no / no | yes / yes |
+| Immutable and frozen collections † | yes | immutable lists and sets | no | no | yes |
+| `ISet<T>` / `IReadOnlySet<T>` † | yes / yes | yes / no | no / no | no / no | yes / yes |
 | `DateOnly`, `TimeOnly` † | yes | yes | no | no | yes |
 | `Queue<T>`, `Stack<T>`, `ConcurrentBag<T>` † | yes | no | no | no | yes |
 | Dictionaries with integer keys † | yes | no | no | yes | yes |
@@ -389,18 +389,18 @@ In a suggested order, by how many of the other libraries have the feature and ho
    trimmed or NativeAOT application cannot map objects without warnings. Tomlyn and CsToml can.
 2. **No control over layout.** `TomlWriterOptions` holds only a depth limit. The others offer some of: inline or header
    tables, multi-line arrays, literal strings, hexadecimal integers, indentation.
-3. **`TomlNode.Parse` reads TOML 1.0 only.** `TomlNodeOptions` has no version, although `TomlDocument`, the reader and
-   the serializer all accept 1.1. `TomlSerializer.Deserialize<TomlNode>` with `SpecVersion = V1_1` is the way round it.
-4. **Collection types.** `ISet<T>`, `IReadOnlySet<T>`, and the immutable and frozen collections cannot be read, and are
-   written wrongly ([#1427](https://github.com/bslater/bodu/issues/1427)). CsToml reads them all.
-5. **Only the first error is reported.** Tommy, CsToml and Tomlyn's syntax tree report every error in a document, which
+3. **Only the first error is reported.** Tommy, CsToml and Tomlyn's syntax tree report every error in a document, which
    matters to an editor or a linter.
-6. **Polymorphism needs a custom converter.** Tomlyn has attributes and runtime mappings for it.
-7. **Comments from attributes.** Nett and Tomlet write a comment that an attribute on a member gives. Bodu's serializer
+4. **Polymorphism needs a custom converter.** Tomlyn has attributes and runtime mappings for it.
+5. **Comments from attributes.** Nett and Tomlet write a comment that an attribute on a member gives. Bodu's serializer
    writes none.
-8. **Smaller things Tomlyn has:** `Type` overloads, `TryDeserialize`, `TextReader` input, writing to a stream without
+6. **Smaller things Tomlyn has:** `Type` overloads, `TryDeserialize`, `TextReader` input, writing to a stream without
    `async`, a policy for dictionary keys, reuse of System.Text.Json attributes, and a depth limit above 64.
-9. **No netstandard2.0 build.** Tomlyn, Nett, Tomlet and Tommy all run on .NET Framework.
+7. **No netstandard2.0 build.** Tomlyn, Nett, Tomlet and Tommy all run on .NET Framework.
+
+Two gaps that this list held have been closed since the comparison was made: `TomlNode.Parse` reads TOML 1.1 through
+`TomlNodeOptions.SpecVersion`, and the serializer reads and writes `ISet<T>`, `IReadOnlySet<T>` and the immutable, frozen
+and read-only collections. Neither made an existing operation slower or allocate more.
 
 ### Speed
 
@@ -458,8 +458,8 @@ Before and after on .NET 10, three passes each in the same session, with the fig
   time and memory of `TomlNode`.
 - **Held there by tests:** `TomlPerformanceTests` fails when one of these operations takes a larger multiple of what
   System.Text.Json needs for the same model, or allocates more, than its budget allows. CI runs it on both frameworks,
-  and `YamlPerformanceTests` does the same for `Bodu.Text.Yaml`. Both also limit the number of methods that the first
-  call compiles, which does not vary with the load on the machine as its time does.
+  and `YamlPerformanceTests` and `BencodePerformanceTests` do the same for the other two formats. All three also limit
+  the number of methods that the first call compiles, which does not vary with the load on the machine as its time does.
 
 ### Defects found on the way
 
@@ -473,8 +473,10 @@ Before and after on .NET 10, three passes each in the same session, with the fig
   for its offset threw `ArgumentOutOfRangeException` rather than `TomlSerializationException`.
 - Nesting past the depth limit, fixed: a document that mixed dotted keys with inline tables could pass the limit of 64
   and overflow the stack.
-- [#1427](https://github.com/bslater/bodu/issues/1427): an immutable or read-only collection that cannot be read is
-  written without an error, as a table of the collection's own properties.
+- [#1427](https://github.com/bslater/bodu/issues/1427), fixed: an immutable or read-only collection could not be read,
+  and was written without an error, as a table of the collection's own properties.
+- [#1428](https://github.com/bslater/bodu/issues/1428): a collection of its own type, such as `class Tree : List<Tree>`,
+  overflows the stack in the TOML, YAML and Bencode serializers.
 
 ## Where Bodu is ahead
 

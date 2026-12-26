@@ -5,10 +5,12 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
+using System.Collections.Immutable;
 using System.Text;
 using Bodu.Test;
 using Bodu.Test.Kat;
 using Bodu.Test.Performance;
+using Bodu.Test.Serialization;
 using Bodu.Text.Toml.Document;
 using Bodu.Text.Toml.Nodes;
 using Bodu.Text.Toml.Reader;
@@ -57,6 +59,14 @@ public sealed class TomlPerformanceTests
             yield return [new PerformanceBudget("write a node tree", () => node.WriteTo(NewWriter(output)), json.WriteNode, 1.8, 5_600)];
             yield return [new PerformanceBudget("write a node tree with its comments", () => commentedNode.WriteTo(NewWriter(output)), json.WriteNode, 4.8, 25_600)];
             yield return [new PerformanceBudget("serialize", () => Serialize(output, catalog), json.Serialize, 1.4, 0)];
+
+            // The array is wrapped, not copied: a copy would take another 8,000 bytes.
+            var numbers = new MemberOf<ImmutableArray<int>> { Value = [.. Enumerable.Range(0, 2_000)] };
+            var jsonNumbers = new JsonReference<MemberOf<ImmutableArray<int>>>(numbers);
+            Serialize(output, numbers);
+            byte[] numbersData = output.WrittenSpan.ToArray();
+            yield return [new PerformanceBudget("deserialize an immutable array", () => _ = TomlSerializer.Deserialize<MemberOf<ImmutableArray<int>>>(numbersData), jsonNumbers.Deserialize, 2.0, 8_200)];
+            yield return [new PerformanceBudget("serialize an immutable array", () => Serialize(output, numbers), jsonNumbers.Serialize, 1.7, 0)];
         }
     }
 
@@ -174,13 +184,14 @@ public sealed class TomlPerformanceTests
     }
 
     /// <summary>
-    /// Serializes the catalog to an emptied destination.
+    /// Serializes a model to an emptied destination.
     /// </summary>
+    /// <typeparam name="T">The type of the model.</typeparam>
     /// <param name="output">The destination.</param>
-    /// <param name="catalog">The catalog.</param>
-    private static void Serialize(ArrayBufferWriter<byte> output, PerformanceCatalog catalog)
+    /// <param name="model">The model.</param>
+    private static void Serialize<T>(ArrayBufferWriter<byte> output, T model)
     {
         output.ResetWrittenCount();
-        TomlSerializer.Serialize(output, catalog);
+        TomlSerializer.Serialize(output, model);
     }
 }

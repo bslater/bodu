@@ -728,10 +728,17 @@ against 1,706 release-note fix rows from twelve TOML projects
   them. It keeps all 14 of the comparison's comments in place, where
   CsToml keeps 6. The read-only document model and the serializer carry
   none; comments from attributes on a model are open.
-- **Performance budgets.** `TomlPerformanceTests` and
-  `YamlPerformanceTests` time each operation against System.Text.Json
-  doing the same to the same model and bound what it allocates, through
-  `Bodu.Test.Performance`, which any library can use.
+- **Performance budgets.** `TomlPerformanceTests`,
+  `YamlPerformanceTests` and `BencodePerformanceTests` time each
+  operation against System.Text.Json doing the same to the same model
+  and bound what it allocates, through `Bodu.Test.Performance`, which
+  any library can use.
+- **Immutable, frozen and read-only collections.** The TOML, YAML and
+  Bencode serializers read and write them, and the set interfaces, and
+  write any other type that enumerates and cannot be filled as its
+  elements rather than a table of its properties (#1427).
+- **TOML 1.1 node trees.** `TomlNode.Parse` reads either version of the
+  language, through `TomlNodeOptions.SpecVersion`.
 - **Enum and integer conversion is stricter (1.3.0).** An integer that
   does not fit its enum or integer member is a serialization error
   rather than a narrowed value, and a string enum converter created with

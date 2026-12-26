@@ -5,10 +5,12 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
+using System.Collections.Immutable;
 using System.Text;
 using Bodu.Test;
 using Bodu.Test.Kat;
 using Bodu.Test.Performance;
+using Bodu.Test.Serialization;
 using Bodu.Text.Yaml.Document;
 using Bodu.Text.Yaml.Nodes;
 using Bodu.Text.Yaml.Reader;
@@ -50,6 +52,14 @@ public sealed class YamlPerformanceTests
             yield return [new PerformanceBudget("write a document", () => document.RootElement.WriteTo(NewWriter(output)), json.WriteDocument, 5.3, 68_000)];
             yield return [new PerformanceBudget("write a node tree", () => node.WriteTo(NewWriter(output)), json.WriteNode, 3.6, 300)];
             yield return [new PerformanceBudget("serialize", () => Serialize(output, catalog), json.Serialize, 2.4, 0)];
+
+            // The array is wrapped, not copied: a copy would take another 8,000 bytes.
+            var numbers = new MemberOf<ImmutableArray<int>> { Value = [.. Enumerable.Range(0, 2_000)] };
+            var jsonNumbers = new JsonReference<MemberOf<ImmutableArray<int>>>(numbers);
+            Serialize(output, numbers);
+            byte[] numbersData = output.WrittenSpan.ToArray();
+            yield return [new PerformanceBudget("deserialize an immutable array", () => _ = YamlSerializer.Deserialize<MemberOf<ImmutableArray<int>>>(numbersData), jsonNumbers.Deserialize, 1.7, 8_200)];
+            yield return [new PerformanceBudget("serialize an immutable array", () => Serialize(output, numbers), jsonNumbers.Serialize, 3.3, 0)];
         }
     }
 
@@ -165,13 +175,14 @@ public sealed class YamlPerformanceTests
     }
 
     /// <summary>
-    /// Serializes the catalog to an emptied destination.
+    /// Serializes a model to an emptied destination.
     /// </summary>
+    /// <typeparam name="T">The type of the model.</typeparam>
     /// <param name="output">The destination.</param>
-    /// <param name="catalog">The catalog.</param>
-    private static void Serialize(ArrayBufferWriter<byte> output, PerformanceCatalog catalog)
+    /// <param name="model">The model.</param>
+    private static void Serialize<T>(ArrayBufferWriter<byte> output, T model)
     {
         output.ResetWrittenCount();
-        YamlSerializer.Serialize(output, catalog);
+        YamlSerializer.Serialize(output, model);
     }
 }
