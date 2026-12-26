@@ -25,6 +25,11 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// constructor), which do not implement <see cref="System.Collections.Generic.ICollection{T}" /> and are materialized
 /// through <c>Enqueue</c>, <c>Push</c>, or <c>Add</c> instead.
 /// </summary>
+/// <remarks>
+/// It also produces the converters of the collections that cannot be created empty and then filled, which
+/// <see cref="UnfillableCollections" /> creates: the set interfaces, and the framework's immutable, frozen and
+/// read-only collections.
+/// </remarks>
 [RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
 [RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
 internal sealed class CollectionConverterFactory
@@ -45,6 +50,9 @@ internal sealed class CollectionConverterFactory
 
         _ = TryGetInfo(typeToConvert, out Type? elementType, out CollectionStrategy strategy);
         FormatConverter elementConverter = options.GetConverter(elementType!);
+        if (strategy is CollectionStrategy.ImmutableArray or CollectionStrategy.ArraySegment)
+            return UnfillableCollections.CreateArrayConverter(strategy, elementType!, elementConverter);
+
         Type converterType = typeof(CollectionConverter<,>).MakeGenericType(typeToConvert, elementType!);
         return (FormatConverter)Activator.CreateInstance(converterType, elementConverter, strategy)!;
     }
@@ -99,7 +107,7 @@ internal sealed class CollectionConverterFactory
             return true;
         }
 
-        return false;
+        return UnfillableCollections.TryGetStrategy(type, out strategy);
     }
 
     /// <summary>
@@ -155,7 +163,7 @@ internal sealed class CollectionConverterFactory
     /// <returns>
     /// The closed <see cref="IEnumerable{T}" /> interface, or <see langword="null" /> when none or several exist.
     /// </returns>
-    private static Type? FindEnumerableInterface(Type type)
+    internal static Type? FindEnumerableInterface(Type type)
     {
         Type? found = null;
         foreach (Type candidate in EnumerateSelfAndInterfaces(type))

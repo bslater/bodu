@@ -15,6 +15,9 @@ namespace Bodu.Test.Serialization;
 /// The collection types a serializer cannot create and fill: interfaces of sets, and the framework's immutable, frozen
 /// and read-only collections. Each row is a value of one, for the tests of every serializer.
 /// </summary>
+/// <remarks>
+/// The entries of a dictionary are given in the order of their keys, which Bencode writes them in.
+/// </remarks>
 public static class CollectionTypeCatalog
 {
     /// <summary>
@@ -24,9 +27,9 @@ public static class CollectionTypeCatalog
     public static IEnumerable<object[]> ReadAndWritten =>
         [.. SequencesOf("of numbers", 3, 1, 2), .. SequencesOf<int>("with no element"), .. SequencesOf("of strings", "b", "a"),
             .. SequencesOf("of objects", new CollectionElement { Name = "a", Number = 1 }, new CollectionElement { Name = "b", Number = 2 }),
-            .. SortedSequences(),
-            .. DictionariesOf("by string", KeyValuePair.Create("b", 2), KeyValuePair.Create("a", 1)), .. DictionariesOf<string, int>("with no entry"),
-            .. DictionariesOf("by number", KeyValuePair.Create(7, "x"), KeyValuePair.Create(-1, "y")),
+            .. OtherSequences(),
+            .. DictionariesOf("by string", KeyValuePair.Create("a", 1), KeyValuePair.Create("b", 2)), .. DictionariesOf<string, int>("with no entry"),
+            .. DictionariesOf("by number", KeyValuePair.Create(-1, "y"), KeyValuePair.Create(7, "x")),
             .. DictionariesOf("of objects", KeyValuePair.Create("k", new CollectionElement { Name = "a", Number = 1 }))];
 
     /// <summary>
@@ -38,11 +41,11 @@ public static class CollectionTypeCatalog
         get
         {
             yield return Sequence("BlockingCollection<int>", static items => new BlockingCollection<int>(new ConcurrentQueue<int>(items)), 3, 1, 2);
-            yield return Sequence("ArraySegment<int>", static items => new ArraySegment<int>([0, .. items, 9], 1, items.Count()), 3, 1, 2);
             yield return Sequence("a class of the program's own", static items => new ReadOnlyBag(items), 3, 1, 2);
             yield return Sequence("a struct of the program's own", static items => new ReadOnlyRun(items.First(), items.Count()), 1, 2, 3);
             yield return Sequence("a class derived from ReadOnlyCollection<int>", static items => new ReadOnlyNumbers(items), 3, 1, 2);
-            yield return Map("a dictionary of the program's own", static entries => new ReadOnlyMap(entries), KeyValuePair.Create("b", 2), KeyValuePair.Create("a", 1));
+            yield return Sequence("a class derived from List<int>", static items => new SizedNumbers(items), 3, 1, 2);
+            yield return Map("a dictionary of the program's own", static entries => new ReadOnlyMap(entries), KeyValuePair.Create("a", 1), KeyValuePair.Create("b", 2));
         }
     }
 
@@ -75,13 +78,15 @@ public static class CollectionTypeCatalog
     }
 
     /// <summary>
-    /// Creates the rows of the types whose elements have an order.
+    /// Creates the rows of the types tested with one kind of element or two.
     /// </summary>
     /// <returns>The rows.</returns>
-    private static IEnumerable<object[]> SortedSequences()
+    private static IEnumerable<object[]> OtherSequences()
     {
         yield return Sequence("ImmutableSortedSet<T> of numbers", static items => ImmutableSortedSet.CreateRange(items), 3, 1, 2);
         yield return Sequence("ImmutableSortedSet<T> of strings", static items => ImmutableSortedSet.CreateRange(items), "b", "a");
+        yield return Sequence("ArraySegment<T> of numbers", static items => new ArraySegment<int>([0, .. items, 9], 1, items.Count()), 3, 1, 2);
+        yield return Sequence("ArraySegment<T> with no element", static items => new ArraySegment<int>([.. items]), Array.Empty<int>());
         yield return Sequence("ImmutableArray<T> of arrays", static items => ImmutableArray.CreateRange(items), [1, 2], Array.Empty<int>());
     }
 

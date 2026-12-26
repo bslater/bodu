@@ -357,6 +357,58 @@ internal static class MetadataResolver
     }
 
     /// <summary>
+    /// Determines whether a type that enumerates has a member through which reading could give it a value, and so is a
+    /// model rather than a collection described by its elements alone.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <param name="options">
+    /// The serializer options, which say whether fields are included and members populated.
+    /// </param>
+    /// <returns>
+    /// <see langword="true" /> when the type has a member that can be set, that its constructor sets, that is
+    /// populated, or that carries one of the serializer's attributes, which say how it is mapped; otherwise
+    /// <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// A member the framework declares, such as the capacity a list inherits, belongs to the collection and does not
+    /// count. No converter is resolved, so a member of a type with none does not fail the test.
+    /// </remarks>
+    internal static bool HasBindableMember(Type type, FormatOptions options)
+    {
+        foreach (FieldInfo field in type.GetFields(MemberFlags))
+        {
+            if (!field.IsInitOnly && (options.IncludeFields || field.IsDefined(typeof(IncludeAttribute), inherit: true)))
+                return true;
+        }
+
+        ParameterInfo[] parameters = ChooseConstructor(type)?.GetParameters() ?? [];
+        bool populates = (type.GetCustomAttribute<ObjectCreationHandlingAttribute>(inherit: false)?.Handling ?? options.PreferredObjectCreationHandling) == ObjectCreationHandling.Populate;
+        foreach (PropertyInfo property in GetCandidateProperties(type))
+        {
+            if (!IsSurfaced(property) || IsFrameworkType(property.DeclaringType!) || property.GetCustomAttribute<IgnoreAttribute>(inherit: true)?.Condition == IgnoreCondition.Always)
+                continue;
+
+            if (property.SetMethod is { IsPublic: true }
+                || property.IsDefined(typeof(SerializationAttribute), inherit: true)
+                || Array.Exists(parameters, parameter => string.Equals(parameter.Name, property.Name, StringComparison.OrdinalIgnoreCase))
+                || (populates && !property.PropertyType.IsValueType && property.PropertyType != typeof(string)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Determines whether a type is one of the framework's, by its namespace.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <returns><see langword="true" /> when it is; otherwise <see langword="false" />.</returns>
+    private static bool IsFrameworkType(Type type) =>
+        type.Namespace is { } name && (name == "System" || name.StartsWith("System.", StringComparison.Ordinal));
+
+    /// <summary>
     /// Chooses the constructor used to instantiate the type during deserialization.
     /// </summary>
     /// <param name="type">The type to construct.</param>

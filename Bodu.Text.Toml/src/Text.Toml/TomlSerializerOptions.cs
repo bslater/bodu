@@ -424,6 +424,9 @@ public sealed partial class TomlSerializerOptions
             return true;
 
         TomlConverter converter = GetConverter(type);
+        if (converter is IEntriesConverter { WritesDictionary: true })
+            return true;
+
         Type converterType = converter.GetType();
         if (!converterType.IsGenericType)
             return false;

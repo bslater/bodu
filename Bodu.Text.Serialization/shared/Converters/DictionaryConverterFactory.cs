@@ -17,7 +17,8 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// <summary>
 /// Produces a <see cref="DictionaryConverter{TDictionary, TKey, TValue}" /> for dictionaries with a supported key
 /// type - concrete dictionaries with a public parameterless constructor and the dictionary interfaces that
-/// <see cref="System.Collections.Generic.Dictionary{TKey, TValue}" /> satisfies.
+/// <see cref="System.Collections.Generic.Dictionary{TKey, TValue}" /> satisfies - and for the framework's immutable,
+/// frozen and read-only dictionaries, which <see cref="UnfillableCollections" /> creates.
 /// </summary>
 /// <remarks>
 /// Supported key types are <see cref="string" />, the fixed-width integer family (<see cref="sbyte" />,
@@ -61,11 +62,11 @@ internal sealed class DictionaryConverterFactory
         ThrowHelper.ThrowIfNull(typeToConvert);
         ThrowHelper.ThrowIfNull(options);
 
-        _ = TryGetInfo(typeToConvert, out Type? keyType, out Type? valueType, out DictionaryKeyKind keyKind, out bool concrete);
+        _ = TryGetInfo(typeToConvert, out Type? keyType, out Type? valueType, out DictionaryKeyKind keyKind, out DictionaryStrategy strategy);
         FormatConverter valueConverter = options.GetConverter(valueType!);
         object? enumKeyConverter = keyKind == DictionaryKeyKind.Enum ? GetEnumKeyConverter(keyType!, options) : null;
         Type converterType = typeof(DictionaryConverter<,,>).MakeGenericType(typeToConvert, keyType!, valueType!);
-        return (FormatConverter)Activator.CreateInstance(converterType, valueConverter, keyKind, concrete, enumKeyConverter)!;
+        return (FormatConverter)Activator.CreateInstance(converterType, valueConverter, keyKind, strategy, enumKeyConverter)!;
     }
 
     /// <summary>
@@ -89,24 +90,22 @@ internal sealed class DictionaryConverterFactory
 
     /// <summary>
     /// Determines whether a type is a supported dictionary and, if so, its key and value types, its key-conversion
-    /// kind, and whether it is concrete.
+    /// kind, and its materialization strategy.
     /// </summary>
     /// <param name="type">The candidate dictionary type.</param>
     /// <param name="keyType">When this method returns <see langword="true" />, the key type.</param>
     /// <param name="valueType">When this method returns <see langword="true" />, the value type.</param>
     /// <param name="keyKind">When this method returns <see langword="true" />, the key-conversion kind.</param>
-    /// <param name="concrete">
-    /// When this method returns <see langword="true" />, whether the type is a concrete dictionary.
-    /// </param>
+    /// <param name="strategy">When this method returns <see langword="true" />, the materialization strategy.</param>
     /// <returns>
     /// <see langword="true" /> when the type is a supported dictionary; otherwise <see langword="false" />.
     /// </returns>
-    private static bool TryGetInfo(Type type, out Type? keyType, out Type? valueType, out DictionaryKeyKind keyKind, out bool concrete)
+    private static bool TryGetInfo(Type type, out Type? keyType, out Type? valueType, out DictionaryKeyKind keyKind, out DictionaryStrategy strategy)
     {
         keyType = null;
         valueType = null;
         keyKind = DictionaryKeyKind.String;
-        concrete = false;
+        strategy = DictionaryStrategy.DictionaryAssignable;
 
         Type? dictionaryInterface = FindSupportedDictionaryInterface(type, out keyKind);
         if (dictionaryInterface is null)
@@ -118,18 +117,17 @@ internal sealed class DictionaryConverterFactory
         Type closedDictionary = typeof(Dictionary<,>).MakeGenericType(keyType, valueType);
         if (type.IsInterface && type.IsAssignableFrom(closedDictionary))
         {
-            concrete = false;
             return true;
         }
 
         Type mutableInterface = typeof(IDictionary<,>).MakeGenericType(keyType, valueType);
         if (!type.IsAbstract && !type.IsInterface && mutableInterface.IsAssignableFrom(type) && type.GetConstructor(Type.EmptyTypes) is not null)
         {
-            concrete = true;
+            strategy = DictionaryStrategy.ConcreteDictionary;
             return true;
         }
 
-        return false;
+        return UnfillableCollections.TryGetStrategy(type, out strategy);
     }
 
     /// <summary>
@@ -142,7 +140,7 @@ internal sealed class DictionaryConverterFactory
     /// <returns>
     /// The closed dictionary interface whose key type is supported, or <see langword="null" /> when none exists.
     /// </returns>
-    private static Type? FindSupportedDictionaryInterface(Type type, out DictionaryKeyKind keyKind)
+    internal static Type? FindSupportedDictionaryInterface(Type type, out DictionaryKeyKind keyKind)
     {
         keyKind = DictionaryKeyKind.String;
 

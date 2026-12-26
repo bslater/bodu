@@ -42,12 +42,13 @@ internal sealed partial class CollectionConverter<TCollection, TElement>
     /// </summary>
     /// <param name="converter">The element converter.</param>
     /// <returns>
-    /// <see langword="true" /> for the object converter of <typeparamref name="TElement" /> or a dictionary converter;
-    /// otherwise <see langword="false" />.
+    /// <see langword="true" /> for the object converter of <typeparamref name="TElement" />, a dictionary converter, or
+    /// the converter that writes a type it cannot create as a dictionary of its entries; otherwise
+    /// <see langword="false" />.
     /// </returns>
     private static bool IsTableConverter(TomlConverter converter)
     {
-        if (converter is ObjectConverter<TElement>)
+        if (converter is ObjectConverter<TElement> or IEntriesConverter { WritesDictionary: true })
             return true;
 
         Type type = converter.GetType();

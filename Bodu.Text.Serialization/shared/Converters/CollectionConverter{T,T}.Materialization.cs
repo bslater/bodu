@@ -207,7 +207,8 @@ internal sealed partial class CollectionConverter<TCollection, TElement>
             CollectionStrategy.ConcurrentQueue => MaterializeConcurrentQueue(items),
             CollectionStrategy.ConcurrentStack => MaterializeConcurrentStack(items),
             CollectionStrategy.ConcurrentBag => MaterializeConcurrentBag(items),
-            _ => MaterializeConcrete(items),
+            CollectionStrategy.ConcreteCollection => MaterializeConcrete(items),
+            _ => (TCollection)UnfillableCollections.Create(_strategy, items),
         };
 
     /// <summary>

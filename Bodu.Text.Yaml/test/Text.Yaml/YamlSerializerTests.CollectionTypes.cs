@@ -82,6 +82,85 @@ public partial class YamlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a null is read as a collection never given a value, a type that cannot be created included.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenCollectionIsNull_ShouldReadNone()
+    {
+        const string Yaml = "Value: null\n";
+
+        Assert.IsNull(YamlSerializer.Deserialize<MemberOf<ImmutableList<int>>>(Yaml)!.Value);
+        Assert.IsNull(YamlSerializer.Deserialize<MemberOf<ImmutableDictionary<string, int>>>(Yaml)!.Value);
+        Assert.IsNull(YamlSerializer.Deserialize<MemberOf<ReadOnlyBag>>(Yaml)!.Value);
+        Assert.IsTrue(YamlSerializer.Deserialize<MemberOf<ImmutableArray<int>>>(Yaml)!.Value.IsDefault);
+        Assert.IsNull(YamlSerializer.Deserialize<MemberOf<ArraySegment<int>>>(Yaml)!.Value.Array);
+    }
+
+    /// <summary>
+    /// Verifies that a type that enumerates values of its own type is written as arrays of arrays, its converter being
+    /// no part of what is needed to create it.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenMemberEnumeratesItsOwnType_ShouldWriteItsElements()
+    {
+        byte[] data = Subject.Instance.Serialize(new MemberOf<ReadOnlyTree> { Value = new ReadOnlyTree(new ReadOnlyTree(), new ReadOnlyTree(new ReadOnlyTree())) });
+
+        Assert.AreEqual("Value:\n  - []\n  -\n    - []\n", Encoding.UTF8.GetString(data));
+    }
+
+    /// <summary>
+    /// Verifies that a type that enumerates itself without end fails at the depth limit.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenMemberEnumeratesItself_ShouldThrowYamlSerializationException()
+    {
+        var model = new MemberOf<ReadOnlyTree> { Value = ReadOnlyTree.CreateCycle() };
+
+        _ = Assert.ThrowsExactly<YamlSerializationException>(() =>
+        {
+            _ = Subject.Instance.Serialize(model);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that a set held by an interface, and created by the model, is added to when members are populated.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenSetIsPopulated_ShouldAddToIt()
+    {
+        var options = new YamlSerializerOptions { PreferredObjectCreationHandling = ObjectCreationHandling.Populate };
+
+        NumberedSet read = YamlSerializer.Deserialize<NumberedSet>(YamlSerializer.Serialize(new MemberOf<int[]> { Value = [2, 3] }), options)!;
+
+        CollectionAssert.AreEquivalent(new[] { 1, 2, 3 }, read.Value.ToArray());
+    }
+
+    /// <summary>
+    /// Verifies that a nullable immutable array is read back when it has a value, and left out when it has none.
+    /// </summary>
+    [TestMethod]
+    public void SerializeDeserialize_WhenImmutableArrayIsNullable_ShouldRoundTrip()
+    {
+        byte[] data = Subject.Instance.Serialize(new MemberOf<ImmutableArray<int>?> { Value = [1, 2] });
+        byte[] none = Subject.Instance.Serialize(new MemberOf<ImmutableArray<int>?>());
+
+        CollectionAssert.AreEqual(new[] { 1, 2 }, Subject.Instance.Deserialize<MemberOf<ImmutableArray<int>?>>(data).Value!.Value.ToArray());
+        Assert.IsNull(Subject.Instance.Deserialize<MemberOf<ImmutableArray<int>?>>(none).Value);
+    }
+
+    /// <summary>
+    /// Verifies that a model that enumerates, and marks a member of its own for the serializer, is mapped by its
+    /// members although none can be set.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenEnumerableModelNamesAMember_ShouldMapItsMembers()
+    {
+        byte[] data = Subject.Instance.Serialize(new MemberOf<EnumerableLabel> { Value = new EnumerableLabel() });
+
+        CollectionAssert.AreEqual(Subject.Instance.Serialize(new MemberOf<Dictionary<string, string>> { Value = new() { ["text"] = "a" } }), data);
+    }
+
+    /// <summary>
     /// Verifies that a model of the caller's own that enumerates, and has members that can be set, is still mapped by
     /// its members, which its elements alone would lose.
     /// </summary>
@@ -199,6 +278,40 @@ public partial class YamlSerializerTests
         /// <inheritdoc />
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() =>
             GetEnumerator();
+    }
+
+    /// <summary>
+    /// A model that enumerates and names its only member, which cannot be set.
+    /// </summary>
+    private sealed class EnumerableLabel
+        : IEnumerable<char>
+    {
+        /// <summary>
+        /// Gets the text of the label.
+        /// </summary>
+        /// <value>The text.</value>
+        [PropertyName("text")]
+        public string Text => "a";
+
+        /// <inheritdoc />
+        public IEnumerator<char> GetEnumerator() =>
+            Text.GetEnumerator();
+
+        /// <inheritdoc />
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() =>
+            GetEnumerator();
+    }
+
+    /// <summary>
+    /// A model that creates its set, which holds one number.
+    /// </summary>
+    private sealed class NumberedSet
+    {
+        /// <summary>
+        /// Gets the set.
+        /// </summary>
+        /// <value>The set.</value>
+        public ISet<int> Value { get; } = new HashSet<int> { 1 };
     }
 
     /// <summary>
