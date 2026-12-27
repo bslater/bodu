@@ -10,8 +10,8 @@ uid: Bodu.Text.Toml.Writer
 
 ## Key types
 
-- <xref:Bodu.Text.Toml.Writer.Utf8TomlWriter> - the `ref struct` writer: `WriteStartTable` / `WriteEndTable`, `WriteStartArray` / `WriteEndArray`, `WritePropertyName`, the scalar writers (`WriteString`, `WriteInteger`, `WriteFloat`, `WriteBoolean`, `WriteOffsetDateTime`, `WriteLocalDateTime`, `WriteLocalDate`, `WriteLocalTime`) and their name-plus-value conveniences, plus `Flush` / `Reset` / `Dispose` for the stream constructors.
-- <xref:Bodu.Text.Toml.Writer.TomlWriterOptions> - `MaxDepth`, and the obsolete `SpecVersion`, which has no effect.
+- <xref:Bodu.Text.Toml.Writer.Utf8TomlWriter> - the `ref struct` writer: `WriteStartTable` / `WriteEndTable`, `WriteStartArray` / `WriteEndArray`, `WritePropertyName`, the scalar writers (`WriteString`, `WriteInteger`, `WriteFloat`, `WriteBoolean`, `WriteOffsetDateTime`, `WriteLocalDateTime`, `WriteLocalDate`, `WriteLocalTime`) and their name-plus-value conveniences, `WriteStartInlineTable` / `WriteStartInlineArray` and the `WriteString` / `WriteInteger` overloads that choose a form, plus `Flush` / `Reset` / `Dispose` for the stream constructors.
+- <xref:Bodu.Text.Toml.Writer.TomlWriterOptions> - `MaxDepth`, `Layout`, and the obsolete `SpecVersion`, which has no effect.
 
 ## Example
 

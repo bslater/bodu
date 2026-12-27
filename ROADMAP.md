@@ -712,9 +712,8 @@ against 1,706 release-note fix rows from twelve TOML projects
 - **Measured against the other TOML libraries (2026-12-23).**
   `Bodu.Text.Toml/docs/toml-library-comparison.md` compares features,
   conformance and speed with Tomlyn, Nett, Tomlet, Tommy, Carbon.Toml and
-  CsToml, and `Bodu.Text.Toml/bench` reproduces it. The gaps it names:
-  there is no source generator, the layout of the output cannot be
-  chosen, and `TomlNode.Parse` reads TOML 1.0 only. The first call in
+  CsToml, and `Bodu.Text.Toml/bench` reproduces it. Foremost of the gaps
+  it still names is that there is no source generator. The first call in
   a process was slower than Tomlyn's and CsToml's, because the mapper
   compiled expression trees; it now takes about two thirds of the time
   it did, level with their generated mappers. Writing a `TomlNode`
@@ -728,6 +727,14 @@ against 1,706 release-note fix rows from twelve TOML projects
   them. It keeps all 14 of the comparison's comments in place, where
   CsToml keeps 6. The read-only document model and the serializer carry
   none; comments from attributes on a model are open.
+- **Layout.** `TomlLayout` lays a document out - indentation, the widest
+  line for an array or an inline table, literal and multi-line strings,
+  line endings - for the serializer, a writer or a node tree, in a pass
+  over the finished text that a write without one does not make.
+  `[TomlStyle]` and the writer's own methods choose the form of one
+  value: an integer base, a string style, an inline table.
+- **Errors at the offending character.** A malformed number or date is
+  reported where it goes wrong rather than past its end (#1424).
 - **Performance budgets.** `TomlPerformanceTests`,
   `YamlPerformanceTests` and `BencodePerformanceTests` time each
   operation against System.Text.Json doing the same to the same model
@@ -736,7 +743,9 @@ against 1,706 release-note fix rows from twelve TOML projects
 - **Immutable, frozen and read-only collections.** The TOML, YAML and
   Bencode serializers read and write them, and the set interfaces, and
   write any other type that enumerates and cannot be filled as its
-  elements rather than a table of its properties (#1427).
+  elements rather than a table of its properties (#1427). They also read
+  back a `KeyValuePair`, and a dictionary written as its pairs (#1423),
+  and take a collection that holds its own type (#1428).
 - **TOML 1.1 node trees.** `TomlNode.Parse` reads either version of the
   language, through `TomlNodeOptions.SpecVersion`.
 - **Enum and integer conversion is stricter (1.3.0).** An integer that

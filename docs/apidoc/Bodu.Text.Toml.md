@@ -25,7 +25,9 @@ The types are organised into folders/namespaces by surface (`Reader`, `Writer`, 
 **Serializer (`Bodu.Text.Toml`)**
 
 - <xref:Bodu.Text.Toml.TomlSerializer> - static façade. `Serialize` to `string` / `IBufferWriter<byte>` and `SerializeAsync` to a `Stream`; `Deserialize<T>` from `string` / `ReadOnlySpan<byte>` / `Stream` and `DeserializeAsync<T>` from a `Stream`. Writing to a stream is asynchronous only.
-- <xref:Bodu.Text.Toml.TomlSerializerOptions> - converters, naming policy, ignore conditions, depth, `IncludeFields`, `SpecVersion`, `ByteArrayHandling`, and `DecimalHandling`; cached and frozen on first use.
+- <xref:Bodu.Text.Toml.TomlSerializerOptions> - converters, naming policy, ignore conditions, depth, `IncludeFields`, `SpecVersion`, `ByteArrayHandling`, `DecimalHandling`, and `Layout`; cached and frozen on first use.
+- <xref:Bodu.Text.Toml.TomlLayout> - how a document is laid out: indentation, line widths, literal and multi-line strings, inline tables, and line endings.
+- <xref:Bodu.Text.Toml.TomlStringStyle>, <xref:Bodu.Text.Toml.TomlIntegerFormat> - the forms one string or integer can be written in.
 - <xref:Bodu.Text.Toml.TomlSerializerDefaults> - the `General` / `Web` preset selector.
 - <xref:Bodu.Text.Serialization.NamingPolicy> - camel, snake, and kebab casing policies.
 - <xref:Bodu.Text.Toml.TomlTokenType>, <xref:Bodu.Text.Toml.TomlValueKind> - the token and value-kind enumerations.
@@ -35,7 +37,7 @@ The types are organised into folders/namespaces by surface (`Reader`, `Writer`, 
 **Low-level reader / writer**
 
 - <xref:Bodu.Text.Toml.Reader.Utf8TomlReader> (+ <xref:Bodu.Text.Toml.Reader.TomlReaderOptions>) - forward-only, allocation-free token reader.
-- <xref:Bodu.Text.Toml.Writer.Utf8TomlWriter> (+ <xref:Bodu.Text.Toml.Writer.TomlWriterOptions>) - forward-only token writer; emits normalized, block-style TOML.
+- <xref:Bodu.Text.Toml.Writer.Utf8TomlWriter> (+ <xref:Bodu.Text.Toml.Writer.TomlWriterOptions>) - forward-only token writer; emits normalized, block-style TOML, or the layout its options ask for.
 
 **Document object models**
 
@@ -46,6 +48,7 @@ The types are organised into folders/namespaces by surface (`Reader`, `Writer`, 
 
 - <xref:Bodu.Text.Toml.Serialization.TomlConverter`1> / <xref:Bodu.Text.Toml.Serialization.TomlConverterFactory> - base types for custom per-type converters and converter families.
 - <xref:Bodu.Text.Serialization.PropertyNameAttribute>, <xref:Bodu.Text.Serialization.IgnoreAttribute>, <xref:Bodu.Text.Serialization.ConverterAttribute>, and the rest of the attribute family (`PropertyOrder`, `Constructor`, `Required`, `Include`, `ExtensionData`, `NamingPolicy`, `UnmappedMemberHandling`, `ObjectCreationHandling`, `StringEnumMemberName`).
+- <xref:Bodu.Text.Toml.Serialization.TomlStyleAttribute> - the form one member is written in: an integer base, a string style, or an inline table.
 - <xref:Bodu.Text.Serialization.IOnSerializing>, <xref:Bodu.Text.Serialization.IOnSerialized>, <xref:Bodu.Text.Serialization.IOnDeserializing>, <xref:Bodu.Text.Serialization.IOnDeserialized> - the serialization callbacks.
 - <xref:Bodu.Text.Toml.Serialization.TomlStringEnumConverter>, <xref:Bodu.Text.Toml.Serialization.TomlNumberEnumConverter`1> - the built-in enum converters.
 

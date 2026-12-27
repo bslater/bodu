@@ -19,13 +19,14 @@ The public surface follows the same `System.Text.Json`-shaped architecture as th
 | Type(s) | Namespace | Role |
 |---|---|---|
 | `TomlSerializer` / `TomlSerializerOptions` / `TomlSerializerDefaults` | `Bodu.Text.Toml` | Static serializer entry point, its configuration, and scenario presets (for example `Web`). |
+| `TomlLayout`, `TomlStringStyle`, `TomlIntegerFormat` | `Bodu.Text.Toml` | The layout of the output (`TomlSerializerOptions.Layout`, `TomlWriterOptions.Layout`): indentation, array and inline-table widths, literal and multi-line strings, line endings. The two enums choose the form of one value. |
 | `TomlTokenType`, `TomlValueKind` | `Bodu.Text.Toml` | Token classification and value-kind classification (naming policies are the shared `Bodu.Text.Serialization.NamingPolicy`). |
 | `TomlFormatException` / `TomlSerializationException` | `Bodu.Text.Toml` | Failures split by cause: malformed input vs. values that cannot be mapped. |
 | `Utf8TomlReader` (+ `TomlReaderOptions`) | `Bodu.Text.Toml.Reader` | Forward-only, allocation-free `ref struct` token reader. |
 | `Utf8TomlWriter` (+ `TomlWriterOptions`) | `Bodu.Text.Toml.Writer` | Forward-only `ref struct` token writer. |
 | `TomlDocument` / `TomlElement` / `TomlProperty` | `Bodu.Text.Toml.Document` | Read-only, low-allocation document object model. |
 | `TomlNode` / `TomlObject` / `TomlArray` / `TomlValue` | `Bodu.Text.Toml.Nodes` | Mutable document object model: parse, edit, write back. `TomlNodeOptions.SpecVersion` selects the TOML version to parse, and `TomlNodeOptions.PreserveComments` keeps the document's comments, which a program can read, add and change. |
-| `TomlConverter<T>` / `TomlConverterFactory`, `TomlStringEnumConverter` (+ generic) / `TomlNumberEnumConverter<TEnum>` | `Bodu.Text.Toml.Serialization` | Custom converters, converter factories, and the public enum converters; the per-member attribute family is the shared `Bodu.Text.Serialization` set (`[PropertyName]` / `[Ignore]` / `[Converter]` / …). |
+| `TomlConverter<T>` / `TomlConverterFactory`, `TomlStringEnumConverter` (+ generic) / `TomlNumberEnumConverter<TEnum>` | `Bodu.Text.Toml.Serialization` | Custom converters, converter factories, and the public enum converters; the per-member attribute family is the shared `Bodu.Text.Serialization` set (`[PropertyName]` / `[Ignore]` / `[Converter]` / …), plus `[TomlStyle]`, which writes a member in another base, string form or inline. |
 
 ```csharp
 using Bodu.Text.Toml;

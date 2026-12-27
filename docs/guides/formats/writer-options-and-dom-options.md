@@ -16,7 +16,7 @@ This guide lists every member of every such struct with its default, and shows t
 | <xref:Bodu.Text.DotEnv.Writer.DotEnvWriterOptions> | `Utf8DotEnvWriter(output, options)` | `WriteExportPrefix` |
 | <xref:Bodu.Text.Ini.Writer.IniWriterOptions> | `Utf8IniWriter(output, options)` | `CommentPrefix` |
 | <xref:Bodu.Text.Bencode.Writer.BencodeWriterOptions> | `Utf8BencodeWriter(output, options)` | `MaxDepth`, `AllowMultipleRootValues` |
-| <xref:Bodu.Text.Toml.Writer.TomlWriterOptions> | `Utf8TomlWriter(output, options)` | `MaxDepth` (`SpecVersion` is obsolete) |
+| <xref:Bodu.Text.Toml.Writer.TomlWriterOptions> | `Utf8TomlWriter(output, options)` | `MaxDepth`, `Layout` (`SpecVersion` is obsolete) |
 | <xref:Bodu.Text.Yaml.Writer.YamlWriterOptions> | `Utf8YamlWriter(output, options)` | `IndentSize`, `MaxDepth`, `NewLine` |
 | <xref:Bodu.Text.Bencode.Nodes.BencodeNodeOptions> | `BencodeNode.Parse(data, options[, documentOptions])`, `new BencodeObject(options)` | `PropertyNameCaseInsensitive` |
 | <xref:Bodu.Text.Bencode.Document.BencodeDocumentOptions> | `BencodeDocument.Parse(data, options)` | `MaxDepth`, `AllowUnsortedKeys`, `AllowDuplicateKeys` |
@@ -158,11 +158,12 @@ writer.WriteStartList();
 // → throws BencodeSerializationException: The maximum write depth of 1 has been exceeded.
 ```
 
-## Pattern 5 - TOML writer: depth
+## Pattern 5 - TOML writer: depth and layout
 
 | Member | Type | Default | Effect |
 |---|---|---|---|
 | `MaxDepth` | `int` | `0` → 64 | Deepest table/array nesting; larger values are clamped to the library's absolute limit. Exceeding it throws `TomlSerializationException`. |
+| `Layout` | <xref:Bodu.Text.Toml.TomlLayout> | `null` | Indentation, the widest line for an array or an inline table, literal and multi-line strings, and the line ending. `null` writes the normalized text. |
 | `SpecVersion` | `TomlSpecVersion` | - | **Obsolete.** The writer emits output valid under both TOML v1.0.0 and v1.1.0, so the member has no effect and will be removed. |
 
 ```csharp
@@ -191,6 +192,25 @@ writer.WriteEndTable();
 // [server]
 // port = 8080
 ```
+
+`Layout` lays the whole document out, and the writer's own methods choose the form of one value:
+
+```csharp
+var writer = new Utf8TomlWriter(buffer, new TomlWriterOptions { Layout = new TomlLayout { MaxArrayWidth = 40 } });
+writer.WriteStartTable();
+writer.WriteInteger("mask", 255, TomlIntegerFormat.Hexadecimal);
+writer.WriteString("path", @"C:\temp", TomlStringStyle.Literal);
+writer.WriteStartInlineTable("point");
+writer.WriteInteger("x", 1);
+writer.WriteInteger("y", 2);
+writer.WriteEndTable();
+writer.WriteEndTable();
+// mask = 0xFF
+// path = 'C:\temp'
+// point = { x = 1, y = 2 }
+```
+
+[Using TOML](../serialization/toml/using.md#pattern-10---choose-the-layout) shows what each property of the layout does.
 
 ## Pattern 6 - YAML writer: indentation, line endings, depth
 
@@ -393,6 +413,7 @@ Where a serializer option and a struct member control the same thing, the serial
 | `BencodeSerializerOptions.AllowUnsortedKeys` / `AllowDuplicateKeys` / `MaxDepth` | `BencodeReaderOptions` (reads); `MaxDepth` also governs the write |
 | `BencodeSerializerOptions.PropertyNameCaseInsensitive` | member matching - the same rule `BencodeNodeOptions` applies to DOM lookups |
 | `TomlSerializerOptions.SpecVersion` / `MaxDepth` | `TomlReaderOptions` (reads); `MaxDepth` also governs the write |
+| `TomlSerializerOptions.Layout` | `TomlWriterOptions.Layout` |
 | `YamlSerializerOptions.SpecVersion` / `DuplicateKeyBehavior` / `MergeKeyBehavior` / `MaxDepth` | `YamlReaderOptions` (reads); `MaxDepth` also governs the write |
 
 `IniWriterOptions.CommentPrefix` and the three `YamlWriterOptions` members have no serializer-level counterpart.

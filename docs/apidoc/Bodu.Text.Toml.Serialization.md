@@ -6,7 +6,7 @@ uid: Bodu.Text.Toml.Serialization
 
 ## Purpose
 
-**Bodu.Text.Toml.Serialization** holds the extensibility surface of the <xref:Bodu.Text.Toml.TomlSerializer>: the converter base types you derive from to control how a CLR type is written and read, and the built-in enum converters. A converter reads through the normalized <xref:Bodu.Text.Toml.Reader.TomlDocumentReader> and writes through the <xref:Bodu.Text.Toml.Writer.Utf8TomlWriter>. The attribute family, naming policies, and serialization callbacks it works with are shared across formats and live in <xref:Bodu.Text.Serialization>.
+**Bodu.Text.Toml.Serialization** holds the extensibility surface of the <xref:Bodu.Text.Toml.TomlSerializer>: the converter base types you derive from to control how a CLR type is written and read, the built-in enum converters, and the attribute that chooses the form a member is written in. A converter reads through the normalized <xref:Bodu.Text.Toml.Reader.TomlDocumentReader> and writes through the <xref:Bodu.Text.Toml.Writer.Utf8TomlWriter>. The attribute family, naming policies, and serialization callbacks it works with are shared across formats and live in <xref:Bodu.Text.Serialization>.
 
 ## Key types
 
@@ -15,6 +15,7 @@ uid: Bodu.Text.Toml.Serialization
 - <xref:Bodu.Text.Toml.Serialization.TomlConverterFactory> - the base for converter families: `CanConvert` plus `CreateConverter` for a closed type.
 - <xref:Bodu.Text.Toml.Serialization.TomlStringEnumConverter> / <xref:Bodu.Text.Toml.Serialization.TomlStringEnumConverter`1> - enums as member-name strings, with an optional <xref:Bodu.Text.Serialization.NamingPolicy> and an integer fallback that, turned off, also rejects a string holding an integer and refuses to write a value that is neither a member nor a combination of flags.
 - <xref:Bodu.Text.Toml.Serialization.TomlNumberEnumConverter`1> - enums as their underlying integer.
+- <xref:Bodu.Text.Toml.Serialization.TomlStyleAttribute> - the form one member is written in: an integer base, a string style, or an inline table.
 
 ## Example
 

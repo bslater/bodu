@@ -1,7 +1,7 @@
 # TOML libraries for .NET compared with `Bodu.Text.Toml`
 
 **Date:** 2026-12-23. The first call and the comments were measured again on 2026-12-25, after the changes under
-[Speed](#speed).
+[Speed](#speed), and the layout and the defects were brought up to date on 2026-12-27.
 **Question:** where does `Bodu.Text.Toml` have fewer features than other TOML readers and writers, and where is it
 slower?
 
@@ -17,9 +17,9 @@ slower?
 - **Writing a document was the exception** until the change described under [Speed](#speed). It took Bodu 1.7 to 3.1
   times as long as CsToml. It now takes about two thirds of CsToml's time, and about the same time for a document of
   1 KB.
-- **Fewer features, mostly around tooling and layout.** There is no source generator for trimmed or NativeAOT
-  applications, and the layout of the output cannot be chosen. The full list is under
-  [Where Bodu is behind](#where-bodu-is-behind).
+- **Fewer features, mostly around tooling.** There is no source generator for trimmed or NativeAOT applications. The
+  full list is under [Where Bodu is behind](#where-bodu-is-behind). The layout of the output, which could not be chosen
+  when this comparison was made, now can.
 - **Ahead on comments, where it was last.** Bodu lost every comment when a file was read, changed and written back. It
   now keeps all 14 of 14 in place when asked to, and a program can read, add and change them. CsToml keeps 6 and gives
   no access to them. Only Tomlyn's syntax tree, which is not a document model, keeps as many. See
@@ -300,7 +300,7 @@ Carbon.Toml is left out of these tables: it has none of these features beyond re
 | **Byte-for-byte rewrite** † | **no** | `SyntaxParser` | no | no | no | no |
 | Number and string spellings kept † | no | with a metadata store | some | no | yes | yes |
 | Key order kept † | yes | yes | yes | no | yes | yes |
-| **Style of tables, arrays, strings** | **no control** | options and attributes | inline tables | inline tables, strings | per node | tables, arrays |
+| Style of tables, arrays, strings | options, attribute and writer methods | options and attributes | inline tables | inline tables, strings | per node | tables, arrays |
 | Errors per document † | first | first; all with `SyntaxParser` | first | first | all | all |
 | Error position as numbers † | line, column, byte offset | line, column, offset | message only | message only | line, column | line |
 | Deeply nested input † | rejected at 64 | rejected at 64, adjustable | crashes | crashes | crashes | crashes |
@@ -353,7 +353,7 @@ how many survive:
 - **Object mapping.** Mapping to and from classes carries no comments, and the writer has no method for one.
 
 **What Bodu does not keep** is the layout around a comment: the blank lines, the spaces before it, and the spelling of
-the value beside it are the writer's own. The comments of a document read into `TomlDocument` or a class are dropped.
+the value beside it are the writer's own, or those a `TomlLayout` asks for. The comments of a document read into `TomlDocument` or a class are dropped.
 
 ### Object mapping
 
@@ -387,20 +387,28 @@ In a suggested order, by how many of the other libraries have the feature and ho
 
 1. **No source generator.** `TomlSerializer` is marked `RequiresUnreferencedCode` and `RequiresDynamicCode`, so a
    trimmed or NativeAOT application cannot map objects without warnings. Tomlyn and CsToml can.
-2. **No control over layout.** `TomlWriterOptions` holds only a depth limit. The others offer some of: inline or header
-   tables, multi-line arrays, literal strings, hexadecimal integers, indentation.
-3. **Only the first error is reported.** Tommy, CsToml and Tomlyn's syntax tree report every error in a document, which
+2. **Only the first error is reported.** Tommy, CsToml and Tomlyn's syntax tree report every error in a document, which
    matters to an editor or a linter.
-4. **Polymorphism needs a custom converter.** Tomlyn has attributes and runtime mappings for it.
-5. **Comments from attributes.** Nett and Tomlet write a comment that an attribute on a member gives. Bodu's serializer
+3. **Polymorphism needs a custom converter.** Tomlyn has attributes and runtime mappings for it.
+4. **Comments from attributes.** Nett and Tomlet write a comment that an attribute on a member gives. Bodu's serializer
    writes none.
-6. **Smaller things Tomlyn has:** `Type` overloads, `TryDeserialize`, `TextReader` input, writing to a stream without
+5. **Smaller things Tomlyn has:** `Type` overloads, `TryDeserialize`, `TextReader` input, writing to a stream without
    `async`, a policy for dictionary keys, reuse of System.Text.Json attributes, and a depth limit above 64.
-7. **No netstandard2.0 build.** Tomlyn, Nett, Tomlet and Tommy all run on .NET Framework.
+6. **No netstandard2.0 build.** Tomlyn, Nett, Tomlet and Tommy all run on .NET Framework.
 
-Two gaps that this list held have been closed since the comparison was made: `TomlNode.Parse` reads TOML 1.1 through
-`TomlNodeOptions.SpecVersion`, and the serializer reads and writes `ISet<T>`, `IReadOnlySet<T>` and the immutable, frozen
-and read-only collections. Neither made an existing operation slower or allocate more.
+Three gaps that this list held have been closed since the comparison was made. None made an existing operation slower or
+allocate more:
+
+- **Layout.** `TomlLayout` sets the indentation, how wide an array or an inline table may be, literal and multi-line
+  strings, and the line endings, for the serializer, a writer or a node tree. `[TomlStyle]` chooses the form of one
+  member, such as an octal or hexadecimal integer, and `Utf8TomlWriter` has methods for the same. The layout is a second
+  pass over the finished text, so only a write that asks for one pays for it.
+- **Versions.** `TomlNode.Parse` reads TOML 1.1 through `TomlNodeOptions.SpecVersion`.
+- **Collections.** The serializer reads and writes `ISet<T>`, `IReadOnlySet<T>` and the immutable, frozen and read-only
+  collections.
+
+A number or string written in another form, such as `0xFF`, is still written back in the writer's own form when a node
+tree is parsed and saved, unlike in CsToml and Tommy.
 
 ### Speed
 
@@ -463,20 +471,22 @@ Before and after on .NET 10, three passes each in the same session, with the fig
 
 ### Defects found on the way
 
-- [#1423](https://github.com/bslater/bodu/issues/1423): a `KeyValuePair<TKey, TValue>` member is written correctly and
+All are fixed.
+
+- [#1423](https://github.com/bslater/bodu/issues/1423): a `KeyValuePair<TKey, TValue>` member was written correctly and
   read back empty, in the TOML, YAML and Bencode serializers.
-- [#1424](https://github.com/bslater/bodu/issues/1424): an invalid number or date is reported past its end rather than
+- [#1424](https://github.com/bslater/bodu/issues/1424): an invalid number or date was reported past its end rather than
   at the invalid character.
-- [#1425](https://github.com/bslater/bodu/issues/1425), fixed: a float read into a `decimal` kept only the digits a
+- [#1425](https://github.com/bslater/bodu/issues/1425): a float read into a `decimal` kept only the digits a
   `double` holds.
-- [#1426](https://github.com/bslater/bodu/issues/1426), fixed: writing a local `DateTime` too close to year 1 or 9999
+- [#1426](https://github.com/bslater/bodu/issues/1426): writing a local `DateTime` too close to year 1 or 9999
   for its offset threw `ArgumentOutOfRangeException` rather than `TomlSerializationException`.
-- Nesting past the depth limit, fixed: a document that mixed dotted keys with inline tables could pass the limit of 64
+- Nesting past the depth limit: a document that mixed dotted keys with inline tables could pass the limit of 64
   and overflow the stack.
-- [#1427](https://github.com/bslater/bodu/issues/1427), fixed: an immutable or read-only collection could not be read,
+- [#1427](https://github.com/bslater/bodu/issues/1427): an immutable or read-only collection could not be read,
   and was written without an error, as a table of the collection's own properties.
 - [#1428](https://github.com/bslater/bodu/issues/1428): a collection of its own type, such as `class Tree : List<Tree>`,
-  overflows the stack in the TOML, YAML and Bencode serializers.
+  overflowed the stack in the TOML, YAML and Bencode serializers.
 
 ## Where Bodu is ahead
 

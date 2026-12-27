@@ -218,6 +218,37 @@ Status = "on-hold"
 
 The attribute applies only to by-name serialization (the default enum handling, or an explicit string-enum converter); it is a no-op when the enum is written as an integer.
 
+## Pattern 13 - Choose how a value is written
+
+TOML can write one integer in four bases, one string in four forms, and a table under a header or inline. <xref:Bodu.Text.Toml.Serialization.TomlStyleAttribute> chooses the form for one member:
+
+```csharp
+using Bodu.Text.Toml;
+using Bodu.Text.Toml.Serialization;
+
+public sealed class Service
+{
+    [TomlStyle(IntegerFormat = TomlIntegerFormat.Octal)]
+    public int Mode { get; set; } = 493;
+
+    [TomlStyle(StringStyle = TomlStringStyle.Literal)]
+    public string Root { get; set; } = @"C:\srv\www";
+
+    [TomlStyle(Inline = true)]
+    public Limits Limits { get; set; } = new() { Cpu = 4, Memory = 8192 };
+}
+```
+
+```toml
+Mode = 0o755
+Root = 'C:\srv\www'
+Limits = { Cpu = 4, Memory = 8192 }
+```
+
+The style applies to the member's value and everything in it, so on an `int[]` it applies to each element. It never changes the value: one the form cannot hold, such as a negative integer in hexadecimal, is written in a form that can. Reading accepts every form with or without the attribute.
+
+Unlike the other attributes on this page, `[TomlStyle]` is specific to TOML and lives in `Bodu.Text.Toml.Serialization`. To lay out the whole document, set [`TomlSerializerOptions.Layout`](using.md#pattern-10---choose-the-layout), which leaves a value with a style of its own as it is.
+
 ## Precedence at a glance
 
 When several settings could govern the same member, the closest one wins:
