@@ -63,7 +63,7 @@ internal sealed class DictionaryConverterFactory
         ThrowHelper.ThrowIfNull(options);
 
         _ = TryGetInfo(typeToConvert, out Type? keyType, out Type? valueType, out DictionaryKeyKind keyKind, out DictionaryStrategy strategy);
-        FormatConverter valueConverter = options.GetConverter(valueType!);
+        FormatConverter valueConverter = options.GetElementConverter(typeToConvert, valueType!);
         object? enumKeyConverter = keyKind == DictionaryKeyKind.Enum ? GetEnumKeyConverter(keyType!, options) : null;
         Type converterType = typeof(DictionaryConverter<,,>).MakeGenericType(typeToConvert, keyType!, valueType!);
         return (FormatConverter)Activator.CreateInstance(converterType, valueConverter, keyKind, strategy, enumKeyConverter)!;

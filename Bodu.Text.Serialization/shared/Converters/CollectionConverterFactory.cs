@@ -49,7 +49,7 @@ internal sealed class CollectionConverterFactory
         ThrowHelper.ThrowIfNull(options);
 
         _ = TryGetInfo(typeToConvert, out Type? elementType, out CollectionStrategy strategy);
-        FormatConverter elementConverter = options.GetConverter(elementType!);
+        FormatConverter elementConverter = options.GetElementConverter(typeToConvert, elementType!);
         if (strategy is CollectionStrategy.ImmutableArray or CollectionStrategy.ArraySegment)
             return UnfillableCollections.CreateArrayConverter(strategy, elementType!, elementConverter);
 

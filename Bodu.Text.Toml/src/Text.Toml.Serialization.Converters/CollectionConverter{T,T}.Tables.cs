@@ -48,6 +48,9 @@ internal sealed partial class CollectionConverter<TCollection, TElement>
     /// </returns>
     private static bool IsTableConverter(TomlConverter converter)
     {
+        if (converter is DeferredConverter<TElement> deferred)
+            converter = deferred.UnderlyingConverter;
+
         if (converter is ObjectConverter<TElement> or IEntriesConverter { WritesDictionary: true })
             return true;
 

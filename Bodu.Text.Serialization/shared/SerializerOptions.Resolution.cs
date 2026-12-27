@@ -24,6 +24,10 @@ namespace Bodu.Text.Yaml;
 public sealed partial class YamlSerializerOptions
 #endif
 {
+    /// <summary>The collection types whose converters the thread is creating, the innermost linked to the rest, or <see langword="null" /> when it is creating none.</summary>
+    [ThreadStatic]
+    private static ContainerInProgress? s_containerInProgress;
+
     /// <summary>The cache of concrete converters resolved per type.</summary>
     private readonly ConcurrentDictionary<Type, FormatConverter> _converterCache = new();
 
@@ -75,6 +79,48 @@ public sealed partial class YamlSerializerOptions
 
         // The state overload avoids allocating a delegate per call on cache hits.
         return _converterCache.GetOrAdd(typeToConvert, static (type, self) => self.ResolveConverter(type), this);
+    }
+
+    /// <summary>
+    /// Resolves the converter that a collection's converter, which is being created, reads and writes its elements or
+    /// values with.
+    /// </summary>
+    /// <param name="containerType">The collection type.</param>
+    /// <param name="elementType">The type of its elements, or of its values when it is a dictionary.</param>
+    /// <returns>
+    /// The converter <see cref="GetConverter" /> returns for <paramref name="elementType" />; or, when resolving it led
+    /// back to <paramref name="containerType" />, one that resolves it when a value is read or written.
+    /// </returns>
+    /// <exception cref="NotSupportedException">Thrown when no converter handles the type.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when a type-level converter attribute names a type that is not a converter or that has no public
+    /// parameterless constructor, or when the converter a factory creates cannot convert the type.
+    /// </exception>
+    /// <remarks>
+    /// A type can hold collections of its own type, as <c>class Tree : List&lt;Tree&gt;</c> does, and then its
+    /// converter needs itself. Only such a type is given a deferred converter, so the others are written and read as
+    /// directly as if there were none.
+    /// </remarks>
+    [RequiresUnreferencedCode(FormatTrimming.RequiresUnreferencedCodeMessage)]
+    [RequiresDynamicCode(FormatTrimming.RequiresDynamicCodeMessage)]
+    internal FormatConverter GetElementConverter(Type containerType, Type elementType)
+    {
+        ContainerInProgress? outer = s_containerInProgress;
+        for (ContainerInProgress? container = outer; container is not null; container = container.Outer)
+        {
+            if (container.Type == containerType && ReferenceEquals(container.Options, this))
+                return (FormatConverter)Activator.CreateInstance(typeof(Serialization.Converters.DeferredConverter<>).MakeGenericType(elementType), this)!;
+        }
+
+        s_containerInProgress = new ContainerInProgress(this, containerType, outer);
+        try
+        {
+            return GetConverter(elementType);
+        }
+        finally
+        {
+            s_containerInProgress = outer;
+        }
     }
 
     /// <summary>
