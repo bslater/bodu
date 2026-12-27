@@ -84,14 +84,14 @@ public ref partial struct Utf8TomlWriter
     {
         ThrowHelper.ThrowIfNull(output);
 
-        _state = State.Rent(output, TomlLimits.AbsoluteMaxDepth, stream: null, streamBuffer: null);
+        _state = State.Rent(output, TomlLimits.AbsoluteMaxDepth, layout: null, stream: null, streamBuffer: null);
     }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Utf8TomlWriter" /> struct using the supplied options.
     /// </summary>
     /// <param name="output">The destination buffer writer.</param>
-    /// <param name="options">The writer options controlling the maximum nesting depth.</param>
+    /// <param name="options">The writer options controlling the maximum nesting depth and the layout.</param>
     /// <exception cref="ArgumentNullException">
     /// Thrown when <paramref name="output" /> is <see langword="null" />.
     /// </exception>
@@ -105,7 +105,7 @@ public ref partial struct Utf8TomlWriter
     {
         ThrowHelper.ThrowIfNull(output);
 
-        _state = State.Rent(output, EffectiveDepth(options), stream: null, streamBuffer: null);
+        _state = State.Rent(output, EffectiveDepth(options), options.Layout, stream: null, streamBuffer: null);
     }
 
     /// <summary>
@@ -161,7 +161,7 @@ public ref partial struct Utf8TomlWriter
     /// </summary>
     /// <remarks>
     /// The writer, and every copy of it, must not be used afterwards: the serializer constructs a writer for each write
-    /// and hands it to nothing that outlives the write, as does <see cref="Nodes.TomlNode.ToUtf8Bytes" />.
+    /// and hands it to nothing that outlives the write, as does <see cref="Nodes.TomlNode.ToUtf8Bytes()" />.
     /// </remarks>
     internal readonly void EndSerialization() =>
         State.Return(_state);
@@ -700,6 +700,12 @@ public ref partial struct Utf8TomlWriter
     private readonly void Serialize(TomlTableWriterNode root)
     {
         State state = _state;
+        if (state.Layout is not null)
+        {
+            state.CommitTree(root);
+            return;
+        }
+
         var emitter = new TomlUtf8Emitter(state.Output);
         TomlCanonicalWriter.WriteDocument(ref emitter, root);
         emitter.Complete();

@@ -31,7 +31,7 @@ public ref partial struct Utf8TomlWriter
     /// stream, using the supplied options.
     /// </summary>
     /// <param name="utf8Toml">The writable destination stream.</param>
-    /// <param name="options">The writer options controlling the maximum nesting depth.</param>
+    /// <param name="options">The writer options controlling the maximum nesting depth and the layout.</param>
     /// <exception cref="ArgumentNullException">
     /// Thrown when <paramref name="utf8Toml" /> is <see langword="null" />.
     /// </exception>
@@ -48,7 +48,7 @@ public ref partial struct Utf8TomlWriter
         ThrowHelper.ThrowIfStreamNotWritable(utf8Toml);
 
         var streamBuffer = new ArrayBufferWriter<byte>();
-        _state = State.Rent(streamBuffer, EffectiveDepth(options), utf8Toml, streamBuffer);
+        _state = State.Rent(streamBuffer, EffectiveDepth(options), options.Layout, utf8Toml, streamBuffer);
     }
 
     /// <summary>

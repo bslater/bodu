@@ -83,6 +83,9 @@ public sealed partial class TomlSerializerOptions
     /// <summary>The representation used when writing a decimal value.</summary>
     private TomlDecimalHandling _decimalHandling = TomlDecimalHandling.Float;
 
+    /// <summary>The layout of a document written, or <see langword="null" /> for the normalized one.</summary>
+    private TomlLayout? _layout;
+
     /// <summary>The document root type <see cref="RootMapsToTable" /> last found to map to a table, or <see langword="null" />.</summary>
     private Type? _lastTableRootType;
 
@@ -363,6 +366,25 @@ public sealed partial class TomlSerializerOptions
             VerifyMutable();
             ThrowHelper.ThrowIfEnumValueIsUndefined(value);
             _decimalHandling = value;
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets the layout of the documents written, or <see langword="null" /> for the normalized one.
+    /// </summary>
+    /// <value>The layout; <see langword="null" /> by default.</value>
+    /// <remarks>
+    /// The setting controls only how a document is written. A layout is applied to the finished document, in a pass
+    /// over its text; without one the serializer does no work for it.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Thrown when the options are read-only.</exception>
+    public TomlLayout? Layout
+    {
+        get => _layout;
+        set
+        {
+            VerifyMutable();
+            _layout = value;
         }
     }
 

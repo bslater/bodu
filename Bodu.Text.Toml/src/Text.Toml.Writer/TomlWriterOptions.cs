@@ -11,11 +11,11 @@ namespace Bodu.Text.Toml.Writer;
 /// </summary>
 /// <remarks>
 /// <para>
-/// TOML output always uses a normalized layout - keys are emitted in insertion order, sub-tables surface as
-/// <c>[header]</c> blocks, arrays of tables as <c>[[header]]</c> blocks, and every value uses its shortest
-/// round-trippable spelling - so there is no indentation or encoder option. The layout is deterministic for a given
-/// insertion order, but two semantically equal documents built in different orders serialize to different bytes; it is
-/// not a canonical form suitable for hashing or signing.
+/// TOML output uses a normalized layout unless <see cref="Layout" /> asks for another: keys are emitted in insertion
+/// order, sub-tables surface as <c>[header]</c> blocks, arrays of tables as <c>[[header]]</c> blocks, and every value
+/// uses its shortest round-trippable spelling. The layout is deterministic for a given insertion order, but two
+/// semantically equal documents built in different orders serialize to different bytes; it is not a canonical form
+/// suitable for hashing or signing.
 /// </para>
 /// <para>
 /// The writer always emits text that is valid under both TOML v1.0.0 and v1.1.0, so <see cref="SpecVersion" /> has no
@@ -57,4 +57,14 @@ public struct TomlWriterOptions
     /// value is clamped to.
     /// </value>
     public int MaxDepth { get; set; }
+
+    /// <summary>
+    /// Gets or sets the layout of the document, or <see langword="null" /> for the normalized one.
+    /// </summary>
+    /// <value>The layout; the default is <see langword="null" />.</value>
+    /// <remarks>
+    /// The layout is applied to the finished document when its root table is closed. A writer without one does no work
+    /// for it.
+    /// </remarks>
+    public TomlLayout? Layout { get; set; }
 }

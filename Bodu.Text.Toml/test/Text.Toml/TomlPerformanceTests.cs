@@ -60,6 +60,10 @@ public sealed class TomlPerformanceTests
             yield return [new PerformanceBudget("write a node tree with its comments", () => commentedNode.WriteTo(NewWriter(output)), json.WriteNode, 4.8, 25_600)];
             yield return [new PerformanceBudget("serialize", () => Serialize(output, catalog), json.Serialize, 1.4, 0)];
 
+            // JSON is written once and this text twice, first without the layout and then in it.
+            var options = new TomlSerializerOptions { Layout = new TomlLayout { IndentSize = 2, MaxArrayWidth = 80, MaxInlineTableWidth = 80, LiteralStrings = true, MultiLineStrings = true } };
+            yield return [new PerformanceBudget("serialize in a layout", () => Serialize(output, catalog, options), json.Serialize, 3.0, 0)];
+
             // The array is wrapped, not copied: a copy would take another 8,000 bytes.
             var numbers = new MemberOf<ImmutableArray<int>> { Value = [.. Enumerable.Range(0, 2_000)] };
             var jsonNumbers = new JsonReference<MemberOf<ImmutableArray<int>>>(numbers);
@@ -189,9 +193,10 @@ public sealed class TomlPerformanceTests
     /// <typeparam name="T">The type of the model.</typeparam>
     /// <param name="output">The destination.</param>
     /// <param name="model">The model.</param>
-    private static void Serialize<T>(ArrayBufferWriter<byte> output, T model)
+    /// <param name="options">The options, or <see langword="null" /> for the default ones.</param>
+    private static void Serialize<T>(ArrayBufferWriter<byte> output, T model, TomlSerializerOptions? options = null)
     {
         output.ResetWrittenCount();
-        TomlSerializer.Serialize(output, model);
+        TomlSerializer.Serialize(output, model, options);
     }
 }

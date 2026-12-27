@@ -18,7 +18,7 @@ namespace Bodu.Text.Toml.Nodes;
 /// <remarks>
 /// <para>
 /// A node tree is editable in place: containers expose the standard collection surfaces, scalar values can be replaced,
-/// and any node can be re-serialized to normalized TOML through <see cref="WriteTo" /> or <see cref="ToUtf8Bytes" />.
+/// and any node can be re-serialized to normalized TOML through <see cref="WriteTo" /> or <see cref="ToUtf8Bytes()" />.
 /// TOML defines eight scalar value kinds - a string, a 64-bit integer, a float, a Boolean, and the four date-time
 /// kinds - and has no null token, so the model defines no null node; a tree that still contains a
 /// <see langword="null" /> entry cannot be written.
@@ -239,7 +239,7 @@ public abstract class TomlNode
     /// <remarks>
     /// Because a TOML document's root must be a table, the writer produces a document only when the outermost node is a
     /// <see cref="TomlObject" />. Writing a node whose root is a scalar or array yields no document; use
-    /// <see cref="ToUtf8Bytes" /> to obtain the normalized bytes, which validates the table-root rule.
+    /// <see cref="ToUtf8Bytes()" /> to obtain the normalized bytes, which validates the table-root rule.
     /// </remarks>
     public abstract void WriteTo(Utf8TomlWriter writer);
 
@@ -254,7 +254,23 @@ public abstract class TomlNode
     /// Thrown when this node's root is not a <see cref="TomlObject" />, or the subtree rooted at this node contains a
     /// <see langword="null" /> entry, which has no TOML representation.
     /// </exception>
-    public byte[] ToUtf8Bytes()
+    public byte[] ToUtf8Bytes() =>
+        ToUtf8Bytes(default);
+
+    /// <summary>
+    /// Serializes this node to a new TOML byte array, using the supplied writer options.
+    /// </summary>
+    /// <param name="options">The options, which select the layout and the maximum nesting depth.</param>
+    /// <returns>The UTF-8 TOML encoding of this node.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when a string or key in the subtree rooted at this node contains an unpaired surrogate.
+    /// </exception>
+    /// <exception cref="TomlSerializationException">
+    /// Thrown when this node's root is not a <see cref="TomlObject" />, the subtree rooted at this node contains a
+    /// <see langword="null" /> entry, which has no TOML representation, or it is nested deeper than
+    /// <paramref name="options" /> allows.
+    /// </exception>
+    public byte[] ToUtf8Bytes(TomlWriterOptions options)
     {
         if (GetValueKind() != TomlValueKind.Table)
         {
@@ -263,7 +279,7 @@ public abstract class TomlNode
         }
 
         var buffer = new ArrayBufferWriter<byte>();
-        var writer = new Utf8TomlWriter(buffer);
+        var writer = new Utf8TomlWriter(buffer, options);
         try
         {
             WriteTo(writer);
@@ -605,7 +621,7 @@ public abstract class TomlNode
     /// </summary>
     /// <returns>A textual rendering of this node.</returns>
     /// <remarks>
-    /// A <see cref="TomlObject" /> renders as the document <see cref="ToUtf8Bytes" /> writes for it. A
+    /// A <see cref="TomlObject" /> renders as the document <see cref="ToUtf8Bytes()" /> writes for it. A
     /// <see cref="TomlArray" />, which cannot be a document's root, renders as the inline array a document writes for
     /// it after a member's key, such as <c>[1, "two", { a = 3 }]</c>. A <see cref="TomlValue" /> renders as the text of
     /// its value, and never throws.
@@ -615,8 +631,8 @@ public abstract class TomlNode
     /// </para>
     /// <para>
     /// A table or array is rendered by writing it as TOML, so its <see cref="ToString" /> throws, as
-    /// <see cref="ToUtf8Bytes" /> does, when the subtree rooted at it holds a <see langword="null" /> entry, which has
-    /// no TOML representation, or a string or key with an unpaired surrogate, which has no UTF-8 encoding.
+    /// <see cref="ToUtf8Bytes()" /> does, when the subtree rooted at it holds a <see langword="null" /> entry, which
+    /// has no TOML representation, or a string or key with an unpaired surrogate, which has no UTF-8 encoding.
     /// </para>
     /// </remarks>
     public abstract override string ToString();

@@ -107,7 +107,7 @@ public static class TomlSerializer
         TomlSerializerOptions effective = options ?? s_defaultOptions;
         RequireRootIsTable(value, effective);
 
-        var writer = new Utf8TomlWriter(destination, new TomlWriterOptions { MaxDepth = effective.MaxDepth });
+        var writer = new Utf8TomlWriter(destination, new TomlWriterOptions { MaxDepth = effective.MaxDepth, Layout = effective.Layout });
         SerializerEngine.Serialize(writer, value, effective);
     }
 

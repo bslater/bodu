@@ -31,7 +31,7 @@ public ref partial struct Utf8TomlWriter
     /// one does, so a write that fails leaves the destination untouched.
     /// </para>
     /// <para>
-    /// The serializer's writer, and that of <see cref="Nodes.TomlNode.ToUtf8Bytes" />, takes its state from
+    /// The serializer's writer, and that of <see cref="Nodes.TomlNode.ToUtf8Bytes()" />, takes its state from
     /// <see cref="Rent" /> and hands it back through <see cref="Return" /> when the write ends, so a write allocates no
     /// state once the thread has written a document; a writer constructed while another on the same thread holds the
     /// cached state gets a new one. <see cref="Return" /> clears the state, dropping every reference it holds to the
@@ -103,6 +103,12 @@ public ref partial struct Utf8TomlWriter
         internal int MaxDepth { get; private set; }
 
         /// <summary>
+        /// Gets the layout of the document, or <see langword="null" /> for the normalized one.
+        /// </summary>
+        /// <value>The layout, or <see langword="null" />.</value>
+        internal TomlLayout? Layout { get; private set; }
+
+        /// <summary>
         /// Gets the destination stream when the writer was constructed over one, with the rendered output awaiting a
         /// flush; otherwise <see langword="null" />.
         /// </summary>
@@ -168,6 +174,7 @@ public ref partial struct Utf8TomlWriter
         /// </summary>
         /// <param name="output">The destination buffer writer.</param>
         /// <param name="maxDepth">The effective maximum nesting depth.</param>
+        /// <param name="layout">The layout of the document, or <see langword="null" /> for the normalized one.</param>
         /// <param name="stream">
         /// The destination stream, or <see langword="null" /> for a buffer-writer destination.
         /// </param>
@@ -175,7 +182,7 @@ public ref partial struct Utf8TomlWriter
         /// The intermediate buffer of a stream destination, or <see langword="null" />.
         /// </param>
         /// <returns>An empty state for the writer.</returns>
-        internal static State Rent(IBufferWriter<byte> output, int maxDepth, Stream? stream, ArrayBufferWriter<byte>? streamBuffer)
+        internal static State Rent(IBufferWriter<byte> output, int maxDepth, TomlLayout? layout, Stream? stream, ArrayBufferWriter<byte>? streamBuffer)
         {
             State? state = s_cached;
             if (state is null)
@@ -185,6 +192,7 @@ public ref partial struct Utf8TomlWriter
 
             state._output = output;
             state.MaxDepth = maxDepth;
+            state.Layout = layout;
             state.Stream = stream;
             state.StreamBuffer = streamBuffer;
             return state;
@@ -246,7 +254,20 @@ public ref partial struct Utf8TomlWriter
         /// </summary>
         internal void CommitDocument()
         {
-            ReadOnlySpan<byte> document = _document.WrittenSpan;
+            if (Layout is null)
+                Commit(_document);
+            else
+                CommitLayout(Layout);
+        }
+
+        /// <summary>
+        /// Copies a finished document to the destination, and counts its bytes as committed, or as pending for a stream
+        /// destination.
+        /// </summary>
+        /// <param name="source">The buffer that holds the document.</param>
+        private void Commit(TomlWriterBuffer source)
+        {
+            ReadOnlySpan<byte> document = source.WrittenSpan;
             int length = document.Length;
             IBufferWriter<byte> output = Output;
             while (!document.IsEmpty)
@@ -328,6 +349,7 @@ public ref partial struct Utf8TomlWriter
             Reset();
             _output = null;
             MaxDepth = 0;
+            Layout = null;
             Stream = null;
             StreamBuffer = null;
         }

@@ -346,7 +346,7 @@ public sealed class TomlArray
     /// <inheritdoc />
     /// <remarks>
     /// The array is rendered in the inline form a document writes for it after a member's key, <c>[v1, v2]</c> with
-    /// every element inline, rather than through <see cref="TomlNode.ToUtf8Bytes" />, which rejects it because a TOML
+    /// every element inline, rather than through <see cref="TomlNode.ToUtf8Bytes()" />, which rejects it because a TOML
     /// document's root must be a table.
     /// </remarks>
     /// <exception cref="ArgumentException">

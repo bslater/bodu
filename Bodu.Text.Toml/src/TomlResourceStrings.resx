@@ -112,4 +112,5 @@
   <data name="Op_Invalid_TomlReaderValueType" xml:space="preserve"><value>The current token cannot be read as the requested value type.</value></data>
   <data name="Op_Invalid_TomlReaderSkipPartial" xml:space="preserve"><value>Skipping is not supported on partial data; use TrySkip instead.</value></data>
   <data name="Format_Invalid_TomlReaderValue" xml:space="preserve"><value>The current token cannot be converted to the requested numeric type.</value></data>
+  <data name="Arg_OutOfRange_LayoutNewLine" xml:space="preserve"><value>The line break must be "\n" or "\r\n".</value></data>
 </root>

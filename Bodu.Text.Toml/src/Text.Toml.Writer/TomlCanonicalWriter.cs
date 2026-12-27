@@ -36,7 +36,7 @@ internal static class TomlCanonicalWriter
     private const long TicksPerSecond = 10_000_000L;
 
     /// <summary>The number of spaces an element of an array written over several lines is indented by for each array it is in.</summary>
-    private const int IndentSize = 4;
+    internal const int IndentSize = 4;
 
     /// <summary>
     /// Writes a document: the comments of its root table, if it has any above it, then the table's contents.

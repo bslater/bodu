@@ -902,5 +902,14 @@ namespace Bodu {
                 return ResourceManager.GetString("Format_Invalid_TomlReaderValue", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The line break must be "\n" or "\r\n"..
+        /// </summary>
+        internal static string Arg_OutOfRange_LayoutNewLine {
+            get {
+                return ResourceManager.GetString("Arg_OutOfRange_LayoutNewLine", resourceCulture);
+            }
+        }
     }
 }
