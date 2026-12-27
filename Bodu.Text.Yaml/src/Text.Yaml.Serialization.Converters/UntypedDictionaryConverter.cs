@@ -20,7 +20,9 @@ namespace Bodu.Text.Yaml.Serialization.Converters;
 /// <remarks>
 /// Distinct keys whose string forms collide (for example the integer <c>1</c> and the string <c>"1"</c>) are rejected
 /// with <see cref="YamlSerializationException" />, so the serializer never emits a document its own parser would reject
-/// as a duplicate key. Entry values dispatch on their runtime type; a null value writes the null scalar.
+/// as a duplicate key. Entry values dispatch on their runtime type; a null value writes the null scalar. A key is read
+/// as its text, so a dictionary that takes no string as a key can be written but not read, and is rejected with
+/// <see cref="YamlSerializationException" />.
 /// </remarks>
 [RequiresUnreferencedCode(YamlTrimming.RequiresUnreferencedCodeMessage)]
 [RequiresDynamicCode(YamlTrimming.RequiresDynamicCodeMessage)]
@@ -57,7 +59,15 @@ internal sealed class UntypedDictionaryConverter
         {
             string name = reader.GetString();
             reader.Read();
-            dictionary[name] = ChildBinder.Read(ref reader, valueConverter, typeof(object), options, name);
+            object? value = ChildBinder.Read(ref reader, valueConverter, typeof(object), options, name);
+            try
+            {
+                dictionary[name] = value;
+            }
+            catch (ArgumentException ex)
+            {
+                throw ValueConversionFailure.Create(ref reader, typeToConvert, ex);
+            }
         }
 
         return dictionary;

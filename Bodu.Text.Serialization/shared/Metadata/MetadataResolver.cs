@@ -413,6 +413,11 @@ internal static class MetadataResolver
     /// </summary>
     /// <param name="type">The type to construct.</param>
     /// <returns>The chosen constructor, or <see langword="null" /> when a parameterless construction applies.</returns>
+    /// <remarks>
+    /// A structure is created as its default and its members are then set, unless an attribute names a constructor. A
+    /// <see cref="KeyValuePair{TKey, TValue}" /> has no member that can be set, so it is created from its key and its
+    /// value.
+    /// </remarks>
     private static ConstructorInfo? ChooseConstructor(Type type)
     {
         ConstructorInfo[] constructors = type.GetConstructors(MemberFlags);
@@ -422,8 +427,11 @@ internal static class MetadataResolver
             return attributed;
 
         ConstructorInfo? parameterless = Array.Find(constructors, static c => c.GetParameters().Length == 0);
-        if (parameterless is not null || type.IsValueType)
+        if (parameterless is not null)
             return parameterless;
+
+        if (type.IsValueType && !IsKeyValuePair(type))
+            return null;
 
         if (constructors.Length == 0)
             return null;
@@ -444,6 +452,11 @@ internal static class MetadataResolver
     /// </summary>
     /// <param name="drafts">The property drafts.</param>
     /// <param name="parameters">The chosen constructor's parameters.</param>
+    /// <remarks>
+    /// A member bound to a parameter without a default is required. Those of a
+    /// <see cref="KeyValuePair{TKey, TValue}" /> are not, since it has no way to give them one: a null value may be
+    /// left out when it is written.
+    /// </remarks>
     private static void BindConstructorParameters(List<Draft> drafts, ParameterInfo[] parameters)
     {
         for (int i = 0; i < parameters.Length; i++)
@@ -455,9 +468,17 @@ internal static class MetadataResolver
 
             match.ConstructorParameterIndex = i;
             match.DefaultValue = parameter.HasDefaultValue ? parameter.DefaultValue : DefaultOf(parameter.ParameterType);
-            match.RequiredByConstructor = !parameter.HasDefaultValue;
+            match.RequiredByConstructor = !parameter.HasDefaultValue && !IsKeyValuePair(parameter.Member.DeclaringType!);
         }
     }
+
+    /// <summary>
+    /// Determines whether a type is a <see cref="KeyValuePair{TKey, TValue}" />.
+    /// </summary>
+    /// <param name="type">The type.</param>
+    /// <returns><see langword="true" /> when it is; otherwise <see langword="false" />.</returns>
+    private static bool IsKeyValuePair(Type type) =>
+        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(KeyValuePair<,>);
 
     /// <summary>
     /// Sorts drafts into write order: by the order each member sets, and as declared among members of the same order.
