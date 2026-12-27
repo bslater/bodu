@@ -141,6 +141,91 @@ public sealed partial class TomlDocumentReaderTests
     }
 
     /// <summary>
+    /// Verifies that a malformed number is reported at the character that makes it one, or, where a digit is missing, at
+    /// the place the digit should be.
+    /// </summary>
+    /// <param name="value">The value of the document's one key, which starts at column 5.</param>
+    /// <param name="column">The column of the offending character.</param>
+    [TestMethod]
+    [DataRow("@", 5, DisplayName = "not a number at all")]
+    [DataRow("nope", 5, DisplayName = "a word with an exponent letter")]
+    [DataRow("12x4", 7, DisplayName = "a letter in an integer")]
+    [DataRow("-1x", 7, DisplayName = "a letter in a signed integer")]
+    [DataRow("1_0x", 8, DisplayName = "a letter after a separator")]
+    [DataRow("+-1", 6, DisplayName = "a second sign")]
+    [DataRow("+", 6, DisplayName = "a sign alone")]
+    [DataRow("007", 5, DisplayName = "leading zeros")]
+    [DataRow("-01", 6, DisplayName = "a leading zero after a sign")]
+    [DataRow("0x1g", 8, DisplayName = "a letter past f in a hexadecimal integer")]
+    [DataRow("0x1_2g", 10, DisplayName = "a letter past f after a separator")]
+    [DataRow("0o18", 8, DisplayName = "an eight in an octal integer")]
+    [DataRow("0b12", 8, DisplayName = "a two in a binary integer")]
+    [DataRow("0x", 7, DisplayName = "a prefix alone")]
+    [DataRow("+0x1", 7, DisplayName = "a prefix after a sign")]
+    [DataRow(".5", 5, DisplayName = "a fraction without a whole part")]
+    [DataRow("1.", 7, DisplayName = "a point without a fraction")]
+    [DataRow("1.e5", 7, DisplayName = "an exponent directly after the point")]
+    [DataRow("1.2.3", 8, DisplayName = "a second point")]
+    [DataRow("01.5", 5, DisplayName = "a leading zero in a float")]
+    [DataRow("-01.5", 6, DisplayName = "a leading zero in a signed float")]
+    [DataRow("1e", 7, DisplayName = "an exponent without digits")]
+    [DataRow("1e+", 8, DisplayName = "a signed exponent without digits")]
+    [DataRow("1_0.2_0x", 12, DisplayName = "a letter in a float after separators")]
+    [DataRow("1_0.2_0.3", 12, DisplayName = "a second point after separators")]
+    public void Ctor_WhenNumberIsMalformed_ShouldReportTheOffendingCharacter(string value, int column) =>
+        AssertValueErrorColumn(value, column);
+
+    /// <summary>
+    /// Verifies that an integer outside the range of a 64-bit integer is reported where it starts.
+    /// </summary>
+    /// <param name="value">The value of the document's one key, which starts at column 5.</param>
+    [TestMethod]
+    [DataRow("9223372036854775808", DisplayName = "one past the largest")]
+    [DataRow("-9223372036854775809", DisplayName = "one below the smallest")]
+    [DataRow("99999999999999999999999", DisplayName = "past an unsigned 64-bit integer")]
+    [DataRow("-99999999999999999999999", DisplayName = "far below the smallest")]
+    [DataRow("0x8000000000000000", DisplayName = "one past the largest, in hexadecimal")]
+    [DataRow("0xfffffffffffffffff", DisplayName = "past an unsigned 64-bit integer, in hexadecimal")]
+    public void Ctor_WhenIntegerIsOutOfRange_ShouldReportItsStart(string value) =>
+        AssertValueErrorColumn(value, 5);
+
+    /// <summary>
+    /// Verifies that a date or time with a component out of range, or that is not a digit where one belongs, is reported
+    /// at that component or character.
+    /// </summary>
+    /// <param name="value">The value of the document's one key, which starts at column 5.</param>
+    /// <param name="column">The column of the component or character.</param>
+    [TestMethod]
+    [DataRow("0000-01-01", 5, DisplayName = "year zero")]
+    [DataRow("2020-13-01", 10, DisplayName = "month thirteen")]
+    [DataRow("2020-00-01", 10, DisplayName = "month zero")]
+    [DataRow("2020-01-32", 13, DisplayName = "day thirty-two")]
+    [DataRow("2020-01-00", 13, DisplayName = "day zero")]
+    [DataRow("2021-02-29", 13, DisplayName = "a leap day in another year")]
+    [DataRow("2020-1x-01", 11, DisplayName = "a letter in the month")]
+    [DataRow("2020-1", 11, DisplayName = "half a month")]
+    [DataRow("2020/01/01", 9, DisplayName = "slashes")]
+    [DataRow("2020-13-01T00:00:00", 10, DisplayName = "month thirteen of a local date-time")]
+    [DataRow("2020-02-30 00:00:00", 13, DisplayName = "day thirty of February in a local date-time")]
+    [DataRow("2020-01-01T24:00:00", 16, DisplayName = "hour twenty-four")]
+    [DataRow("2020-01-01T00:60:00", 19, DisplayName = "minute sixty")]
+    [DataRow("2020-01-01T00:00:61", 22, DisplayName = "second sixty-one")]
+    [DataRow("2020-01-01T00:00:60Z", 22, DisplayName = "a leap second")]
+    [DataRow("2020-01-01T00:00:0xZ", 23, DisplayName = "a letter in the seconds")]
+    [DataRow("2020-13-01T00:00:00Z", 10, DisplayName = "month thirteen of an offset date-time")]
+    [DataRow("2020-01-01T00:00:00+24:00", 25, DisplayName = "offset hour twenty-four")]
+    [DataRow("2020-01-01T00:00:00-01:60", 28, DisplayName = "offset minute sixty")]
+    [DataRow("2020-01-01T00:00:00+15:00", 24, DisplayName = "an offset past fourteen hours")]
+    [DataRow("0001-01-01T00:00:00+01:00", 5, DisplayName = "an instant before the calendar")]
+    [DataRow("24:00:00", 5, DisplayName = "hour twenty-four of a local time")]
+    [DataRow("00:60:00", 8, DisplayName = "minute sixty of a local time")]
+    [DataRow("00:00:61", 11, DisplayName = "second sixty-one of a local time")]
+    [DataRow("00:00:60", 11, DisplayName = "a leap second of a local time")]
+    [DataRow("00:0x:00", 9, DisplayName = "a letter in the minutes of a local time")]
+    public void Ctor_WhenDateOrTimeIsInvalid_ShouldReportTheComponent(string value, int column) =>
+        AssertValueErrorColumn(value, column);
+
+    /// <summary>
     /// Verifies that a duplicate key in a document with CRLF line endings is reported at the same line and column as in
     /// the same document with LF line endings.
     /// </summary>
@@ -298,5 +383,26 @@ public sealed partial class TomlDocumentReaderTests
         });
 
         Assert.AreEqual((1, 7, 6), (ex.LineNumber, ex.ColumnNumber, ex.Offset));
+    }
+
+    /// <summary>
+    /// Asserts where the error in the value of a document's one key is reported: on its line, at a column, whether the
+    /// document ends with the value or goes on after it.
+    /// </summary>
+    /// <param name="value">The value, which starts at column 5.</param>
+    /// <param name="column">The expected column.</param>
+    private static void AssertValueErrorColumn(string value, int column)
+    {
+        foreach (string end in new[] { string.Empty, "\n", " # c\nc = 1\n" })
+        {
+            TomlFormatException ex = Assert.ThrowsExactly<TomlFormatException>(() =>
+            {
+                _ = Create("a = 1\nb = " + value + end);
+            });
+
+            Assert.AreEqual(2, ex.LineNumber, "The line, with '" + end + "' after the value.");
+            Assert.AreEqual(column, ex.ColumnNumber, "The column, with '" + end + "' after the value.");
+            Assert.AreEqual(column + 5, ex.Offset, "The offset, with '" + end + "' after the value.");
+        }
     }
 }
