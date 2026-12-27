@@ -423,12 +423,12 @@ public ref partial struct Utf8TomlReader
             if (b == (byte)'_')
             {
                 if (j == 0 || j == body.Length - 1 || !IsDigit(body[j - 1]) || !IsDigit(body[j + 1]))
-                    throw NumberError(TomlResourceStrings.Format_Invalid_TomlInvalidNumber, i + j);
+                    throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidNumber, i + j);
                 continue;
             }
 
             if (!IsDigit(b))
-                throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidNumber);
+                throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidNumber, i + j);
 
             if (digitCount == 0)
                 firstDigit = b;
@@ -438,7 +438,7 @@ public ref partial struct Utf8TomlReader
         if (digitCount == 0)
             throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidNumber);
         if (digitCount > 1 && firstDigit == (byte)'0')
-            throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidNumber);
+            throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidNumber, i);
 
         ulong magnitude = 0;
         foreach (byte b in body)
@@ -448,19 +448,19 @@ public ref partial struct Utf8TomlReader
 
             uint d = (uint)(b - (byte)'0');
             if (magnitude > (ulong.MaxValue - d) / 10)
-                throw Error(TomlResourceStrings.Format_Invalid_TomlIntegerOutOfRange);
+                throw ValueError(TomlResourceStrings.Format_Invalid_TomlIntegerOutOfRange, 0);
             magnitude = (magnitude * 10) + d;
         }
 
         if (negative)
         {
             if (magnitude > (ulong)long.MaxValue + 1)
-                throw Error(TomlResourceStrings.Format_Invalid_TomlIntegerOutOfRange);
+                throw ValueError(TomlResourceStrings.Format_Invalid_TomlIntegerOutOfRange, 0);
             return magnitude == (ulong)long.MaxValue + 1 ? long.MinValue : -(long)magnitude;
         }
 
         if (magnitude > long.MaxValue)
-            throw Error(TomlResourceStrings.Format_Invalid_TomlIntegerOutOfRange);
+            throw ValueError(TomlResourceStrings.Format_Invalid_TomlIntegerOutOfRange, 0);
         return (long)magnitude;
     }
 
@@ -485,25 +485,26 @@ public ref partial struct Utf8TomlReader
                 continue;
 
             if (j == 0 || j == body.Length - 1 || !IsNeighborDigit(body[j - 1], allowHexLetters) || !IsNeighborDigit(body[j + 1], allowHexLetters))
-                throw NumberError(TomlResourceStrings.Format_Invalid_TomlInvalidNumber, PrefixLength + j);
+                throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidNumber, PrefixLength + j);
         }
 
         ulong value = 0;
-        foreach (byte b in body)
+        for (int j = 0; j < body.Length; j++)
         {
+            byte b = body[j];
             if (b == (byte)'_')
                 continue;
 
             int d = HexValue(b);
             if (d < 0 || d >= radix)
-                throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidNumber);
+                throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidNumber, PrefixLength + j);
             if (value > (ulong.MaxValue - (ulong)d) / (ulong)radix)
-                throw Error(TomlResourceStrings.Format_Invalid_TomlIntegerOutOfRange);
+                throw ValueError(TomlResourceStrings.Format_Invalid_TomlIntegerOutOfRange, 0);
             value = (value * (ulong)radix) + (ulong)d;
         }
 
         if (value > long.MaxValue)
-            throw Error(TomlResourceStrings.Format_Invalid_TomlIntegerOutOfRange);
+            throw ValueError(TomlResourceStrings.Format_Invalid_TomlIntegerOutOfRange, 0);
         return (long)value;
     }
 
@@ -522,7 +523,7 @@ public ref partial struct Utf8TomlReader
             if (b == (byte)'_')
             {
                 if (j == 0 || j == token.Length - 1 || !IsDigit(token[j - 1]) || !IsDigit(token[j + 1]))
-                    throw NumberError(TomlResourceStrings.Format_Invalid_TomlInvalidNumber, j);
+                    throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidNumber, j);
                 continue;
             }
 
@@ -530,18 +531,44 @@ public ref partial struct Utf8TomlReader
         }
 
         ReadOnlySpan<char> clean = buffer[..n];
-        if (!IsValidFloatLiteral(clean))
-            throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidNumber);
+        int invalid = IndexOfInvalidFloatCharacter(clean);
+        if (invalid >= 0)
+            throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidNumber, IndexWithSeparators(token, invalid));
 
         return double.Parse(clean, NumberStyles.Float, CultureInfo.InvariantCulture);
     }
 
     /// <summary>
-    /// Validates that <paramref name="s" /> is a TOML float literal (underscores already removed).
+    /// Finds the byte of a number token that is a given character of the token without its digit separators.
+    /// </summary>
+    /// <param name="token">The token bytes.</param>
+    /// <param name="index">
+    /// The index of the character once the separators are removed, or their count for the end.
+    /// </param>
+    /// <returns>The index of the byte, or the token's length for the end.</returns>
+    private static int IndexWithSeparators(ReadOnlySpan<byte> token, int index)
+    {
+        int at = 0;
+        while (at < token.Length && (index > 0 || token[at] == (byte)'_'))
+        {
+            if (token[at] != (byte)'_')
+                index--;
+            at++;
+        }
+
+        return at;
+    }
+
+    /// <summary>
+    /// Finds the first character that keeps <paramref name="s" /> from being a TOML float literal (underscores already
+    /// removed).
     /// </summary>
     /// <param name="s">The candidate literal.</param>
-    /// <returns><see langword="true" /> when the literal is a valid TOML float.</returns>
-    private static bool IsValidFloatLiteral(ReadOnlySpan<char> s)
+    /// <returns>
+    /// The index of the character, which is the literal's length where a digit is missing from its end, or -1 when the
+    /// literal is a valid TOML float.
+    /// </returns>
+    private static int IndexOfInvalidFloatCharacter(ReadOnlySpan<char> s)
     {
         int i = 0;
         if (i < s.Length && (s[i] == '+' || s[i] == '-'))
@@ -552,10 +579,8 @@ public ref partial struct Utf8TomlReader
         while (i < s.Length && s[i] is >= '0' and <= '9')
             i++;
         int intLen = i - intStart;
-        if (intLen == 0)
-            return false;
-        if (intLen > 1 && s[intStart] == '0')
-            return false;
+        if (intLen == 0 || (intLen > 1 && s[intStart] == '0'))
+            return intStart;
 
         bool hasFraction = false;
         if (i < s.Length && s[i] == '.')
@@ -566,7 +591,7 @@ public ref partial struct Utf8TomlReader
             while (i < s.Length && s[i] is >= '0' and <= '9')
                 i++;
             if (i == fracStart)
-                return false;
+                return i;
         }
 
         bool hasExponent = false;
@@ -580,24 +605,24 @@ public ref partial struct Utf8TomlReader
             while (i < s.Length && s[i] is >= '0' and <= '9')
                 i++;
             if (i == expStart)
-                return false;
+                return i;
         }
 
-        return i == s.Length && (hasFraction || hasExponent);
+        return i == s.Length && (hasFraction || hasExponent) ? -1 : i;
     }
 
     /// <summary>
-    /// Creates a <see cref="TomlFormatException" /> positioned at a byte of the number token being scanned, for an
-    /// error that a specific character of the literal causes, such as a misplaced digit separator.
+    /// Creates a <see cref="TomlFormatException" /> positioned at a byte of the number, date or time being scanned, for
+    /// an error that a specific part of the literal causes, such as a misplaced digit separator.
     /// </summary>
     /// <param name="message">The error message.</param>
-    /// <param name="index">The index of the offending byte within the token.</param>
+    /// <param name="index">The index of the offending byte within the token, zero for the value as a whole.</param>
     /// <returns>The exception to throw.</returns>
     /// <remarks>
-    /// A number never spans lines, so the offending byte lies on the token's line, <paramref name="index" /> columns
-    /// after the token's first byte.
+    /// None of these values spans lines, so the offending byte lies on the token's line, <paramref name="index" />
+    /// columns after the token's first byte.
     /// </remarks>
-    private readonly TomlFormatException NumberError(string message, int index) =>
+    private readonly TomlFormatException ValueError(string message, int index) =>
         new(message, _tokenLine, _tokenColumn + index, _tokenStart + index);
 
     /// <summary>

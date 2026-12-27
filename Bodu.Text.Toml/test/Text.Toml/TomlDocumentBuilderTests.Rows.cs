@@ -109,7 +109,7 @@ public sealed partial class TomlDocumentBuilderTests
     /// <param name="message">The name of the resource string the error carries.</param>
     /// <param name="column">The expected 1-based column of the error.</param>
     [TestMethod]
-    [DataRow("a = 1\na = 01\n", nameof(TomlResourceStrings.Format_Invalid_TomlInvalidNumber), 7, DisplayName = "malformed number")]
+    [DataRow("a = 1\na = 01\n", nameof(TomlResourceStrings.Format_Invalid_TomlInvalidNumber), 5, DisplayName = "malformed number")]
     [DataRow("a = 1\na = { b = 1, b = 2 }\n", nameof(TomlResourceStrings.Format_Invalid_TomlDuplicateKey), 14, DisplayName = "inline table that repeats a key of its own")]
     [DataRow("a = 1\na = [1, \"x]\n", nameof(TomlResourceStrings.Format_Invalid_TomlUnterminatedString), 12, DisplayName = "unterminated string in an array")]
     public void Build_WhenARepeatedKeyHoldsAMalformedValue_ShouldReportTheValue(string toml, string message, int column)
