@@ -94,6 +94,61 @@ public partial class BencodeSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a list and a dictionary of their own type are written as arrays and dictionaries of themselves, and read
+    /// back.
+    /// </summary>
+    [TestMethod]
+    public void SerializeDeserialize_WhenCollectionHoldsItsOwnType_ShouldNestIt()
+    {
+        var list = new NestedList([[], new NestedList([[]])]);
+        var map = new NestedMap([new("a", new()), new("b", new NestedMap([new("c", new())]))]);
+
+        byte[] listData = Subject.Instance.Serialize(new MemberOf<NestedList> { Value = list });
+        byte[] mapData = Subject.Instance.Serialize(map);
+
+        Assert.AreEqual("d5:Valuellelleeee", Encoding.UTF8.GetString(listData));
+        Assert.AreEqual("d1:ade1:bd1:cdeee", Encoding.UTF8.GetString(mapData));
+        Assert.AreEqual(list, Subject.Instance.Deserialize<MemberOf<NestedList>>(listData).Value);
+        Assert.AreEqual(map, Subject.Instance.Deserialize<NestedMap>(mapData));
+    }
+
+    /// <summary>
+    /// Verifies that two collection types that hold each other are written alike whichever of them the options meet
+    /// first.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenCollectionTypesHoldEachOther_ShouldWriteAlikeFromEither()
+    {
+        var map = new AlternatingMap([new("a", new AlternatingList([new AlternatingMap([new("b", new AlternatingList([new()]))])]))]);
+        var mapFirst = new BencodeSerializerOptions();
+        var listFirst = new BencodeSerializerOptions();
+        _ = listFirst.GetConverter(typeof(AlternatingList));
+
+        byte[] fromMap = BencodeSerializer.Serialize(map, mapFirst);
+        byte[] fromList = BencodeSerializer.Serialize(map, listFirst);
+
+        Assert.AreEqual("d1:ald1:bldeeeee", Encoding.UTF8.GetString(fromMap));
+        Assert.AreEqual("d1:ald1:bldeeeee", Encoding.UTF8.GetString(fromList));
+        Assert.AreEqual(map, BencodeSerializer.Deserialize<AlternatingMap>(fromMap, mapFirst));
+        Assert.AreEqual(map, BencodeSerializer.Deserialize<AlternatingMap>(fromList, listFirst));
+    }
+
+    /// <summary>
+    /// Verifies that a list of its own type that holds itself is reported as a cycle.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenCollectionOfItsOwnTypeHoldsItself_ShouldThrowBencodeSerializationException()
+    {
+        var list = new NestedList();
+        list.Add(list);
+
+        _ = Assert.ThrowsExactly<BencodeSerializationException>(() =>
+        {
+            _ = Subject.Instance.Serialize(new MemberOf<NestedList> { Value = list });
+        });
+    }
+
+    /// <summary>
     /// Verifies that a type that enumerates itself without end fails at the depth limit.
     /// </summary>
     [TestMethod]

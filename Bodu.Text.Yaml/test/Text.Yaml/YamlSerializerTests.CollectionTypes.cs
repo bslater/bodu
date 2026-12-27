@@ -109,6 +109,61 @@ public partial class YamlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a list and a dictionary of their own type are written as arrays and mappings of themselves, and read
+    /// back.
+    /// </summary>
+    [TestMethod]
+    public void SerializeDeserialize_WhenCollectionHoldsItsOwnType_ShouldNestIt()
+    {
+        var list = new NestedList([[], new NestedList([[]])]);
+        var map = new NestedMap([new("a", new()), new("b", new NestedMap([new("c", new())]))]);
+
+        byte[] listData = Subject.Instance.Serialize(new MemberOf<NestedList> { Value = list });
+        byte[] mapData = Subject.Instance.Serialize(map);
+
+        Assert.AreEqual("Value:\n  - []\n  -\n    - []\n", Encoding.UTF8.GetString(listData));
+        Assert.AreEqual("a: {}\nb:\n  c: {}\n", Encoding.UTF8.GetString(mapData));
+        Assert.AreEqual(list, Subject.Instance.Deserialize<MemberOf<NestedList>>(listData).Value);
+        Assert.AreEqual(map, Subject.Instance.Deserialize<NestedMap>(mapData));
+    }
+
+    /// <summary>
+    /// Verifies that two collection types that hold each other are written alike whichever of them the options meet
+    /// first.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenCollectionTypesHoldEachOther_ShouldWriteAlikeFromEither()
+    {
+        var map = new AlternatingMap([new("a", new AlternatingList([new AlternatingMap([new("b", new AlternatingList([new()]))])]))]);
+        var mapFirst = new YamlSerializerOptions();
+        var listFirst = new YamlSerializerOptions();
+        _ = listFirst.GetConverter(typeof(AlternatingList));
+
+        string fromMap = YamlSerializer.Serialize(map, mapFirst);
+        string fromList = YamlSerializer.Serialize(map, listFirst);
+
+        Assert.AreEqual("a:\n  -\n    b:\n      - {}\n", fromMap);
+        Assert.AreEqual("a:\n  -\n    b:\n      - {}\n", fromList);
+        Assert.AreEqual(map, YamlSerializer.Deserialize<AlternatingMap>(fromMap, mapFirst));
+        Assert.AreEqual(map, YamlSerializer.Deserialize<AlternatingMap>(fromList, listFirst));
+    }
+
+    /// <summary>
+    /// Verifies that a list of its own type that holds itself is reported as a cycle.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenCollectionOfItsOwnTypeHoldsItself_ShouldThrowYamlSerializationException()
+    {
+        var list = new NestedList();
+        list.Add(list);
+
+        _ = Assert.ThrowsExactly<YamlSerializationException>(() =>
+        {
+            _ = Subject.Instance.Serialize(new MemberOf<NestedList> { Value = list });
+        });
+    }
+
+    /// <summary>
     /// Verifies that a type that enumerates itself without end fails at the depth limit.
     /// </summary>
     [TestMethod]

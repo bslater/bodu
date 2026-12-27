@@ -9,6 +9,9 @@ using System.Text;
 using Bodu.Test.Kat;
 using Bodu.Test.Serialization;
 using Bodu.Text.Serialization;
+using Bodu.Text.Toml.Reader;
+using Bodu.Text.Toml.Serialization;
+using Bodu.Text.Toml.Writer;
 
 namespace Bodu.Text.Toml;
 
@@ -137,6 +140,78 @@ public partial class TomlSerializerTests
         byte[] data = Subject.Instance.Serialize(new MemberOf<ReadOnlyTree> { Value = new ReadOnlyTree(new ReadOnlyTree(), new ReadOnlyTree(new ReadOnlyTree())) });
 
         Assert.AreEqual("Value = [[], [[]]]\n", Encoding.UTF8.GetString(data));
+    }
+
+    /// <summary>
+    /// Verifies that a list and a dictionary of their own type are written as arrays and tables of themselves, and read
+    /// back.
+    /// </summary>
+    [TestMethod]
+    public void SerializeDeserialize_WhenCollectionHoldsItsOwnType_ShouldNestIt()
+    {
+        var list = new NestedList([[], new NestedList([[]])]);
+        var map = new NestedMap([new("a", new()), new("b", new NestedMap([new("c", new())]))]);
+
+        byte[] listData = Subject.Instance.Serialize(new MemberOf<NestedList> { Value = list });
+        byte[] mapData = Subject.Instance.Serialize(map);
+
+        Assert.AreEqual("Value = [[], [[]]]\n", Encoding.UTF8.GetString(listData));
+        Assert.AreEqual("[a]\n\n[b]\n\n[b.c]\n", Encoding.UTF8.GetString(mapData));
+        Assert.AreEqual(list, Subject.Instance.Deserialize<MemberOf<NestedList>>(listData).Value);
+        Assert.AreEqual(map, Subject.Instance.Deserialize<NestedMap>(mapData));
+    }
+
+    /// <summary>
+    /// Verifies that two collection types that hold each other are written alike whichever of them the options meet
+    /// first.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenCollectionTypesHoldEachOther_ShouldWriteAlikeFromEither()
+    {
+        var map = new AlternatingMap([new("a", new AlternatingList([new AlternatingMap([new("b", new AlternatingList([new()]))])]))]);
+        var mapFirst = new TomlSerializerOptions();
+        var listFirst = new TomlSerializerOptions();
+        _ = listFirst.GetConverter(typeof(AlternatingList));
+
+        string fromMap = TomlSerializer.Serialize(map, mapFirst);
+        string fromList = TomlSerializer.Serialize(map, listFirst);
+
+        Assert.AreEqual("[[a]]\n\n[[a.b]]\n", fromMap);
+        Assert.AreEqual("[[a]]\n\n[[a.b]]\n", fromList);
+        Assert.AreEqual(map, TomlSerializer.Deserialize<AlternatingMap>(fromMap, mapFirst));
+        Assert.AreEqual(map, TomlSerializer.Deserialize<AlternatingMap>(fromList, listFirst));
+    }
+
+    /// <summary>
+    /// Verifies that a list whose elements are converted by a factory of the caller's, which asks for the list's own
+    /// converter as it creates theirs, is written and read.
+    /// </summary>
+    [TestMethod]
+    public void SerializeDeserialize_WhenCallersFactoryNeedsTheCollectionsConverter_ShouldRoundTrip()
+    {
+        var options = new TomlSerializerOptions();
+        options.Converters.Add(new BranchConverterFactory());
+        var model = new MemberOf<BranchList> { Value = [new Branch { Below = [new Branch { Below = [] }] }, new Branch { Below = [] }] };
+
+        string text = TomlSerializer.Serialize(model, options);
+
+        Assert.AreEqual("Value = [[[]], []]\n", text);
+        Assert.AreEqual(text, TomlSerializer.Serialize(TomlSerializer.Deserialize<MemberOf<BranchList>>(text, options), options));
+    }
+
+    /// <summary>
+    /// Verifies that a list of its own type that holds itself is reported as a cycle.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenCollectionOfItsOwnTypeHoldsItself_ShouldThrowTomlSerializationException()
+    {
+        var list = new NestedList();
+        list.Add(list);
+
+        _ = Assert.ThrowsExactly<TomlSerializationException>(() =>
+        {
+            _ = Subject.Instance.Serialize(new MemberOf<NestedList> { Value = list });
+        });
     }
 
     /// <summary>
@@ -364,5 +439,67 @@ public partial class TomlSerializerTests
         /// <inheritdoc />
         public T Deserialize<T>(byte[] data) =>
             TomlSerializer.Deserialize<T>(data);
+    }
+
+    /// <summary>
+    /// A list of branches.
+    /// </summary>
+    private sealed class BranchList
+        : List<Branch>
+    {
+    }
+
+    /// <summary>
+    /// A branch, which its converter writes as the branches below it.
+    /// </summary>
+    private sealed class Branch
+    {
+        /// <summary>
+        /// Gets or sets the branches below.
+        /// </summary>
+        /// <value>The list.</value>
+        public BranchList Below { get; set; } = [];
+    }
+
+    /// <summary>
+    /// Creates the converter of a branch, from that of the list below it.
+    /// </summary>
+    private sealed class BranchConverterFactory
+        : TomlConverterFactory
+    {
+        /// <inheritdoc />
+        public override bool CanConvert(Type typeToConvert) =>
+            typeToConvert == typeof(Branch);
+
+        /// <inheritdoc />
+        public override TomlConverter CreateConverter(Type typeToConvert, TomlSerializerOptions options) =>
+            new BranchConverter((TomlConverter<BranchList>)options.GetConverter(typeof(BranchList)));
+    }
+
+    /// <summary>
+    /// Reads and writes a branch as the branches below it.
+    /// </summary>
+    private sealed class BranchConverter
+        : TomlConverter<Branch>
+    {
+        /// <summary>The converter of the list.</summary>
+        private readonly TomlConverter<BranchList> _below;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="BranchConverter" /> class.
+        /// </summary>
+        /// <param name="below">The converter of the list.</param>
+        public BranchConverter(TomlConverter<BranchList> below)
+        {
+            _below = below;
+        }
+
+        /// <inheritdoc />
+        public override Branch Read(ref TomlDocumentReader reader, Type typeToConvert, TomlSerializerOptions options) =>
+            new() { Below = _below.Read(ref reader, typeof(BranchList), options) };
+
+        /// <inheritdoc />
+        public override void Write(Utf8TomlWriter writer, Branch value, TomlSerializerOptions options) =>
+            _below.Write(writer, value.Below, options);
     }
 }

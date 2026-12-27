@@ -13,7 +13,8 @@ namespace Bodu.Test.Serialization;
 
 /// <summary>
 /// The collection types a serializer cannot create and fill: interfaces of sets, and the framework's immutable, frozen
-/// and read-only collections. Each row is a value of one, for the tests of every serializer.
+/// and read-only collections; and the types that hold collections of their own type. Each row is a value of one, for the
+/// tests of every serializer.
 /// </summary>
 /// <remarks>
 /// The entries of a dictionary are given in the order of their keys, which Bencode writes them in.
@@ -27,7 +28,7 @@ public static class CollectionTypeCatalog
     public static IEnumerable<object[]> ReadAndWritten =>
         [.. SequencesOf("of numbers", 3, 1, 2), .. SequencesOf<int>("with no element"), .. SequencesOf("of strings", "b", "a"),
             .. SequencesOf("of objects", new CollectionElement { Name = "a", Number = 1 }, new CollectionElement { Name = "b", Number = 2 }),
-            .. OtherSequences(),
+            .. OtherSequences(), .. SelfReferencing(),
             .. DictionariesOf("by string", KeyValuePair.Create("a", 1), KeyValuePair.Create("b", 2)), .. DictionariesOf<string, int>("with no entry"),
             .. DictionariesOf("by number", KeyValuePair.Create(-1, "y"), KeyValuePair.Create(7, "x")),
             .. DictionariesOf("of objects", KeyValuePair.Create("k", new CollectionElement { Name = "a", Number = 1 }))];
@@ -88,6 +89,18 @@ public static class CollectionTypeCatalog
         yield return Sequence("ArraySegment<T> of numbers", static items => new ArraySegment<int>([0, .. items, 9], 1, items.Count()), 3, 1, 2);
         yield return Sequence("ArraySegment<T> with no element", static items => new ArraySegment<int>([.. items]), Array.Empty<int>());
         yield return Sequence("ImmutableArray<T> of arrays", static items => ImmutableArray.CreateRange(items), [1, 2], Array.Empty<int>());
+    }
+
+    /// <summary>
+    /// Creates the rows of the types that hold values of their own type, directly and through another.
+    /// </summary>
+    /// <returns>The rows.</returns>
+    private static IEnumerable<object[]> SelfReferencing()
+    {
+        yield return Sequence("a list of its own type", static items => new NestedList(items), [], new NestedList([[]]));
+        yield return Map("a dictionary of its own type", static entries => new NestedMap(entries), KeyValuePair.Create("a", new NestedMap()), KeyValuePair.Create("b", new NestedMap([KeyValuePair.Create("c", new NestedMap())])));
+        yield return Sequence("a list of dictionaries of its own type", static items => new AlternatingList(items), new AlternatingMap(), new AlternatingMap([KeyValuePair.Create("a", new AlternatingList([new()]))]));
+        yield return Map("a dictionary of lists of its own type", static entries => new AlternatingMap(entries), KeyValuePair.Create("a", new AlternatingList()), KeyValuePair.Create("b", new AlternatingList([new()])));
     }
 
     /// <summary>
