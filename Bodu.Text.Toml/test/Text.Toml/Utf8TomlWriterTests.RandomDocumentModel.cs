@@ -63,6 +63,12 @@ public sealed partial class Utf8TomlWriterTests
         internal bool IsComplete => _complete;
 
         /// <summary>
+        /// Gets a value indicating whether the innermost container is an array declared to hold only tables.
+        /// </summary>
+        /// <value><see langword="true" /> when it is; otherwise, <see langword="false" />.</value>
+        internal bool IsInArrayOfTables => _frames.Count > 0 && _frames[^1].TablesOnly;
+
+        /// <summary>
         /// Chooses the next operation.
         /// </summary>
         /// <returns>The operation.</returns>

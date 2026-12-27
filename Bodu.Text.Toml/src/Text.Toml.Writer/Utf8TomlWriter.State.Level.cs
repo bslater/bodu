@@ -26,7 +26,7 @@ public ref partial struct Utf8TomlWriter
             /// <summary>For an inline container, whether it is written to the late buffer rather than the document.</summary>
             public bool Late;
 
-            /// <summary>For an inline array, whether it is the value of a table's <c>key = value</c> line, which ends with it.</summary>
+            /// <summary>For an inline container, whether it is the value of a table's <c>key = value</c> line, which ends with it.</summary>
             public bool EndsLine;
 
             /// <summary>For a table, whether it holds a key that did not come from its <see cref="Keys" />, after which every key written to it is checked against the others.</summary>
@@ -35,7 +35,7 @@ public ref partial struct Utf8TomlWriter
             /// <summary>For a table, whether its keys are also held in the level's key set, for a constant-time check.</summary>
             public bool HasKeySet;
 
-            /// <summary>For an inline array that is the value of a line, the offset of the line in the buffer it is written to.</summary>
+            /// <summary>For an inline container that is the value of a line, the offset of the line in the buffer it is written to.</summary>
             public int LineStart;
 
             /// <summary>For an inline table, the entries written; for an inline array or an array of tables, the elements written.</summary>

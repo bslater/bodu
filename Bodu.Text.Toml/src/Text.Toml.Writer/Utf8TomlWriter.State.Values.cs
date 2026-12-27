@@ -418,6 +418,11 @@ public ref partial struct Utf8TomlWriter
             ref Level level = ref _levels[depth - 1];
             switch (level.Kind)
             {
+                case LevelKind.InlineMember:
+                    // A scalar is on its key's line already.
+                    level.Kind = LevelKind.Table;
+                    goto case LevelKind.Table;
+
                 case LevelKind.Table:
                 {
                     if (!HasPendingKey)

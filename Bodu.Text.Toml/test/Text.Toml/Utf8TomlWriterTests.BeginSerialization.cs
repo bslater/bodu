@@ -467,6 +467,30 @@ public sealed partial class Utf8TomlWriterTests
     }
 
     /// <summary>
+    /// Verifies that seeded random documents whose values and containers take random styles come out of a rendering
+    /// writer exactly as they come out of a buffering one, with and without comments, and hold the values they hold
+    /// without a style.
+    /// </summary>
+    /// <param name="commented">Whether the documents have comments.</param>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void BeginSerialization_WhenRandomDocumentHasStyles_ShouldWriteWhatTheBufferedWriterWrites(bool commented) =>
+        AssertRandomStylesMatch(0, RandomDocumentCount, commented);
+
+    /// <summary>
+    /// Verifies that many more seeded random documents whose values and containers take random styles come out of a
+    /// rendering writer exactly as they come out of a buffering one, and hold the values they hold without a style.
+    /// </summary>
+    /// <param name="commented">Whether the documents have comments.</param>
+    [TestMethod]
+    [TestCategory("Regression")]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void BeginSerialization_WhenManyRandomDocumentsHaveStyles_ShouldWriteWhatTheBufferedWriterWrites(bool commented) =>
+        AssertRandomStylesMatch(RandomDocumentCount, RegressionRandomDocumentCount, commented);
+
+    /// <summary>
     /// Writes a document through a writer that renders it as the serializer's writer does.
     /// </summary>
     /// <param name="build">The callback that drives the writer.</param>
@@ -604,6 +628,41 @@ public sealed partial class Utf8TomlWriterTests
     }
 
     /// <summary>
+    /// Asserts that a run of seeded random documents with styles gives the same transcript from a rendering writer as
+    /// from a buffering one, and that each document holds the comments and the values of the same document written
+    /// without styles.
+    /// </summary>
+    /// <param name="firstSeed">The first seed.</param>
+    /// <param name="count">The number of documents.</param>
+    /// <param name="commented">Whether the documents have comments.</param>
+    private static void AssertRandomStylesMatch(int firstSeed, int count, bool commented)
+    {
+        int restyled = 0;
+        for (int seed = firstSeed; seed < firstSeed + count; seed++)
+        {
+            List<string>? comments = commented ? [] : null;
+            List<string> buffered = WriteRandomDocument(seed, render: false, comments, firstDocumentOnly: true, styled: true);
+            List<string> rendered = WriteRandomDocument(seed, render: true, commented ? [] : null, firstDocumentOnly: true, styled: true);
+            byte[] document = GetDocument(buffered);
+            if (!buffered.SequenceEqual(rendered))
+                Assert.Fail($"Seed {seed}: the buffered writer gave\n{s_utf8.GetString(document)}\nbut the rendering writer gave\n{s_utf8.GetString(GetDocument(rendered))}");
+
+            byte[] plain = GetDocument(WriteRandomDocument(seed, render: false, firstDocumentOnly: true));
+            if (document.Length == 0 && plain.Length == 0)
+                continue;
+
+            if (!document.AsSpan().SequenceEqual(plain))
+                restyled++;
+
+            Assert.IsTrue(TomlNode.DeepEquals(TomlNode.Parse(plain), TomlNode.Parse(document)), $"Seed {seed}: the values of\n{s_utf8.GetString(plain)}\ndiffer in\n{s_utf8.GetString(document)}");
+            if (comments is not null)
+                CollectionAssert.AreEquivalent(comments, ReadComments(document), $"Seed {seed}: the comments differ.");
+        }
+
+        Assert.IsGreaterThan(count / 10, restyled, "Too few of the random documents took a style.");
+    }
+
+    /// <summary>
     /// Writes up to two random comments, recording the outcome of each.
     /// </summary>
     /// <param name="writer">The writer.</param>
@@ -653,6 +712,9 @@ public sealed partial class Utf8TomlWriterTests
     /// or <see langword="null" /> for a document without them. Either way the other operations are the same.
     /// </param>
     /// <param name="firstDocumentOnly">Whether to stop when the root table first closes.</param>
+    /// <param name="styled">
+    /// Whether values, containers and members take random styles. The operations are the same either way.
+    /// </param>
     /// <returns>The transcript.</returns>
     /// <remarks>
     /// The operations are chosen from a model of the writer's state that advances only when an operation succeeds, so
@@ -660,7 +722,7 @@ public sealed partial class Utf8TomlWriterTests
     /// array started with <see cref="Utf8TomlWriter.WriteStartArrayOfTables" /> once it holds an element, as the
     /// method's contract requires.
     /// </remarks>
-    private static List<string> WriteRandomDocument(int seed, bool render, List<string>? comments = null, bool firstDocumentOnly = false)
+    private static List<string> WriteRandomDocument(int seed, bool render, List<string>? comments = null, bool firstDocumentOnly = false, bool styled = false)
     {
         var random = new Random(seed);
         var buffer = new ArrayBufferWriter<byte>(seed % 3 == 0 ? 1 : 256);
@@ -674,6 +736,7 @@ public sealed partial class Utf8TomlWriterTests
         {
             var model = new RandomDocumentModel(random, wide: seed % 11 == 0);
             var commentRandom = new Random(~seed);
+            RandomStyler? styler = styled ? new RandomStyler(new Random(seed ^ 0x5A5A)) : null;
             int steps = random.Next(1, 160);
             for (int step = 0; step < steps && !(firstDocumentOnly && model.IsComplete); step++)
             {
@@ -684,7 +747,11 @@ public sealed partial class Utf8TomlWriterTests
                 string outcome;
                 try
                 {
-                    Apply(ref writer, operation);
+                    if (styler is null)
+                        Apply(ref writer, operation);
+                    else
+                        styler.Apply(ref writer, operation, model.IsInArrayOfTables);
+
                     model.Applied(operation);
                     outcome = "ok";
                     if (operation.Kind == RandomOperationKind.Reset)

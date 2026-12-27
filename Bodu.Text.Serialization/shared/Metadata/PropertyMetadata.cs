@@ -272,6 +272,16 @@ internal sealed partial class PropertyMetadata
     /// Creates the accessor of the member, closed over the member's type.
     /// </summary>
     /// <returns>The accessor that reads and writes the member.</returns>
-    private Accessor CreateAccessor() =>
-        (Accessor)Activator.CreateInstance(typeof(Accessor<>).MakeGenericType(PropertyType), this)!;
+    private Accessor CreateAccessor()
+    {
+#if TOML
+        // A member that has a style is written by an accessor of its own, so that no other member is asked whether it
+        // has one.
+        TomlStyleAttribute? style = Member.GetCustomAttribute<TomlStyleAttribute>(inherit: true);
+        if (style is not null)
+            return (Accessor)Activator.CreateInstance(typeof(StyledAccessor<>).MakeGenericType(PropertyType), this, style)!;
+
+#endif
+        return (Accessor)Activator.CreateInstance(typeof(Accessor<>).MakeGenericType(PropertyType), this)!;
+    }
 }

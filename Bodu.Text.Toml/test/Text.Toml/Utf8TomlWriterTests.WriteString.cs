@@ -6,6 +6,7 @@
 
 using System.Buffers;
 using Bodu.Test.Assertions;
+using Bodu.Text.Toml.Nodes;
 using Bodu.Text.Toml.Writer;
 
 namespace Bodu.Text.Toml;
@@ -223,5 +224,83 @@ public sealed partial class Utf8TomlWriterTests
                     writer.WriteString(value);
             }
         }
+    }
+
+    /// <summary>
+    /// Verifies that a string is written in the form it is given, on lines of its own only as the value of a key, and in
+    /// another form when that one cannot hold it.
+    /// </summary>
+    /// <param name="value">The string.</param>
+    /// <param name="style">The form.</param>
+    /// <param name="member">The expected text as the value of a key.</param>
+    /// <param name="element">The expected text in an array and an inline table.</param>
+    [TestMethod]
+    [DataRow("a\\b", TomlStringStyle.Basic, "\"a\\\\b\"", "\"a\\\\b\"", DisplayName = "basic")]
+    [DataRow("a\\b", TomlStringStyle.Literal, "'a\\b'", "'a\\b'", DisplayName = "literal")]
+    [DataRow("plain", TomlStringStyle.Literal, "'plain'", "'plain'", DisplayName = "literal, nothing to escape")]
+    [DataRow("", TomlStringStyle.Literal, "''", "''", DisplayName = "literal, empty")]
+    [DataRow("a\tb", TomlStringStyle.Literal, "'a\tb'", "'a\tb'", DisplayName = "literal, tab")]
+    [DataRow("it's", TomlStringStyle.Literal, "\"it's\"", "\"it's\"", DisplayName = "literal, apostrophe")]
+    [DataRow("a\nb", TomlStringStyle.Literal, "\"a\\nb\"", "\"a\\nb\"", DisplayName = "literal, line feed")]
+    [DataRow("a\u0001b", TomlStringStyle.Literal, "\"a\\u0001b\"", "\"a\\u0001b\"", DisplayName = "literal, control character")]
+    [DataRow("a\n\"b\"\\", TomlStringStyle.MultiLine, "\"\"\"\na\n\"b\"\\\\\"\"\"", "\"a\\n\\\"b\\\"\\\\\"", DisplayName = "multi-line")]
+    [DataRow("one line", TomlStringStyle.MultiLine, "\"\"\"\none line\"\"\"", "\"one line\"", DisplayName = "multi-line, one line")]
+    [DataRow("", TomlStringStyle.MultiLine, "\"\"\"\n\"\"\"", "\"\"", DisplayName = "multi-line, empty")]
+    [DataRow("a\r\nb", TomlStringStyle.MultiLine, "\"a\\r\\nb\"", "\"a\\r\\nb\"", DisplayName = "multi-line, carriage return")]
+    [DataRow("\"\"\"\n\"", TomlStringStyle.MultiLine, "\"\"\"\n\"\\\"\\\"\n\\\"\"\"\"", "\"\\\"\\\"\\\"\\n\\\"\"", DisplayName = "multi-line, quotation marks")]
+    [DataRow("a\\b\nc", TomlStringStyle.MultiLineLiteral, "'''\na\\b\nc'''", "\"a\\\\b\\nc\"", DisplayName = "multi-line literal")]
+    [DataRow("a\\b", TomlStringStyle.MultiLineLiteral, "'''\na\\b'''", "'a\\b'", DisplayName = "multi-line literal, one line")]
+    [DataRow("it's", TomlStringStyle.MultiLineLiteral, "'''\nit's'''", "\"it's\"", DisplayName = "multi-line literal, apostrophe")]
+    [DataRow("a'''b", TomlStringStyle.MultiLineLiteral, "\"\"\"\na'''b\"\"\"", "\"a'''b\"", DisplayName = "multi-line literal, delimiter")]
+    [DataRow("end'", TomlStringStyle.MultiLineLiteral, "\"\"\"\nend'\"\"\"", "\"end'\"", DisplayName = "multi-line literal, apostrophe at the end")]
+    public void WriteString_WhenStyleIsGiven_ShouldWriteThatForm(string value, TomlStringStyle style, string member, string element)
+    {
+        DocumentBuild build = (ref Utf8TomlWriter w) =>
+        {
+            w.WriteStartTable();
+            w.WriteString("v", value, style);
+            w.WriteStartArray("a");
+            w.WriteString(value, style);
+            w.WriteStartTable();
+            w.WriteString("i", value, style);
+            w.WriteEndTable();
+            w.WriteEndArray();
+            w.WriteEndTable();
+        };
+
+        string text = $"v = {member}\na = [{element}, {{ i = {element} }}]\n";
+        Assert.AreEqual(text, WriteDocument((ref Utf8TomlWriter w) => build(ref w)));
+        Assert.AreEqual(text, WriteRenderedDocument(build));
+        TomlObject document = TomlNode.Parse(s_utf8.GetBytes(text))!.AsObject();
+        Assert.AreEqual(value, document["v"]!.GetValue<string>());
+        Assert.AreEqual(value, document["a"]![0]!.GetValue<string>());
+    }
+
+    /// <summary>
+    /// Verifies that a string with a style is checked as one without is: against <see langword="null" />, an undefined
+    /// style and an unpaired surrogate.
+    /// </summary>
+    [TestMethod]
+    public void WriteString_WhenStyledArgumentIsInvalid_ShouldThrowForThatArgument()
+    {
+        ArgumentNullException missing = Assert.ThrowsExactly<ArgumentNullException>(() => WriteStyledString(null!, TomlStringStyle.Literal));
+        ArgumentOutOfRangeException undefined = Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => WriteStyledString("x", (TomlStringStyle)4));
+        ArgumentException surrogate = Assert.ThrowsExactly<ArgumentException>(() => WriteStyledString("\ud800", TomlStringStyle.Literal));
+
+        Assert.AreEqual("value", missing.ParamName);
+        Assert.AreEqual("style", undefined.ParamName);
+        Assert.AreEqual("value", surrogate.ParamName);
+    }
+
+    /// <summary>
+    /// Writes a string as the value of a key.
+    /// </summary>
+    /// <param name="value">The string.</param>
+    /// <param name="style">The form.</param>
+    private static void WriteStyledString(string value, TomlStringStyle style)
+    {
+        var writer = new Utf8TomlWriter(new ArrayBufferWriter<byte>());
+        writer.WriteStartTable();
+        writer.WriteString("v", value, style);
     }
 }

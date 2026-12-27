@@ -32,6 +32,9 @@ internal static class TomlTextStyler
     /// <summary>The bytes that end a basic string or start an escape in it.</summary>
     private static readonly SearchValues<byte> s_quoteOrEscape = SearchValues.Create("\"\\"u8);
 
+    /// <summary>The most bytes <see cref="FormatInteger" /> writes: a prefix, and a binary digit for each bit but the sign.</summary>
+    internal const int MaxIntegerLength = 65;
+
     /// <summary>The bytes that end a bare value or key.</summary>
     private static readonly SearchValues<byte> s_tokenEnd = SearchValues.Create(" ,]}"u8);
 
@@ -126,18 +129,24 @@ internal static class TomlTextStyler
     /// <param name="takesLines">
     /// Whether the string is the value of a <c>key = value</c> line, and so can take more than one line.
     /// </param>
-    internal static void WriteString(TomlWriterBuffer target, ReadOnlySpan<byte> text, TomlStringStyle style, bool takesLines)
+    /// <returns>
+    /// <see langword="true" /> when the string was written in another form; <see langword="false" /> when it was
+    /// written as it is.
+    /// </returns>
+    internal static bool WriteString(TomlWriterBuffer target, ReadOnlySpan<byte> text, TomlStringStyle style, bool takesLines)
     {
         ReadOnlySpan<byte> content = text[1..^1];
         TomlEscapes escapes = GetEscapes(content);
-        bool multiLine = takesLines && style is TomlStringStyle.MultiLine or TomlStringStyle.MultiLineLiteral && (escapes & TomlEscapes.CarriageReturn) == 0;
-        bool literal = style is TomlStringStyle.Literal or TomlStringStyle.MultiLineLiteral && CanBeLiteral(content, escapes, multiLine);
+        bool multiLine = takesLines && style is (TomlStringStyle.MultiLine or TomlStringStyle.MultiLineLiteral) && (escapes & TomlEscapes.CarriageReturn) == 0;
+        bool literal = style is (TomlStringStyle.Literal or TomlStringStyle.MultiLineLiteral) && CanBeLiteral(content, escapes, multiLine);
         if (multiLine)
             WriteMultiLineString(target, content, escapes, literal, "\n"u8);
         else if (literal)
             WriteLiteralString(target, content, escapes);
         else
             target.Append(text);
+
+        return multiLine || literal;
     }
 
     /// <summary>
@@ -200,13 +209,20 @@ internal static class TomlTextStyler
     /// <param name="target">The buffer to write to.</param>
     /// <param name="value">The integer.</param>
     /// <param name="format">The base; a negative integer is written in decimal whatever it is.</param>
-    internal static void WriteInteger(TomlWriterBuffer target, long value, TomlIntegerFormat format)
+    internal static void WriteInteger(TomlWriterBuffer target, long value, TomlIntegerFormat format) =>
+        target.Advance(FormatInteger(target.Reserve(MaxIntegerLength), value, format));
+
+    /// <summary>
+    /// Formats an integer in the specified base.
+    /// </summary>
+    /// <param name="destination">The span to write to, of at least <see cref="MaxIntegerLength" /> bytes.</param>
+    /// <param name="value">The integer.</param>
+    /// <param name="format">The base; a negative integer is written in decimal whatever it is.</param>
+    /// <returns>The number of bytes written.</returns>
+    internal static int FormatInteger(Span<byte> destination, long value, TomlIntegerFormat format)
     {
         if (format == TomlIntegerFormat.Decimal || value < 0)
-        {
-            TomlTextEncoder.WriteInteger(target, value);
-            return;
-        }
+            return TomlTextEncoder.FormatInteger(destination, value);
 
         (int bits, byte prefix) = format switch
         {
@@ -219,13 +235,13 @@ internal static class TomlTextStyler
         for (long rest = value >> bits; rest != 0; rest >>= bits)
             digits++;
 
-        Span<byte> span = target.Reserve(digits + 2)[..(digits + 2)];
+        Span<byte> span = destination[..(digits + 2)];
         span[0] = (byte)'0';
         span[1] = prefix;
         for (int i = span.Length - 1; i > 1; i--, value >>= bits)
             span[i] = "0123456789ABCDEF"u8[(int)(value & ((1L << bits) - 1))];
 
-        target.Advance(span.Length);
+        return span.Length;
     }
 
     /// <summary>

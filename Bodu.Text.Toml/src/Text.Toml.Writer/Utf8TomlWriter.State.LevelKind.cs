@@ -26,6 +26,12 @@ public ref partial struct Utf8TomlWriter
             InlineTable,
 
             /// <summary>
+            /// A <see cref="Table" /> with a key whose value, not yet written, is written on the key's line whatever it
+            /// is. The value makes the level a <see cref="Table" /> again as it starts.
+            /// </summary>
+            InlineMember,
+
+            /// <summary>
             /// An array written inline as <c>[v1, v2]</c>.
             /// </summary>
             InlineArray,

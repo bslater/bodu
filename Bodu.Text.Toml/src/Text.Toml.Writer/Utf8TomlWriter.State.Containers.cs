@@ -172,6 +172,10 @@ public ref partial struct Utf8TomlWriter
                     OpenSection(ref parent);
                     break;
 
+                case LevelKind.InlineMember:
+                    OpenInlineMember(ref parent, LevelKind.InlineTable);
+                    break;
+
                 case LevelKind.InlineTable:
                 {
                     TomlWriterBuffer target = parent.Late ? _late : _document;
@@ -240,6 +244,10 @@ public ref partial struct Utf8TomlWriter
             {
                 case LevelKind.Table:
                     OpenMemberArray(ref parent, tablesOnly ? LevelKind.TableArray : LevelKind.PendingArray);
+                    break;
+
+                case LevelKind.InlineMember:
+                    OpenInlineMember(ref parent, LevelKind.InlineArray);
                     break;
 
                 case LevelKind.InlineTable:
@@ -337,17 +345,31 @@ public ref partial struct Utf8TomlWriter
                     else
                         target.Append(" }"u8);
 
+                    bool endsLine = level.EndsLine;
                     Pop();
+                    if (endsLine)
+                    {
+                        target.Append((byte)'\n');
+                        EndLine();
+                    }
+
                     return false;
                 }
 
                 case LevelKind.Buffered when level.Buffered is TableFrame frame:
+                {
                     if (frame.PendingKey is not null)
                         ThrowPropertyNameWithoutValue();
 
+                    string? key = level.Key;
                     EndNode(frame.Table);
                     Pop();
-                    _levels[_depth - 1].Buffered!.AddValue(frame.Table);
+                    EndBuffered(frame.Table, key);
+                    return false;
+                }
+
+                case LevelKind.InlineMember:
+                    ThrowPropertyNameWithoutValue();
                     return false;
 
                 default:
@@ -414,12 +436,7 @@ public ref partial struct Utf8TomlWriter
                     string? key = level.Key;
                     EndNode(frame.Array);
                     Pop();
-                    ref Level parent = ref _levels[_depth - 1];
-                    if (parent.Kind == LevelKind.Buffered)
-                        parent.Buffered!.AddValue(frame.Array);
-                    else
-                        RenderBufferedArray(ref parent, frame.Array, key!);
-
+                    EndBuffered(frame.Array, key);
                     break;
                 }
 
@@ -488,7 +505,7 @@ public ref partial struct Utf8TomlWriter
                 return;
             }
 
-            if (level.Kind is not (LevelKind.Table or LevelKind.InlineTable))
+            if (level.Kind is not (LevelKind.Table or LevelKind.InlineTable or LevelKind.InlineMember))
                 ThrowPropertyNameOutsideTable();
 
             if (HasPendingKey)
@@ -672,6 +689,28 @@ public ref partial struct Utf8TomlWriter
         }
 
         /// <summary>
+        /// Opens a table or an array written under a table's pending key on the key's own line, writing the start of
+        /// the line.
+        /// </summary>
+        /// <param name="table">The enclosing table, the innermost level.</param>
+        /// <param name="kind"><see cref="LevelKind.InlineTable" /> or <see cref="LevelKind.InlineArray" />.</param>
+        private void OpenInlineMember(ref Level table, LevelKind kind)
+        {
+            table.Kind = LevelKind.Table;
+            TomlWriterBuffer target = InlineTarget(ref table);
+            FlushComments(target);
+            int start = target.Length;
+            WritePendingKey(target, ref table);
+            target.Append(kind == LevelKind.InlineTable ? " = {"u8 : " = ["u8);
+            ClearPendingKey();
+
+            ref Level level = ref PushLevel(kind, _segments.Length);
+            level.Late = ReferenceEquals(target, _late);
+            level.LineStart = start;
+            level.EndsLine = true;
+        }
+
+        /// <summary>
         /// Opens an array written under a table's pending key, writing nothing until its first element.
         /// </summary>
         /// <param name="parent">The enclosing table, the innermost level.</param>
@@ -836,15 +875,30 @@ public ref partial struct Utf8TomlWriter
         }
 
         /// <summary>
-        /// Renders a buffered member array once it has closed: as a run of <c>[[header]]</c> sections when every
-        /// element is a table, and otherwise as the table's <c>key = [ … ]</c> line.
+        /// Gives a buffered container that has closed to the container it is in: a buffered one holds it, and a
+        /// rendered table writes it.
         /// </summary>
-        /// <param name="table">The table the array is a member of, the innermost level.</param>
-        /// <param name="array">The buffered array.</param>
-        /// <param name="key">The array's key.</param>
-        private void RenderBufferedArray(ref Level table, TomlArrayWriterNode array, string key)
+        /// <param name="value">The container.</param>
+        /// <param name="key">Its key in a rendered table; otherwise <see langword="null" />.</param>
+        private void EndBuffered(TomlWriterNode value, string? key)
         {
-            if (TomlCanonicalWriter.IsArrayOfTables(array))
+            ref Level parent = ref _levels[_depth - 1];
+            if (parent.Kind == LevelKind.Buffered)
+                parent.Buffered!.AddValue(value);
+            else
+                RenderBufferedMember(ref parent, value, key!);
+        }
+
+        /// <summary>
+        /// Renders a buffered member once it has closed: an array as a run of <c>[[header]]</c> sections when it is an
+        /// array of tables, and any other array, and a table, as the enclosing table's <c>key = value</c> line.
+        /// </summary>
+        /// <param name="table">The table the member is in, the innermost level.</param>
+        /// <param name="value">The buffered array or table.</param>
+        /// <param name="key">The member's key.</param>
+        private void RenderBufferedMember(ref Level table, TomlWriterNode value, string key)
+        {
+            if (value is TomlArrayWriterNode array && TomlCanonicalWriter.IsArrayOfTables(array))
             {
                 if (table.SectionStart < 0)
                     table.SectionStart = _document.Length;
@@ -867,12 +921,13 @@ public ref partial struct Utf8TomlWriter
 
             TomlWriterBuffer target = InlineTarget(ref table);
             FlushComments(target);
-            TomlTextEncoder.WriteKey(target, key);
-            target.Append(" = "u8);
-            var inline = new TomlUtf8Emitter(target, hasContent: true);
-            TomlCanonicalWriter.WriteInlineValue(ref inline, array, 0);
-            inline.Complete();
-            target.Append((byte)'\n');
+            var line = new TomlUtf8Emitter(target, hasContent: true);
+            TomlCanonicalWriter.WriteLine(ref line, key, value);
+            line.Complete();
+
+            // The line of an array takes an inline comment once the array has ended, that of a table once it has started.
+            if (value is TomlTableWriterNode)
+                EndLine();
         }
 
         /// <summary>

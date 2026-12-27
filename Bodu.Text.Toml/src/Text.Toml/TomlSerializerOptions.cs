@@ -375,7 +375,8 @@ public sealed partial class TomlSerializerOptions
     /// <value>The layout; <see langword="null" /> by default.</value>
     /// <remarks>
     /// The setting controls only how a document is written. A layout is applied to the finished document, in a pass
-    /// over its text; without one the serializer does no work for it.
+    /// over its text; without one the serializer does no work for it. To write one member in a form of its own,
+    /// whatever the layout, give it a <see cref="TomlStyleAttribute" />.
     /// </remarks>
     /// <exception cref="InvalidOperationException">Thrown when the options are read-only.</exception>
     public TomlLayout? Layout

@@ -14,6 +14,7 @@ using Bodu.Test.Serialization;
 using Bodu.Text.Toml.Document;
 using Bodu.Text.Toml.Nodes;
 using Bodu.Text.Toml.Reader;
+using Bodu.Text.Toml.Serialization;
 using Bodu.Text.Toml.Writer;
 
 namespace Bodu.Text.Toml;
@@ -63,6 +64,13 @@ public sealed class TomlPerformanceTests
             // JSON is written once and this text twice, first without the layout and then in it.
             var options = new TomlSerializerOptions { Layout = new TomlLayout { IndentSize = 2, MaxArrayWidth = 80, MaxInlineTableWidth = 80, LiteralStrings = true, MultiLineStrings = true } };
             yield return [new PerformanceBudget("serialize in a layout", () => Serialize(output, catalog, options), json.Serialize, 3.0, 0)];
+
+            // Each styled member is written and then rewritten in its form.
+            var styled = new StyledRows();
+            for (int i = 0; i < 200; i++)
+                styled.Rows.Add(new StyledRow { Flags = i * 1_000_003, Path = @"C:\data\service", Origin = new StyledPoint { X = i, Y = -i } });
+            var jsonStyled = new JsonReference<StyledRows>(styled);
+            yield return [new PerformanceBudget("serialize members in forms of their own", () => Serialize(output, styled), jsonStyled.Serialize, 3.7, 0)];
 
             // The array is wrapped, not copied: a copy would take another 8,000 bytes.
             var numbers = new MemberOf<ImmutableArray<int>> { Value = [.. Enumerable.Range(0, 2_000)] };
@@ -198,5 +206,62 @@ public sealed class TomlPerformanceTests
     {
         output.ResetWrittenCount();
         TomlSerializer.Serialize(output, model, options);
+    }
+
+    /// <summary>
+    /// A document of rows whose members have styles.
+    /// </summary>
+    private sealed class StyledRows
+    {
+        /// <summary>
+        /// Gets or sets the rows.
+        /// </summary>
+        /// <value>The rows.</value>
+        public List<StyledRow> Rows { get; set; } = [];
+    }
+
+    /// <summary>
+    /// A row with a member in each kind of style.
+    /// </summary>
+    private sealed class StyledRow
+    {
+        /// <summary>
+        /// Gets or sets an integer written in hexadecimal.
+        /// </summary>
+        /// <value>The integer.</value>
+        [TomlStyle(IntegerFormat = TomlIntegerFormat.Hexadecimal)]
+        public int Flags { get; set; }
+
+        /// <summary>
+        /// Gets or sets a string written as a literal one.
+        /// </summary>
+        /// <value>The string.</value>
+        [TomlStyle(StringStyle = TomlStringStyle.Literal)]
+        public string? Path { get; set; }
+
+        /// <summary>
+        /// Gets or sets an object written on one line.
+        /// </summary>
+        /// <value>The object.</value>
+        [TomlStyle(Inline = true)]
+        public StyledPoint? Origin { get; set; }
+    }
+
+    /// <summary>
+    /// A small object.
+    /// </summary>
+    private sealed class StyledPoint
+    {
+        /// <summary>
+        /// Gets or sets the first coordinate.
+        /// </summary>
+        /// <value>The coordinate.</value>
+        public int X { get; set; }
+
+        /// <summary>
+        /// Gets or sets the second coordinate.
+        /// </summary>
+        /// <value>The coordinate.</value>
+        public int Y { get; set; }
     }
 }

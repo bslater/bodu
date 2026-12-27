@@ -346,7 +346,7 @@ internal sealed partial class PropertyMetadata
         /// <see cref="IgnoreCondition.WhenWritingNull" /> or <see cref="IgnoreCondition.WhenWritingDefault" /> omits
         /// it, and the latter also omits a value equal to the member type's default.
         /// </remarks>
-        private static bool IsOmitted(PropertyMetadata property, TValue value, FormatOptions options)
+        internal static bool IsOmitted(PropertyMetadata property, TValue value, FormatOptions options)
         {
 #if YAML
             IgnoreCondition effective = property.ConditionalIgnore ?? options.DefaultIgnoreCondition;

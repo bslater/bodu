@@ -73,4 +73,58 @@ public sealed partial class Utf8TomlWriterTests
         });
     }
 
+    /// <summary>
+    /// Verifies that an integer is written in the base it is given, as the value of a key, an element and a value of an
+    /// inline table, and that a negative one is written in decimal, which is the only base TOML has a sign in.
+    /// </summary>
+    /// <param name="value">The integer.</param>
+    /// <param name="format">The base.</param>
+    /// <param name="expected">The expected text.</param>
+    [TestMethod]
+    [DataRow(255L, TomlIntegerFormat.Hexadecimal, "0xFF", DisplayName = "hexadecimal")]
+    [DataRow(493L, TomlIntegerFormat.Octal, "0o755", DisplayName = "octal")]
+    [DataRow(10L, TomlIntegerFormat.Binary, "0b1010", DisplayName = "binary")]
+    [DataRow(255L, TomlIntegerFormat.Decimal, "255", DisplayName = "decimal")]
+    [DataRow(0L, TomlIntegerFormat.Hexadecimal, "0x0", DisplayName = "zero, hexadecimal")]
+    [DataRow(0L, TomlIntegerFormat.Binary, "0b0", DisplayName = "zero, binary")]
+    [DataRow(-1L, TomlIntegerFormat.Hexadecimal, "-1", DisplayName = "negative")]
+    [DataRow(long.MinValue, TomlIntegerFormat.Binary, "-9223372036854775808", DisplayName = "Int64 min")]
+    [DataRow(long.MaxValue, TomlIntegerFormat.Hexadecimal, "0x7FFFFFFFFFFFFFFF", DisplayName = "Int64 max, hexadecimal")]
+    [DataRow(long.MaxValue, TomlIntegerFormat.Octal, "0o777777777777777777777", DisplayName = "Int64 max, octal")]
+    [DataRow(long.MaxValue, TomlIntegerFormat.Binary, "0b111111111111111111111111111111111111111111111111111111111111111", DisplayName = "Int64 max, binary")]
+    public void WriteInteger_WhenFormatIsGiven_ShouldWriteThatBase(long value, TomlIntegerFormat format, string expected)
+    {
+        DocumentBuild build = (ref Utf8TomlWriter w) =>
+        {
+            w.WriteStartTable();
+            w.WriteInteger("v", value, format);
+            w.WriteStartArray("a");
+            w.WriteInteger(value, format);
+            w.WriteStartTable();
+            w.WriteInteger("i", value, format);
+            w.WriteEndTable();
+            w.WriteEndArray();
+            w.WriteEndTable();
+        };
+
+        string text = $"v = {expected}\na = [{expected}, {{ i = {expected} }}]\n";
+        Assert.AreEqual(text, WriteDocument((ref Utf8TomlWriter w) => build(ref w)));
+        Assert.AreEqual(text, WriteRenderedDocument(build));
+    }
+
+    /// <summary>
+    /// Verifies that an undefined base is refused.
+    /// </summary>
+    [TestMethod]
+    public void WriteInteger_WhenFormatIsUndefined_ShouldThrowArgumentOutOfRangeException()
+    {
+        ArgumentOutOfRangeException exception = Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
+        {
+            var writer = new Utf8TomlWriter(new ArrayBufferWriter<byte>());
+            writer.WriteStartTable();
+            writer.WriteInteger("v", 1, (TomlIntegerFormat)4);
+        });
+
+        Assert.AreEqual("format", exception.ParamName);
+    }
 }

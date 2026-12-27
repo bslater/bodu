@@ -75,31 +75,25 @@ internal static class TomlCanonicalWriter
     /// each section pushes its key before descending and pops it after - so no per-section path copy is made.
     /// </param>
     /// <remarks>
-    /// A member is emitted inline when it is a scalar, or an array that is not an array of tables; it is emitted as a
-    /// section when it is a sub-table or an array whose every element is a table. Inline members are written before any
-    /// section so that no key/value line is orphaned beneath a later <c>[header]</c>. The two passes over
-    /// <see cref="TomlTableWriterNode.Items" /> replace partition lists: the first emits inline members, the second the
-    /// sections. The table's own trailing comments come last, after a blank line when a section would otherwise seem to
-    /// hold them.
+    /// A member is emitted inline when it is a scalar, a sub-table written as an inline one, or an array that is not an
+    /// array of tables; it is emitted as a section when it is any other sub-table or an array of tables. Inline members
+    /// are written before any section so that no key/value line is orphaned beneath a later <c>[header]</c>. The two
+    /// passes over <see cref="TomlTableWriterNode.Items" /> replace partition lists: the first emits inline members,
+    /// the second the sections. The table's own trailing comments come last, after a blank line when a section would
+    /// otherwise seem to hold them.
     /// </remarks>
     internal static void WriteTableBody(ref TomlUtf8Emitter emitter, TomlTableWriterNode table, List<string> path)
     {
         foreach (KeyValuePair<string, TomlWriterNode> entry in table.Items)
         {
-            if (entry.Value is TomlTableWriterNode || IsArrayOfTables(entry.Value))
-                continue;
-
-            WriteCommentLines(ref emitter, entry.Value.Comments?.Leading, 0);
-            WriteKey(ref emitter, entry.Key);
-            emitter.Append(" = "u8);
-            WriteInlineValue(ref emitter, entry.Value, 0);
-            WriteEndOfLine(ref emitter, entry.Value.Comments?.Inline);
+            if (!IsSection(entry.Value))
+                WriteLine(ref emitter, entry.Key, entry.Value);
         }
 
         bool hasSection = false;
         foreach (KeyValuePair<string, TomlWriterNode> entry in table.Items)
         {
-            if (entry.Value is not TomlTableWriterNode && !IsArrayOfTables(entry.Value))
+            if (!IsSection(entry.Value))
                 continue;
 
             hasSection = true;
@@ -126,6 +120,38 @@ internal static class TomlCanonicalWriter
 
             WriteCommentLines(ref emitter, trailing, 0);
         }
+    }
+
+    /// <summary>
+    /// Writes a member of a table as a <c>key = value</c> line, with the comments above it and at its end.
+    /// </summary>
+    /// <param name="emitter">The destination emitter.</param>
+    /// <param name="key">The member's key.</param>
+    /// <param name="value">The member's value.</param>
+    internal static void WriteLine(ref TomlUtf8Emitter emitter, string key, TomlWriterNode value)
+    {
+        TomlComments? comments = value.Comments;
+        WriteCommentLines(ref emitter, comments?.Leading, 0);
+        if (value is TomlScalarWriterNode scalar)
+        {
+            WriteKey(ref emitter, key);
+            emitter.Append(" = "u8);
+            if (scalar.Styles != 0)
+                WriteStyledScalar(ref emitter, scalar, takesLines: true);
+            else
+                WriteScalar(ref emitter, scalar);
+        }
+        else
+        {
+            if (value is TomlTableWriterNode table)
+                WriteInlineTableComments(ref emitter, table, 0);
+
+            WriteKey(ref emitter, key);
+            emitter.Append(" = "u8);
+            WriteInlineValue(ref emitter, value, 0);
+        }
+
+        WriteEndOfLine(ref emitter, comments?.Inline);
     }
 
     /// <summary>
@@ -243,7 +269,19 @@ internal static class TomlCanonicalWriter
     }
 
     /// <summary>
-    /// Indicates whether a value is a non-empty array whose every element is a table.
+    /// Indicates whether a member of a table is written as sections rather than on a line.
+    /// </summary>
+    /// <param name="value">The member's value.</param>
+    /// <returns>
+    /// <see langword="true" /> when <paramref name="value" /> is an array of tables, or a table that was not written as
+    /// an inline one; otherwise, <see langword="false" />.
+    /// </returns>
+    private static bool IsSection(TomlWriterNode value) =>
+        value is TomlTableWriterNode table ? !table.IsInline : IsArrayOfTables(value);
+
+    /// <summary>
+    /// Indicates whether a value is a non-empty array whose every element is a table, and which was not written as an
+    /// inline one, nor any table in it.
     /// </summary>
     /// <param name="value">The value to test.</param>
     /// <returns>
@@ -252,12 +290,12 @@ internal static class TomlCanonicalWriter
     /// </returns>
     internal static bool IsArrayOfTables(TomlWriterNode value)
     {
-        if (value is not TomlArrayWriterNode array || array.Items.Count == 0)
+        if (value is not TomlArrayWriterNode array || array.Items.Count == 0 || array.IsInline)
             return false;
 
         foreach (TomlWriterNode element in array.Items)
         {
-            if (element is not TomlTableWriterNode)
+            if (element is not TomlTableWriterNode { IsInline: false })
                 return false;
         }
 
@@ -276,6 +314,9 @@ internal static class TomlCanonicalWriter
     {
         switch (value)
         {
+            case TomlScalarWriterNode { Styles: not 0 } scalar:
+                WriteStyledScalar(ref emitter, scalar, takesLines: false);
+                break;
             case TomlScalarWriterNode scalar:
                 WriteScalar(ref emitter, scalar);
                 break;
@@ -341,6 +382,48 @@ internal static class TomlCanonicalWriter
                 emitter.AppendAscii(buffer[..written]);
                 WriteFraction(ref emitter, localTime.Ticks);
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Writes a string or an integer in the first of its styles that can hold it, or as <see cref="WriteScalar" /> does
+    /// when none can.
+    /// </summary>
+    /// <param name="emitter">The destination emitter.</param>
+    /// <param name="scalar">The scalar to write, which has a style.</param>
+    /// <param name="takesLines">
+    /// Whether the scalar is the value of a <c>key = value</c> line, and so can take more than one line.
+    /// </param>
+    private static void WriteStyledScalar(ref TomlUtf8Emitter emitter, TomlScalarWriterNode scalar, bool takesLines)
+    {
+        if (scalar.TokenType == TomlTokenType.Integer)
+        {
+            Span<byte> digits = stackalloc byte[TomlTextStyler.MaxIntegerLength];
+            int length = TomlTextStyler.FormatInteger(digits, scalar.AsInt64(), (TomlIntegerFormat)(scalar.Styles & 3));
+            emitter.Append(digits[..length]);
+            return;
+        }
+
+        var basic = new TomlWriterBuffer();
+        var styled = new TomlWriterBuffer();
+        basic.Begin(TomlWriterBuffer.RetainedCapacity + 1);
+        styled.Begin(TomlWriterBuffer.RetainedCapacity + 1);
+        try
+        {
+            TomlTextEncoder.WriteBasicString(basic, scalar.AsString());
+            for (int styles = scalar.Styles; styles != 0; styles >>= 2)
+            {
+                styled.Truncate(0);
+                if (TomlTextStyler.WriteString(styled, basic.WrittenSpan, (TomlStringStyle)(styles & 3), takesLines))
+                    break;
+            }
+
+            emitter.Append(styled.WrittenSpan);
+        }
+        finally
+        {
+            basic.Release();
+            styled.Release();
         }
     }
 

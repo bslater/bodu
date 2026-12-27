@@ -75,12 +75,13 @@ public ref partial struct Utf8TomlWriter
                 switch (level.Kind)
                 {
                     case LevelKind.Table:
+                    case LevelKind.InlineMember:
                         EndLineWithComment(ref level, text);
                         return;
 
                     case LevelKind.InlineArray:
                     case LevelKind.InlineTable:
-                        BufferInlineArray();
+                        BufferInlineLine();
                         break;
 
                     case LevelKind.TableArray:
@@ -152,6 +153,7 @@ public ref partial struct Utf8TomlWriter
                 switch (kind)
                 {
                     case LevelKind.Table:
+                    case LevelKind.InlineMember:
                         RenderComment(line);
                         return;
 
@@ -166,7 +168,7 @@ public ref partial struct Utf8TomlWriter
 
                     case LevelKind.InlineArray:
                     case LevelKind.InlineTable:
-                        BufferInlineArray();
+                        BufferInlineLine();
                         break;
                 }
             }
@@ -292,23 +294,24 @@ public ref partial struct Utf8TomlWriter
             target.Advance(Encoding.UTF8.GetBytes(text, target.Reserve(Encoding.UTF8.GetMaxByteCount(text.Length))));
 
         /// <summary>
-        /// Makes the inline array of the line being written, and every inline container open in it, buffered ones that
-        /// hold what has been written to them.
+        /// Makes the inline array or table of the line being written, and every inline container open in it, buffered
+        /// ones that hold what has been written to them.
         /// </summary>
         /// <remarks>
-        /// The line is read back and removed, and is written again once the array closes. No comment has been written
-        /// to it, or it would be buffered already.
+        /// The line is read back and removed, and is written again once its container closes, on one line again
+        /// whatever it turns out to hold. No comment has been written to it, or it would be buffered already.
         /// </remarks>
-        private void BufferInlineArray()
+        private void BufferInlineLine()
         {
             int first = _depth - 1;
             while (!_levels[first].EndsLine)
                 first--;
 
-            ref Level array = ref _levels[first];
-            TomlWriterBuffer target = array.Late ? _late : _document;
-            List<Frame> frames = ReadInlineArray(target.WrittenSpan[array.LineStart..], out string key);
+            ref Level outermost = ref _levels[first];
+            TomlWriterBuffer target = outermost.Late ? _late : _document;
+            List<Frame> frames = ReadInlineLine(target.WrittenSpan[outermost.LineStart..], out string key);
             Debug.Assert(frames.Count == _depth - first, "Each open level has a frame.");
+            SetInline(frames[0]);
 
             ref Level innermost = ref _levels[_depth - 1];
             if (HasPendingKey)
@@ -325,17 +328,18 @@ public ref partial struct Utf8TomlWriter
                 level.Keys = null;
             }
 
-            array.Key = key;
-            target.Truncate(array.LineStart);
+            outermost.Key = key;
+            target.Truncate(outermost.LineStart);
         }
 
         /// <summary>
-        /// Reads an unfinished line that holds an array back into buffered values, and sets the value written last.
+        /// Reads an unfinished line that holds an array or a table back into buffered values, and sets the value
+        /// written last.
         /// </summary>
         /// <param name="line">The line, up to the last value or the last start of a container written to it.</param>
         /// <param name="key">When this method returns, contains the line's key.</param>
         /// <returns>The frames of the containers still open, innermost last.</returns>
-        private List<Frame> ReadInlineArray(ReadOnlySpan<byte> line, out string key)
+        private List<Frame> ReadInlineLine(ReadOnlySpan<byte> line, out string key)
         {
             var frames = new List<Frame>();
             var reader = new Utf8TomlReader(line);
@@ -373,7 +377,7 @@ public ref partial struct Utf8TomlWriter
 
                     default:
                     {
-                        TomlScalarWriterNode scalar = ReadScalar(ref reader);
+                        TomlScalarWriterNode scalar = ReadScalar(ref reader, line);
                         frames[^1].AddValue(scalar);
                         _lastNode = scalar;
                         break;
@@ -385,21 +389,44 @@ public ref partial struct Utf8TomlWriter
         }
 
         /// <summary>
-        /// Reads a scalar back into a buffered value.
+        /// Reads a scalar back into a buffered value, which keeps the form it was written in.
         /// </summary>
         /// <param name="reader">The reader, on the scalar.</param>
+        /// <param name="line">The text the reader reads.</param>
         /// <returns>The value.</returns>
-        private static TomlScalarWriterNode ReadScalar(ref Utf8TomlReader reader) =>
+        private static TomlScalarWriterNode ReadScalar(ref Utf8TomlReader reader, ReadOnlySpan<byte> line) =>
             reader.TokenType switch
             {
-                TomlTokenType.String => TomlScalarWriterNode.FromString(reader.GetString()),
-                TomlTokenType.Integer => TomlScalarWriterNode.FromInt64(reader.GetInt64()),
+                TomlTokenType.String => TomlScalarWriterNode.FromString(reader.GetString(), GetStringStyle(line[(int)reader.BytesConsumed - 1])),
+                TomlTokenType.Integer => TomlScalarWriterNode.FromInt64(reader.GetInt64(), GetIntegerFormat(reader.ValueSpan)),
                 TomlTokenType.Float => TomlScalarWriterNode.FromDouble(reader.GetDouble()),
                 TomlTokenType.Boolean => TomlScalarWriterNode.FromBoolean(reader.GetBoolean()),
                 TomlTokenType.OffsetDateTime => TomlScalarWriterNode.FromDateTimeOffset(reader.GetDateTimeOffset()),
                 TomlTokenType.LocalDateTime => TomlScalarWriterNode.FromDateTime(reader.GetDateTime()),
                 TomlTokenType.LocalDate => TomlScalarWriterNode.FromDateOnly(reader.GetDateOnly()),
                 _ => TomlScalarWriterNode.FromTimeOnly(reader.GetTimeOnly()),
+            };
+
+        /// <summary>
+        /// Gets the style of a one-line string from its closing delimiter.
+        /// </summary>
+        /// <param name="delimiter">The delimiter.</param>
+        /// <returns>The style.</returns>
+        private static TomlStringStyle GetStringStyle(byte delimiter) =>
+            delimiter == (byte)'\'' ? TomlStringStyle.Literal : TomlStringStyle.Basic;
+
+        /// <summary>
+        /// Gets the base an integer is written in from its prefix.
+        /// </summary>
+        /// <param name="text">The integer's text.</param>
+        /// <returns>The base.</returns>
+        private static TomlIntegerFormat GetIntegerFormat(ReadOnlySpan<byte> text) =>
+            text.Length < 2 ? TomlIntegerFormat.Decimal : text[1] switch
+            {
+                (byte)'x' => TomlIntegerFormat.Hexadecimal,
+                (byte)'o' => TomlIntegerFormat.Octal,
+                (byte)'b' => TomlIntegerFormat.Binary,
+                _ => TomlIntegerFormat.Decimal,
             };
 
         /// <summary>
