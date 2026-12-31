@@ -41,10 +41,8 @@ internal static class ChildBinder
         {
             return converter.ReadAsObject(ref reader, type, options);
         }
-        catch (YamlSerializationException ex)
+        catch (YamlSerializationException ex) when (reader.LocateFailure(ex, segment))
         {
-            reader.StampPosition(ex);
-            ex.Path = YamlSerializationException.CombinePath(segment, ex.Path);
             throw;
         }
         catch (Exception ex) when (ex is (FormatException and not YamlFormatException) or OverflowException or InvalidCastException or ArgumentException)
@@ -76,10 +74,8 @@ internal static class ChildBinder
         {
             return converter.Read(ref reader, options);
         }
-        catch (YamlSerializationException ex)
+        catch (YamlSerializationException ex) when (reader.LocateFailure(ex, segment))
         {
-            reader.StampPosition(ex);
-            ex.Path = YamlSerializationException.CombinePath(segment, ex.Path);
             throw;
         }
         catch (Exception ex) when (ex is (FormatException and not YamlFormatException) or OverflowException or InvalidCastException or ArgumentException)
@@ -111,10 +107,8 @@ internal static class ChildBinder
         {
             return converter.Read(ref reader, options);
         }
-        catch (YamlSerializationException ex)
+        catch (YamlSerializationException ex) when (reader.LocateFailure(ex, IndexSegment(index)))
         {
-            reader.StampPosition(ex);
-            ex.Path = YamlSerializationException.CombinePath(IndexSegment(index), ex.Path);
             throw;
         }
         catch (Exception ex) when (ex is (FormatException and not YamlFormatException) or OverflowException or InvalidCastException or ArgumentException)
@@ -161,10 +155,8 @@ internal static class ChildBinder
         {
             property.ReadValue(ref reader, options, buffer);
         }
-        catch (YamlSerializationException ex)
+        catch (YamlSerializationException ex) when (reader.LocateFailure(ex, segment ?? Encoding.UTF8.GetString(utf8Segment)))
         {
-            reader.StampPosition(ex);
-            ex.Path = YamlSerializationException.CombinePath(segment ?? Encoding.UTF8.GetString(utf8Segment), ex.Path);
             throw;
         }
         catch (Exception ex) when (ex is (FormatException and not YamlFormatException) or OverflowException or InvalidCastException or ArgumentException)
@@ -191,10 +183,8 @@ internal static class ChildBinder
         {
             return converter.ReadPopulation(ref reader, options);
         }
-        catch (YamlSerializationException ex)
+        catch (YamlSerializationException ex) when (reader.LocateFailure(ex, segment))
         {
-            reader.StampPosition(ex);
-            ex.Path = YamlSerializationException.CombinePath(segment, ex.Path);
             throw;
         }
         catch (Exception ex) when (ex is (FormatException and not YamlFormatException) or OverflowException or InvalidCastException or ArgumentException)
@@ -220,10 +210,8 @@ internal static class ChildBinder
         {
             return converter.ReadAsObject(ref reader, type, options);
         }
-        catch (YamlSerializationException ex)
+        catch (YamlSerializationException ex) when (reader.LocateFailure(ex, IndexSegment(index)))
         {
-            reader.StampPosition(ex);
-            ex.Path = YamlSerializationException.CombinePath(IndexSegment(index), ex.Path);
             throw;
         }
         catch (Exception ex) when (ex is (FormatException and not YamlFormatException) or OverflowException or InvalidCastException or ArgumentException)

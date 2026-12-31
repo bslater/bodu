@@ -18,7 +18,7 @@ namespace Bodu.Text.Toml.Nodes;
 /// <remarks>
 /// <para>
 /// A node tree is editable in place: containers expose the standard collection surfaces, scalar values can be replaced,
-/// and any node can be re-serialized to normalized TOML through <see cref="WriteTo" /> or <see cref="ToUtf8Bytes" />.
+/// and any node can be re-serialized to normalized TOML through <see cref="WriteTo" /> or <see cref="ToUtf8Bytes()" />.
 /// TOML defines eight scalar value kinds - a string, a 64-bit integer, a float, a Boolean, and the four date-time
 /// kinds - and has no null token, so the model defines no null node; a tree that still contains a
 /// <see langword="null" /> entry cannot be written.
@@ -85,6 +85,61 @@ public abstract class TomlNode
             return current;
         }
     }
+
+    /// <summary>
+    /// Gets the comments on the lines above this node.
+    /// </summary>
+    /// <value>
+    /// The comments in order, each the text after its <c>#</c>. The list is empty when there are none, and can be
+    /// changed.
+    /// </value>
+    /// <remarks>
+    /// <para>
+    /// The text is written after the <c>#</c> as it is, so a comment that should read <c># note</c> is added as
+    /// <c>" note"</c>. A line break in it starts another comment line. Text that holds another control character, a tab
+    /// excepted, makes the write throw.
+    /// </para>
+    /// <para>
+    /// The comments are written above the member's key, the table's header, or the array element. Those of an array of
+    /// tables are written above its first header, before those of its first element, and those of a root table above
+    /// the document, with a blank line after them.
+    /// </para>
+    /// </remarks>
+    public IList<string> LeadingComments =>
+        EnsureComments().EnsureLeading();
+
+    /// <summary>
+    /// Gets or sets the comment at the end of this node's line.
+    /// </summary>
+    /// <value>The text after the <c>#</c>, or <see langword="null" /> when there is no comment.</value>
+    /// <remarks>
+    /// The line is that of a value, that of the end of an array, or that of a table's header. An array of tables has no
+    /// line of its own, and neither has a root table, so the comment is written on a line after the
+    /// <see cref="LeadingComments" />.
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// Thrown when the assigned text contains a line break or another control character other than a tab, or an
+    /// unpaired surrogate.
+    /// </exception>
+    public string? InlineComment
+    {
+        get => Comments?.Inline;
+        set
+        {
+            if (value is not null)
+                Utf8TomlWriter.ThrowIfInvalidInlineComment(value, nameof(value));
+            else if (Comments is null)
+                return;
+
+            EnsureComments().Inline = value;
+        }
+    }
+
+    /// <summary>
+    /// Gets the comments of this node.
+    /// </summary>
+    /// <value>The comments, or <see langword="null" /> when the node has never been given or asked for any.</value>
+    private protected abstract TomlComments? Comments { get; }
 
     /// <summary>
     /// Gets or sets the element at the specified index, treating this node as a <see cref="TomlArray" />.
@@ -184,7 +239,7 @@ public abstract class TomlNode
     /// <remarks>
     /// Because a TOML document's root must be a table, the writer produces a document only when the outermost node is a
     /// <see cref="TomlObject" />. Writing a node whose root is a scalar or array yields no document; use
-    /// <see cref="ToUtf8Bytes" /> to obtain the normalized bytes, which validates the table-root rule.
+    /// <see cref="ToUtf8Bytes()" /> to obtain the normalized bytes, which validates the table-root rule.
     /// </remarks>
     public abstract void WriteTo(Utf8TomlWriter writer);
 
@@ -199,7 +254,23 @@ public abstract class TomlNode
     /// Thrown when this node's root is not a <see cref="TomlObject" />, or the subtree rooted at this node contains a
     /// <see langword="null" /> entry, which has no TOML representation.
     /// </exception>
-    public byte[] ToUtf8Bytes()
+    public byte[] ToUtf8Bytes() =>
+        ToUtf8Bytes(default);
+
+    /// <summary>
+    /// Serializes this node to a new TOML byte array, using the supplied writer options.
+    /// </summary>
+    /// <param name="options">The options, which select the layout and the maximum nesting depth.</param>
+    /// <returns>The UTF-8 TOML encoding of this node.</returns>
+    /// <exception cref="ArgumentException">
+    /// Thrown when a string or key in the subtree rooted at this node contains an unpaired surrogate.
+    /// </exception>
+    /// <exception cref="TomlSerializationException">
+    /// Thrown when this node's root is not a <see cref="TomlObject" />, the subtree rooted at this node contains a
+    /// <see langword="null" /> entry, which has no TOML representation, or it is nested deeper than
+    /// <paramref name="options" /> allows.
+    /// </exception>
+    public byte[] ToUtf8Bytes(TomlWriterOptions options)
     {
         if (GetValueKind() != TomlValueKind.Table)
         {
@@ -208,9 +279,17 @@ public abstract class TomlNode
         }
 
         var buffer = new ArrayBufferWriter<byte>();
-        var writer = new Utf8TomlWriter(buffer);
-        WriteTo(writer);
-        return buffer.WrittenSpan.ToArray();
+        var writer = new Utf8TomlWriter(buffer, options);
+        try
+        {
+            WriteTo(writer);
+            return buffer.WrittenSpan.ToArray();
+        }
+        finally
+        {
+            // Nothing else holds the writer, so the next writer on the thread can have its state.
+            writer.EndSerialization();
+        }
     }
 
     /// <summary>
@@ -225,37 +304,62 @@ public abstract class TomlNode
         Parse(utf8Toml, default);
 
     /// <summary>
-    /// Parses a single TOML document into a node tree, using the supplied options for every table created while
-    /// parsing.
+    /// Parses a single TOML document into a node tree, using the supplied options for the parse and for every table it
+    /// creates.
     /// </summary>
     /// <param name="utf8Toml">The UTF-8 TOML source bytes.</param>
-    /// <param name="options">The node options controlling property-name case sensitivity.</param>
+    /// <param name="options">
+    /// The options, which select the TOML version to parse, whether property names ignore case, and whether comments
+    /// are kept.
+    /// </param>
     /// <returns>The root node of the parsed tree, which is always a <see cref="TomlObject" />.</returns>
     /// <exception cref="TomlFormatException">
-    /// Thrown when <paramref name="utf8Toml" /> is not a valid TOML document, or when <paramref name="options" />
-    /// selects case-insensitive lookups and a table holds two keys that differ only in case.
+    /// Thrown when <paramref name="utf8Toml" /> is not a valid document of the TOML version
+    /// <see cref="TomlNodeOptions.SpecVersion" /> selects, or when <paramref name="options" /> selects case-insensitive
+    /// lookups and a table holds two keys that differ only in case.
     /// </exception>
     /// <remarks>
     /// Every <see cref="TomlObject" /> materialized while parsing adopts the comparison selected by
     /// <paramref name="options" />, so a case-insensitive parse yields a tree whose table lookups ignore case. Such a
     /// tree cannot hold two keys of one table that differ only in case, which TOML allows, so the parse throws where
-    /// the second of them starts rather than keep only one of their values.
+    /// the second of them starts rather than keep only one of their values. Comments are dropped unless
+    /// <see cref="TomlNodeOptions.PreserveComments" /> is set.
     /// </remarks>
     public static TomlNode? Parse(ReadOnlySpan<byte> utf8Toml, TomlNodeOptions options)
     {
         // A case-insensitive parse records where each key starts, so a collision is reported at the second key. The
         // reader walks the parse's pooled buffers in place, and the tree it builds holds none of them, so they go back
         // to the pools when the tree is built, or when building it fails.
-        var reader = new TomlDocumentReader(utf8Toml, default, recordKeyOffsets: options.PropertyNameCaseInsensitive, pooled: true);
+        var readerOptions = new TomlReaderOptions { SpecVersion = options.SpecVersion };
+        var reader = new TomlDocumentReader(utf8Toml, readerOptions, recordKeyOffsets: options.PropertyNameCaseInsensitive, pooled: true, recordComments: options.PreserveComments);
+        TomlNode?[]? nodes = null;
         try
         {
             if (!reader.Read())
                 throw new TomlFormatException(TomlResourceStrings.Format_Invalid_TomlExpectedValue);
 
-            return Materialize(ref reader, reader.CurrentRowIndex, options);
+            if (reader.Comments is not { Count: > 0 } comments)
+                return Materialize(ref reader, reader.CurrentRowIndex, options, nodes: null);
+
+            // A comment names the row it belongs to, so the node built from each such row is kept until it has them.
+            nodes = ArrayPool<TomlNode?>.Shared.Rent(reader.Rows.Length);
+            TomlNode root = Materialize(ref reader, reader.CurrentRowIndex, options, nodes);
+            nodes[reader.CurrentRowIndex] = root;
+            AddComments(ref reader, nodes, comments);
+            return root;
         }
         finally
         {
+            // The pool must not keep the tree alive.
+            if (nodes is not null)
+            {
+                nodes[reader.CurrentRowIndex] = null;
+                foreach (TomlCommentSpan comment in reader.Comments!)
+                    nodes[comment.Row] = null;
+
+                ArrayPool<TomlNode?>.Shared.Return(nodes);
+            }
+
             reader.Release();
         }
     }
@@ -364,6 +468,10 @@ public abstract class TomlNode
     /// <param name="reader">The reader over the store, which the method does not move.</param>
     /// <param name="row">The index of the row of the value to build.</param>
     /// <param name="options">The node options controlling property-name case sensitivity.</param>
+    /// <param name="nodes">
+    /// The array that receives the node built from each row beneath the row that a comment belongs to, at the row's
+    /// index, or <see langword="null" /> when the build recorded no comments.
+    /// </param>
     /// <returns>The node built for the row.</returns>
     /// <exception cref="TomlFormatException">
     /// Thrown when <paramref name="options" /> selects case-insensitive lookups and a table holds two keys that differ
@@ -376,7 +484,7 @@ public abstract class TomlNode
     /// collides with an earlier one ignoring case is reported where it starts, as the stream's property name reports
     /// it.
     /// </remarks>
-    private static TomlNode Materialize(ref TomlDocumentReader reader, int row, TomlNodeOptions options)
+    private static TomlNode Materialize(ref TomlDocumentReader reader, int row, TomlNodeOptions options, TomlNode?[]? nodes)
     {
         TomlReaderRow[] rows = reader.Rows;
         switch (rows[row].Kind)
@@ -396,7 +504,11 @@ public abstract class TomlNode
                             string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Format_Invalid_TomlKeyCaseCollision, key));
                     }
 
-                    obj.AddParsed(key, Materialize(ref reader, child, options));
+                    TomlNode value = Materialize(ref reader, child, options, nodes);
+                    if ((rows[child].Flags & TomlReaderRowFlags.Commented) != 0)
+                        nodes![child] = value;
+
+                    obj.AddParsed(key, value);
                 }
 
                 return obj;
@@ -407,7 +519,13 @@ public abstract class TomlNode
                 var array = new TomlArray();
                 array.EnsureCapacity(rows[row].ChildCount);
                 for (int child = rows[row].FirstChild; child >= 0; child = rows[child].NextSibling)
-                    array.AddParsed(Materialize(ref reader, child, options));
+                {
+                    TomlNode element = Materialize(ref reader, child, options, nodes);
+                    if ((rows[child].Flags & TomlReaderRowFlags.Commented) != 0)
+                        nodes![child] = element;
+
+                    array.AddParsed(element);
+                }
 
                 return array;
             }
@@ -430,7 +548,38 @@ public abstract class TomlNode
     }
 
     /// <summary>
-    /// Creates a deep copy of this node and its entire subtree.
+    /// Gives the nodes of a parsed document's tree the comments that belong to them.
+    /// </summary>
+    /// <param name="reader">The reader over the document's store.</param>
+    /// <param name="nodes">
+    /// The node built from each row of the store that a comment belongs to, at the row's index.
+    /// </param>
+    /// <param name="comments">The comments, in source order.</param>
+    private static void AddComments(ref TomlDocumentReader reader, TomlNode?[] nodes, List<TomlCommentSpan> comments)
+    {
+        foreach (TomlCommentSpan comment in comments)
+        {
+            TomlComments target = nodes[comment.Row]!.EnsureComments();
+            string text = reader.GetCommentText(comment);
+            switch (comment.Place)
+            {
+                case TomlCommentPlace.Leading:
+                    target.EnsureLeading().Add(text);
+                    break;
+
+                case TomlCommentPlace.Inline:
+                    target.Inline = text;
+                    break;
+
+                default:
+                    target.EnsureTrailing().Add(text);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Creates a deep copy of this node and its entire subtree, comments included.
     /// </summary>
     /// <returns>An independent clone with no parent.</returns>
     public abstract TomlNode DeepClone();
@@ -446,7 +595,7 @@ public abstract class TomlNode
     /// </returns>
     /// <remarks>
     /// Scalars compare by kind and value. Arrays compare element-wise in order, and tables compare by key set with
-    /// equal values, independently of in-memory key order.
+    /// equal values, independently of in-memory key order. Comments are not compared.
     /// </remarks>
     public static bool DeepEquals(TomlNode? node1, TomlNode? node2)
     {
@@ -472,14 +621,18 @@ public abstract class TomlNode
     /// </summary>
     /// <returns>A textual rendering of this node.</returns>
     /// <remarks>
-    /// A <see cref="TomlObject" /> renders as the document <see cref="ToUtf8Bytes" /> writes for it. A
+    /// A <see cref="TomlObject" /> renders as the document <see cref="ToUtf8Bytes()" /> writes for it. A
     /// <see cref="TomlArray" />, which cannot be a document's root, renders as the inline array a document writes for
     /// it after a member's key, such as <c>[1, "two", { a = 3 }]</c>. A <see cref="TomlValue" /> renders as the text of
     /// its value, and never throws.
     /// <para>
+    /// The comments inside a table or array are rendered with it, as are those of a table itself. Those around an array
+    /// or a value are written by whatever holds it.
+    /// </para>
+    /// <para>
     /// A table or array is rendered by writing it as TOML, so its <see cref="ToString" /> throws, as
-    /// <see cref="ToUtf8Bytes" /> does, when the subtree rooted at it holds a <see langword="null" /> entry, which has
-    /// no TOML representation, or a string or key with an unpaired surrogate, which has no UTF-8 encoding.
+    /// <see cref="ToUtf8Bytes()" /> does, when the subtree rooted at it holds a <see langword="null" /> entry, which
+    /// has no TOML representation, or a string or key with an unpaired surrogate, which has no UTF-8 encoding.
     /// </para>
     /// </remarks>
     public abstract override string ToString();
@@ -732,6 +885,26 @@ public abstract class TomlNode
                 throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_NodeCycle);
         }
     }
+
+    /// <summary>
+    /// Takes over the comments around a node this one replaces, unless it has comments around it of its own.
+    /// </summary>
+    /// <param name="replaced">The node replaced, or <see langword="null" />.</param>
+    /// <remarks>
+    /// A comment above a key or at the end of its line usually describes the setting, which a new value leaves as it
+    /// is. The comments at the end of a table or array belong to what it holds, so they go with it.
+    /// </remarks>
+    internal void InheritComments(TomlNode? replaced)
+    {
+        if (replaced?.Comments is { IsAround: true } source && Comments is not { IsAround: true })
+            EnsureComments().CopyAround(source);
+    }
+
+    /// <summary>
+    /// Gets the comments of this node, giving it an object to hold them if it has none.
+    /// </summary>
+    /// <returns>The comments, which are the same object for every thread that asks at once.</returns>
+    private protected abstract TomlComments EnsureComments();
 
     /// <summary>
     /// Compares two arrays element-wise in order.

@@ -207,7 +207,8 @@ internal sealed partial class CollectionConverter<TCollection, TElement>
             CollectionStrategy.ConcurrentQueue => MaterializeConcurrentQueue(items),
             CollectionStrategy.ConcurrentStack => MaterializeConcurrentStack(items),
             CollectionStrategy.ConcurrentBag => MaterializeConcurrentBag(items),
-            _ => MaterializeConcrete(items),
+            CollectionStrategy.ConcreteCollection => MaterializeConcrete(items),
+            _ => (TCollection)UnfillableCollections.Create(_strategy, items),
         };
 
     /// <summary>
@@ -215,12 +216,22 @@ internal sealed partial class CollectionConverter<TCollection, TElement>
     /// </summary>
     /// <param name="items">The read elements.</param>
     /// <returns>The materialized collection.</returns>
+    /// <exception cref="FormatSerializationException">
+    /// Thrown when the collection is a dictionary read from its pairs, and a pair has no key or repeats one.
+    /// </exception>
     private static TCollection MaterializeConcrete(List<TElement> items)
     {
         TCollection instance = Activator.CreateInstance<TCollection>()!;
         var collection = (ICollection<TElement>)instance;
-        foreach (TElement element in items)
-            collection.Add(element);
+        try
+        {
+            foreach (TElement element in items)
+                collection.Add(element);
+        }
+        catch (ArgumentException ex) when (typeof(TElement).IsGenericType && typeof(TElement).GetGenericTypeDefinition() == typeof(KeyValuePair<,>))
+        {
+            throw ValueConversionFailure.Create(typeof(TCollection), ex);
+        }
 
         return instance;
     }

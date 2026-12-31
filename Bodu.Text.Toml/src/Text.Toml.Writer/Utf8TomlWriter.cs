@@ -34,6 +34,12 @@ namespace Bodu.Text.Toml.Writer;
 /// <c>-inf</c>, and <c>nan</c> and otherwise use their shortest round-trippable spelling; date-times use the RFC 3339
 /// form matching their kind.
 /// </para>
+/// <para>
+/// A comment belongs to what is written around it: <see cref="WriteComment(string)" /> puts one on lines of its own
+/// above what comes next, or at the end of the table or array that closes next, and
+/// <see cref="WriteInlineComment(string)" /> puts one at the end of a line. It stays with that key, table or element
+/// wherever the layout puts it.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code language="csharp">
@@ -78,14 +84,14 @@ public ref partial struct Utf8TomlWriter
     {
         ThrowHelper.ThrowIfNull(output);
 
-        _state = State.Rent(output, TomlLimits.AbsoluteMaxDepth, stream: null, streamBuffer: null);
+        _state = State.Rent(output, TomlLimits.AbsoluteMaxDepth, layout: null, stream: null, streamBuffer: null);
     }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Utf8TomlWriter" /> struct using the supplied options.
     /// </summary>
     /// <param name="output">The destination buffer writer.</param>
-    /// <param name="options">The writer options controlling the maximum nesting depth.</param>
+    /// <param name="options">The writer options controlling the maximum nesting depth and the layout.</param>
     /// <exception cref="ArgumentNullException">
     /// Thrown when <paramref name="output" /> is <see langword="null" />.
     /// </exception>
@@ -99,7 +105,7 @@ public ref partial struct Utf8TomlWriter
     {
         ThrowHelper.ThrowIfNull(output);
 
-        _state = State.Rent(output, EffectiveDepth(options), stream: null, streamBuffer: null);
+        _state = State.Rent(output, EffectiveDepth(options), options.Layout, stream: null, streamBuffer: null);
     }
 
     /// <summary>
@@ -149,15 +155,40 @@ public ref partial struct Utf8TomlWriter
     }
 
     /// <summary>
-    /// Ends a serializer write begun by <see cref="BeginSerialization" />, whether it succeeded or failed, releasing
-    /// the writer's state for reuse by the next writer constructed on this thread.
+    /// Ends a serializer write begun by <see cref="BeginSerialization" />, or any write by a writer that nothing else
+    /// holds, whether it succeeded or failed, releasing the writer's state for reuse by the next writer constructed on
+    /// this thread.
     /// </summary>
     /// <remarks>
     /// The writer, and every copy of it, must not be used afterwards: the serializer constructs a writer for each write
-    /// and hands it to nothing that outlives the write.
+    /// and hands it to nothing that outlives the write, as does <see cref="Nodes.TomlNode.ToUtf8Bytes()" />.
     /// </remarks>
     internal readonly void EndSerialization() =>
         State.Return(_state);
+
+    /// <summary>
+    /// Prepares the writer for a whole document whose root table the caller is about to write: a writer that has
+    /// written nothing renders each value as it is written instead of buffering the document as a tree.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true" /> when the writer will render the document, which the caller then ends with
+    /// <see cref="EndDocument" />; <see langword="false" /> when it already renders one, has a container open or has
+    /// completed a document, and carries on as it is.
+    /// </returns>
+    /// <remarks>
+    /// The document written is the one the buffered writer would write, and it reaches the destination at the same
+    /// point, when the root table closes. A caller whose write fails leaves the document open, as a failed write leaves
+    /// a buffered one, so the writer behaves the same afterwards; <see cref="Reset" /> discards either.
+    /// </remarks>
+    internal readonly bool BeginDocument() =>
+        _state.BeginRendering();
+
+    /// <summary>
+    /// Ends the document begun by <see cref="BeginDocument" /> once its root table has closed, releasing the buffers it
+    /// was rendered in. The writer stays complete.
+    /// </summary>
+    internal readonly void EndDocument() =>
+        _state.EndRendering();
 
     /// <summary>
     /// Hands the table just opened the keys its object converter writes to it, each encoded once, so a writer rendering
@@ -225,7 +256,9 @@ public ref partial struct Utf8TomlWriter
         if (state.Frames.Count >= state.MaxDepth)
             throw new TomlSerializationException(string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_WriterMaxDepthExceeded, state.MaxDepth));
 
-        state.Frames.Add(new TableFrame());
+        var frame = new TableFrame();
+        state.Frames.Add(frame);
+        state.BeginNode(frame.Table);
     }
 
     /// <summary>
@@ -258,6 +291,7 @@ public ref partial struct Utf8TomlWriter
         if (frame.PendingKey is not null)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterPropertyNameWithoutValue);
 
+        state.EndNode(frame.Table);
         frames.RemoveAt(frames.Count - 1);
         Emit(frame.Table);
     }
@@ -288,7 +322,9 @@ public ref partial struct Utf8TomlWriter
         if (state.Frames.Count >= state.MaxDepth)
             throw new TomlSerializationException(string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_WriterMaxDepthExceeded, state.MaxDepth));
 
-        state.Frames.Add(new ArrayFrame());
+        var frame = new ArrayFrame();
+        state.Frames.Add(frame);
+        state.BeginNode(frame.Array);
     }
 
     /// <summary>
@@ -312,6 +348,7 @@ public ref partial struct Utf8TomlWriter
         if (frames[^1] is not ArrayFrame frame)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterEndMismatch);
 
+        state.EndNode(frame.Array);
         frames.RemoveAt(frames.Count - 1);
         Emit(frame.Array);
     }
@@ -418,7 +455,7 @@ public ref partial struct Utf8TomlWriter
         }
 
         ThrowIfUnpairedSurrogate(value);
-        Emit(TomlScalarWriterNode.FromString(value));
+        EmitScalar(TomlScalarWriterNode.FromString(value));
     }
 
     /// <summary>
@@ -461,7 +498,7 @@ public ref partial struct Utf8TomlWriter
         if (state.Rendering)
             state.WriteInteger(value);
         else
-            Emit(TomlScalarWriterNode.FromInt64(value));
+            EmitScalar(TomlScalarWriterNode.FromInt64(value));
     }
 
     /// <summary>
@@ -478,7 +515,7 @@ public ref partial struct Utf8TomlWriter
         if (state.Rendering)
             state.WriteFloat(value);
         else
-            Emit(TomlScalarWriterNode.FromDouble(value));
+            EmitScalar(TomlScalarWriterNode.FromDouble(value));
     }
 
     /// <summary>
@@ -495,7 +532,7 @@ public ref partial struct Utf8TomlWriter
         if (state.Rendering)
             state.WriteBoolean(value);
         else
-            Emit(TomlScalarWriterNode.FromBoolean(value));
+            EmitScalar(TomlScalarWriterNode.FromBoolean(value));
     }
 
     /// <summary>
@@ -512,7 +549,7 @@ public ref partial struct Utf8TomlWriter
         if (state.Rendering)
             state.WriteOffsetDateTime(value);
         else
-            Emit(TomlScalarWriterNode.FromDateTimeOffset(value));
+            EmitScalar(TomlScalarWriterNode.FromDateTimeOffset(value));
     }
 
     /// <summary>
@@ -529,7 +566,7 @@ public ref partial struct Utf8TomlWriter
         if (state.Rendering)
             state.WriteLocalDateTime(value);
         else
-            Emit(TomlScalarWriterNode.FromDateTime(value));
+            EmitScalar(TomlScalarWriterNode.FromDateTime(value));
     }
 
     /// <summary>
@@ -546,7 +583,7 @@ public ref partial struct Utf8TomlWriter
         if (state.Rendering)
             state.WriteLocalDate(value);
         else
-            Emit(TomlScalarWriterNode.FromDateOnly(value));
+            EmitScalar(TomlScalarWriterNode.FromDateOnly(value));
     }
 
     /// <summary>
@@ -563,7 +600,7 @@ public ref partial struct Utf8TomlWriter
         if (state.Rendering)
             state.WriteLocalTime(value);
         else
-            Emit(TomlScalarWriterNode.FromTimeOnly(value));
+            EmitScalar(TomlScalarWriterNode.FromTimeOnly(value));
     }
 
     /// <summary>
@@ -597,7 +634,7 @@ public ref partial struct Utf8TomlWriter
     /// <exception cref="InvalidOperationException">Thrown when the document is complete.</exception>
     private readonly void ThrowIfComplete()
     {
-        if (_state.Root is not null)
+        if (_state.IsComplete)
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterDocumentComplete);
     }
 
@@ -613,6 +650,20 @@ public ref partial struct Utf8TomlWriter
         List<Frame> frames = _state.Frames;
         if (frames.Count > 0 && frames[^1] is TableFrame { PendingKey: null })
             throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterValueWithoutKey);
+    }
+
+    /// <summary>
+    /// Adds a scalar to the innermost open container, with the comments above it.
+    /// </summary>
+    /// <param name="node">The scalar.</param>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the document is already complete, when the scalar would become the document root, or when the
+    /// enclosing container is a table with no pending property name.
+    /// </exception>
+    private readonly void EmitScalar(TomlScalarWriterNode node)
+    {
+        Emit(node);
+        _state.BeginNode(node);
     }
 
     /// <summary>
@@ -633,7 +684,7 @@ public ref partial struct Utf8TomlWriter
             if (node is not TomlTableWriterNode table)
                 throw new InvalidOperationException(TomlResourceStrings.Op_Invalid_WriterRootMustBeTable);
 
-            _state.Root = node;
+            _state.IsComplete = true;
             Serialize(table);
             return;
         }
@@ -649,8 +700,14 @@ public ref partial struct Utf8TomlWriter
     private readonly void Serialize(TomlTableWriterNode root)
     {
         State state = _state;
+        if (state.Layout is not null)
+        {
+            state.CommitTree(root);
+            return;
+        }
+
         var emitter = new TomlUtf8Emitter(state.Output);
-        TomlCanonicalWriter.WriteTableBody(ref emitter, root, []);
+        TomlCanonicalWriter.WriteDocument(ref emitter, root);
         emitter.Complete();
 
         // In buffer-writer mode the bytes were delivered to the caller's writer; in stream mode they await Flush.
@@ -672,7 +729,7 @@ public ref partial struct Utf8TomlWriter
     internal readonly void WriteStartInlineValue()
     {
         State state = _state;
-        Debug.Assert(state.Stream is null && !state.Rendering && state.Frames.Count == 0 && state.Root is null, "Only a new writer over a buffer writer writes an inline value.");
+        Debug.Assert(state.Stream is null && !state.Rendering && state.Frames.Count == 0 && !state.IsComplete, "Only a new writer over a buffer writer writes an inline value.");
 
         state.Frames.Add(new InlineValueFrame());
     }
@@ -690,10 +747,10 @@ public ref partial struct Utf8TomlWriter
 
         TomlWriterNode value = ((InlineValueFrame)frames[0]).Value!;
         frames.Clear();
-        state.Root = value;
+        state.IsComplete = true;
 
         var emitter = new TomlUtf8Emitter(state.Output);
-        TomlCanonicalWriter.WriteInlineValue(ref emitter, value);
+        TomlCanonicalWriter.WriteInlineValue(ref emitter, value, 0);
         emitter.Complete();
         state.Committed += emitter.BytesWritten;
     }

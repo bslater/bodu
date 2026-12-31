@@ -83,6 +83,9 @@ public sealed partial class TomlSerializerOptions
     /// <summary>The representation used when writing a decimal value.</summary>
     private TomlDecimalHandling _decimalHandling = TomlDecimalHandling.Float;
 
+    /// <summary>The layout of a document written, or <see langword="null" /> for the normalized one.</summary>
+    private TomlLayout? _layout;
+
     /// <summary>The document root type <see cref="RootMapsToTable" /> last found to map to a table, or <see langword="null" />.</summary>
     private Type? _lastTableRootType;
 
@@ -278,6 +281,11 @@ public sealed partial class TomlSerializerOptions
     /// as a depth-limit failure.
     /// </para>
     /// <para>
+    /// The levels of a document are counted from its root, whatever creates each one: a table named by a header or by a
+    /// dotted key, an inline table, or an array. An element of an array of tables lies two levels below the table that
+    /// holds the array.
+    /// </para>
+    /// <para>
     /// Although any non-negative value is accepted here, the <em>effective</em> limit is clamped to the library's hard
     /// ceiling of 64; setting a larger value - even <see cref="int.MaxValue" /> - does not raise it. The ceiling exists
     /// because the serializer and parser recurse one call-stack frame per nested container, so an unbounded depth on
@@ -362,6 +370,26 @@ public sealed partial class TomlSerializerOptions
     }
 
     /// <summary>
+    /// Gets or sets the layout of the documents written, or <see langword="null" /> for the normalized one.
+    /// </summary>
+    /// <value>The layout; <see langword="null" /> by default.</value>
+    /// <remarks>
+    /// The setting controls only how a document is written. A layout is applied to the finished document, in a pass
+    /// over its text; without one the serializer does no work for it. To write one member in a form of its own,
+    /// whatever the layout, give it a <see cref="TomlStyleAttribute" />.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Thrown when the options are read-only.</exception>
+    public TomlLayout? Layout
+    {
+        get => _layout;
+        set
+        {
+            VerifyMutable();
+            _layout = value;
+        }
+    }
+
+    /// <summary>
     /// Determines whether the specified document root type maps to a TOML table, which a TOML document's root must be.
     /// </summary>
     /// <param name="type">The candidate document root type.</param>
@@ -419,6 +447,9 @@ public sealed partial class TomlSerializerOptions
             return true;
 
         TomlConverter converter = GetConverter(type);
+        if (converter is IEntriesConverter { WritesDictionary: true })
+            return true;
+
         Type converterType = converter.GetType();
         if (!converterType.IsGenericType)
             return false;

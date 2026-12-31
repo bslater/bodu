@@ -182,6 +182,46 @@ public partial class TomlDocumentTests
     }
 
     /// <summary>
+    /// Verifies that nesting is counted from the root of the document whatever creates each level: a table of a header,
+    /// a table of a dotted key, an array of tables and each of its elements, an array, or an inline table.
+    /// </summary>
+    /// <param name="toml">The document.</param>
+    /// <param name="depth">The depth of the deepest table or array in it.</param>
+    [TestMethod]
+    [DataRow("v = {a.b.c = 1}\n", 3)]
+    [DataRow("v.a.b.c = 1\n", 3)]
+    [DataRow("v = {a = {b = {c = 1}}}\n", 3)]
+    [DataRow("[a.b]\nc = {d = {e = 1}}\n", 4)]
+    [DataRow("[a.b]\nc.d = {e.f = 1}\n", 5)]
+    [DataRow("[a.b]\nc = [[1]]\n", 4)]
+    [DataRow("[[a]]\n[[a.a]]\n[[a.a.a]]\n", 6)]
+    [DataRow("[[a]]\n[a.b]\nc = [{d = 1}]\n", 5)]
+    [DataRow("a = [{b = [{c.d = 1}]}]\n", 5)]
+    public void Parse_WhenLevelsAreOfDifferentKinds_ShouldCountThemAll(string toml, int depth)
+    {
+        using (var document = TomlDocument.Parse(toml, new TomlDocumentOptions { MaxDepth = depth }))
+            Assert.AreEqual(TomlValueKind.Table, document.RootElement.ValueKind);
+
+        _ = Assert.ThrowsExactly<TomlFormatException>(() =>
+        {
+            using var document = TomlDocument.Parse(toml, new TomlDocumentOptions { MaxDepth = depth - 1 });
+        });
+    }
+
+    /// <summary>
+    /// Verifies that the depth of one value does not count towards that of the next.
+    /// </summary>
+    [TestMethod]
+    public void Parse_WhenValuesNestOneAfterAnother_ShouldCountEachFromItsOwnTable()
+    {
+        const string toml = "a.b.c = [{d.e = 1}]\nf = [[[1]], [[{}]]]\n\n[g.h]\ni = [[{}]]\nj.k = [{}]\n\n[l]\nm = [[[[1]]]]\n";
+
+        using var document = TomlDocument.Parse(toml, new TomlDocumentOptions { MaxDepth = 5 });
+
+        Assert.AreEqual(4, document.RootElement.EnumerateObject().Count());
+    }
+
+    /// <summary>
     /// Verifies that a <see cref="TomlDocumentOptions.MaxDepth" /> of zero or less selects the default maximum depth
     /// instead of rejecting all nesting.
     /// </summary>

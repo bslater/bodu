@@ -42,10 +42,9 @@ public sealed partial class Utf8TomlReaderTests
             Drain(ref lexer);
         });
 
-        // The invalid-number error is raised after the bare token "@" is consumed, at the terminating newline.
         Assert.AreEqual(2, ex.LineNumber);
-        Assert.AreEqual(6, ex.ColumnNumber);
-        Assert.AreEqual(11, ex.Offset);
+        Assert.AreEqual(5, ex.ColumnNumber);
+        Assert.AreEqual(10, ex.Offset);
     }
 
     /// <summary>

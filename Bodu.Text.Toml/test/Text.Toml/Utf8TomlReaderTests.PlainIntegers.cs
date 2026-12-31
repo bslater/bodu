@@ -57,15 +57,15 @@ public sealed partial class Utf8TomlReaderTests
     /// <param name="column">The expected 1-based column of the error.</param>
     /// <param name="outOfRange">Whether the error is the range error rather than the malformed-number error.</param>
     [TestMethod]
-    [DataRow("92233720368547758070", 25, true, DisplayName = "20 digits")]
-    [DataRow("9223372036854775808", 24, true, DisplayName = "above the largest")]
-    [DataRow("00", 7, false, DisplayName = "two zeros")]
-    [DataRow("012", 8, false, DisplayName = "leading zero")]
-    [DataRow("-012", 9, false, DisplayName = "leading zero, negative")]
+    [DataRow("92233720368547758070", 5, true, DisplayName = "20 digits")]
+    [DataRow("9223372036854775808", 5, true, DisplayName = "above the largest")]
+    [DataRow("00", 5, false, DisplayName = "two zeros")]
+    [DataRow("012", 5, false, DisplayName = "leading zero")]
+    [DataRow("-012", 6, false, DisplayName = "leading zero, negative")]
     [DataRow("-", 6, false, DisplayName = "minus alone")]
     [DataRow("+", 6, false, DisplayName = "plus alone")]
-    [DataRow("12a", 8, false, DisplayName = "letter after the digits")]
-    [DataRow("12=", 8, false, DisplayName = "equals after the digits")]
+    [DataRow("12a", 7, false, DisplayName = "letter after the digits")]
+    [DataRow("12=", 7, false, DisplayName = "equals after the digits")]
     public void Read_WhenIntegerIsDeclinedByTheOnePassRead_ShouldThrowWhereTheGeneralReadThrows(string literal, int column, bool outOfRange)
     {
         TomlFormatException ex = Assert.ThrowsExactly<TomlFormatException>(() =>

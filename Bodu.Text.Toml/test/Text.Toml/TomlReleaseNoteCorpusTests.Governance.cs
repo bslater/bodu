@@ -38,19 +38,22 @@ public sealed partial class TomlReleaseNoteCorpusTests
         (string Library, int Applies, int Dialect, int NotApplicable, int Unknown)[] recorded =
         [
             ("burntsushi", 73, 4, 26, 0),
-            ("go-toml", 192, 10, 71, 0),
+            ("cstoml", 92, 1, 17, 0),
+            ("go-toml", 197, 10, 66, 0),
+            ("nett", 67, 3, 9, 0),
             ("serde_spanned", 0, 0, 1, 0),
-            ("smol-toml", 49, 4, 11, 0),
-            ("toml", 118, 13, 28, 2),
+            ("smol-toml", 52, 4, 11, 0),
+            ("toml", 129, 14, 28, 2),
             ("toml_datetime", 12, 3, 3, 0),
-            ("toml_edit", 69, 10, 51, 0),
-            ("toml_parser", 12, 0, 7, 0),
+            ("toml_edit", 85, 11, 47, 0),
+            ("toml_parser", 21, 1, 8, 0),
             ("toml_writer", 2, 0, 0, 0),
-            ("tomlet", 43, 1, 10, 0),
+            ("tomlet", 103, 1, 12, 0),
             ("tomli", 47, 6, 8, 0),
             ("tomllib", 0, 0, 2, 0),
-            ("tomlplusplus", 47, 2, 96, 0),
-            ("tomlyn", 50, 4, 31, 1),
+            ("tomlplusplus", 115, 5, 172, 0),
+            ("tomlyn", 128, 5, 32, 1),
+            ("tommy", 64, 1, 5, 0),
         ];
 
         CollectionAssert.AreEqual(

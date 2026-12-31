@@ -133,6 +133,20 @@ internal sealed class TomlWriterBuffer
     }
 
     /// <summary>
+    /// Appends spaces.
+    /// </summary>
+    /// <param name="count">The number of spaces.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void AppendSpaces(int count)
+    {
+        if (count == 0)
+            return;
+
+        Reserve(count)[..count].Fill((byte)' ');
+        _length += count;
+    }
+
+    /// <summary>
     /// Returns the free space at the end of the content, at least <paramref name="count" /> bytes long, for the caller
     /// to fill and then pass to <see cref="Advance" />.
     /// </summary>

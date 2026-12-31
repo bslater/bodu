@@ -69,10 +69,8 @@ internal sealed partial class DictionaryConverter<[DynamicallyAccessedMembers(Dy
             {
                 entries[key] = _valueConverter.Read(ref reader, options);
             }
-            catch (TomlSerializationException ex)
+            catch (TomlSerializationException ex) when (reader.LocateFailure(ex, keyText))
             {
-                ex.Path = TomlSerializationException.CombinePath(keyText, ex.Path);
-                reader.StampPosition(ex);
                 throw;
             }
         }

@@ -412,7 +412,7 @@ README that lists its sources and what the rows found
 | Catalogue | Held to it | Libraries | Rows |
 | --- | --- | ---: | ---: |
 | `corpus/bencode/` | `Bodu.Text.Bencode` | 7 | 135 |
-| `corpus/toml/` | `Bodu.Text.Toml` | 9 projects, 14 files | 1,119 |
+| `corpus/toml/` | `Bodu.Text.Toml` | 12 projects, 17 files | 1,706 |
 | `corpus/yaml/` | `Bodu.Text.Yaml` | 9 | 1,505 |
 | `corpus/delimited/` | `Bodu.Text.Delimited` | 9 | 789 |
 | `corpus/dotenv/` | `Bodu.Text.DotEnv` | 8 | 506 |
@@ -702,14 +702,52 @@ public `TomlReaderState` for resumable reads), `TomlSerializer`, and the
 `TomlSpecVersion` (v1.0.0 by default, v1.1.0 on request) and
 `TomlByteArrayHandling` / `TomlDecimalHandling`. It is validated in both
 profiles against the vendored **toml-test conformance corpus**, 266
-valid and 505 invalid cases (pinned in its `provenance.json`), and, for
-1.3.0, against 1,119 release-note fix rows from nine TOML projects
-(`corpus/toml/`).
+valid and 505 invalid cases (pinned in its `provenance.json`), and
+against 1,706 release-note fix rows from twelve TOML projects
+(`corpus/toml/`), last read on 2026-12-23.
 
-- **Feature-complete for the grammar.** The remaining work is polish -
-  benchmark the emitter's allocation profile against `Tomlyn`, and keep
-  the vendored corpus current with upstream `toml-test`, whose
+- **Feature-complete for the grammar.** The remaining work on it is to
+  keep the vendored corpus current with upstream `toml-test`, whose
   `provenance.json` does not yet record the upstream commit.
+- **Measured against the other TOML libraries (2026-12-23).**
+  `Bodu.Text.Toml/docs/toml-library-comparison.md` compares features,
+  conformance and speed with Tomlyn, Nett, Tomlet, Tommy, Carbon.Toml and
+  CsToml, and `Bodu.Text.Toml/bench` reproduces it. Foremost of the gaps
+  it still names is that there is no source generator. The first call in
+  a process was slower than Tomlyn's and CsToml's, because the mapper
+  compiled expression trees; it now takes about two thirds of the time
+  it did, level with their generated mappers. Writing a `TomlNode`
+  was slower than both as well, because it buffered the document as a
+  second tree; it now renders each value as it is written, 2.5 to 5.5
+  times as fast, and is ahead of both. `TomlElement.WriteTo` does the
+  same.
+- **Comments survive an edit.** A `TomlNode` tree keeps a document's
+  comments when it is parsed with `TomlNodeOptions.PreserveComments`, a
+  program can read, add and change them, and `Utf8TomlWriter` writes
+  them. It keeps all 14 of the comparison's comments in place, where
+  CsToml keeps 6. The read-only document model and the serializer carry
+  none; comments from attributes on a model are open.
+- **Layout.** `TomlLayout` lays a document out - indentation, the widest
+  line for an array or an inline table, literal and multi-line strings,
+  line endings - for the serializer, a writer or a node tree, in a pass
+  over the finished text that a write without one does not make.
+  `[TomlStyle]` and the writer's own methods choose the form of one
+  value: an integer base, a string style, an inline table.
+- **Errors at the offending character.** A malformed number or date is
+  reported where it goes wrong rather than past its end (#1424).
+- **Performance budgets.** `TomlPerformanceTests`,
+  `YamlPerformanceTests` and `BencodePerformanceTests` time each
+  operation against System.Text.Json doing the same to the same model
+  and bound what it allocates, through `Bodu.Test.Performance`, which
+  any library can use.
+- **Immutable, frozen and read-only collections.** The TOML, YAML and
+  Bencode serializers read and write them, and the set interfaces, and
+  write any other type that enumerates and cannot be filled as its
+  elements rather than a table of its properties (#1427). They also read
+  back a `KeyValuePair`, and a dictionary written as its pairs (#1423),
+  and take a collection that holds its own type (#1428).
+- **TOML 1.1 node trees.** `TomlNode.Parse` reads either version of the
+  language, through `TomlNodeOptions.SpecVersion`.
 - **Enum and integer conversion is stricter (1.3.0).** An integer that
   does not fit its enum or integer member is a serialization error
   rather than a narrowed value, and a string enum converter created with

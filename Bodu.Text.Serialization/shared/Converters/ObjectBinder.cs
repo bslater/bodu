@@ -211,9 +211,8 @@ internal static class ObjectBinder
             {
                 value = BindPopulation(population, existing);
             }
-            catch (FormatSerializationException ex)
+            catch (FormatSerializationException ex) when (ex.PrependPath(property.WireName))
             {
-                ex.Path = FormatSerializationException.CombinePath(property.WireName, ex.Path);
                 throw;
             }
 #endif

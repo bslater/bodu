@@ -58,6 +58,9 @@ public sealed partial class TomlObject
     /// <summary>The slot of the value of each name in <see cref="_order" />, by the name's position, once a removal has emptied a slot before the last; <see langword="null" /> while each name's slot is its position.</summary>
     private int[]? _orderSlots;
 
+    /// <summary>The comments of the table; <see langword="null" /> until it is given or asked for any.</summary>
+    private TomlComments? _comments;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="TomlObject" /> class that is empty.
     /// </summary>
@@ -181,6 +184,25 @@ public sealed partial class TomlObject
         false;
 
     /// <summary>
+    /// Gets the comments at the end of the table, after its last member.
+    /// </summary>
+    /// <value>
+    /// The comments in order, each the text after its <c>#</c>. The list is empty when there are none, and can be
+    /// changed.
+    /// </value>
+    /// <remarks>
+    /// The comments follow every member of the table, sub-tables included, so those of a root table end the document. A
+    /// blank line separates them from a sub-table's section, which would otherwise seem to hold them. The text is
+    /// written as that of <see cref="TomlNode.LeadingComments" /> is.
+    /// </remarks>
+    public IList<string> TrailingComments =>
+        EnsureComments().EnsureTrailing();
+
+    /// <inheritdoc />
+    private protected override TomlComments? Comments =>
+        _comments;
+
+    /// <summary>
     /// Gets the map of property names to the slots of their values, building it the first time it is needed.
     /// </summary>
     /// <value>The map, which holds every member's name.</value>
@@ -219,6 +241,7 @@ public sealed partial class TomlObject
                 return;
 
             value?.AssignParent(this);
+            value?.InheritComments(existing);
 
             if (exists)
             {
@@ -377,17 +400,26 @@ public sealed partial class TomlObject
     /// <inheritdoc />
     public override void WriteTo(Utf8TomlWriter writer)
     {
+        bool isDocument = writer.BeginDocument();
+        TomlComments? comments = _comments;
+        comments?.WriteLeading(writer);
         writer.WriteStartTable();
-        foreach (KeyValuePair<string, TomlNode?> entry in this)
+        comments?.WriteInline(writer);
+        for (int position = 0; position < _order.Count; position++)
         {
-            if (entry.Value is null)
+            TomlNode? value = _values[SlotAt(position)];
+            if (value is null)
                 throw new TomlSerializationException(TomlResourceStrings.Op_NotSupported_NullNode);
 
-            writer.WritePropertyName(entry.Key);
-            entry.Value.WriteTo(writer);
+            // The names of a table differ under its comparer, ordinal or ignoring case, and so differ as text.
+            writer.WriteDistinctPropertyName(_order[position]);
+            value.WriteTo(writer);
         }
 
+        comments?.WriteTrailing(writer);
         writer.WriteEndTable();
+        if (isDocument)
+            writer.EndDocument();
     }
 
     /// <inheritdoc />
@@ -398,6 +430,7 @@ public sealed partial class TomlObject
         foreach (KeyValuePair<string, TomlNode?> entry in this)
             clone[entry.Key] = entry.Value?.DeepClone();
 
+        clone._comments = _comments?.Clone();
         return clone;
     }
 
@@ -415,6 +448,10 @@ public sealed partial class TomlObject
     /// <inheritdoc />
     IEnumerator IEnumerable.GetEnumerator() =>
         GetEnumerator();
+
+    /// <inheritdoc />
+    private protected override TomlComments EnsureComments() =>
+        _comments ?? Interlocked.CompareExchange(ref _comments, new TomlComments(), null) ?? _comments;
 
     /// <summary>
     /// Returns the property-name comparer the supplied options select.

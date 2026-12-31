@@ -348,7 +348,17 @@ public ref partial struct Utf8TomlReader
             return false;
         }
 
-        ReadOnlySpan<byte> literal = ValueSpan;
+        return TryParseDecimal(ValueSpan, out value);
+    }
+
+    /// <summary>
+    /// Attempts to parse a finite float literal as a decimal, from its digits.
+    /// </summary>
+    /// <param name="literal">The literal, which can hold underscores between its digits.</param>
+    /// <param name="value">When this method returns <see langword="true" />, the decimal value; otherwise zero.</param>
+    /// <returns><see langword="true" /> when the value is within the <see cref="decimal" /> range.</returns>
+    internal static bool TryParseDecimal(ReadOnlySpan<byte> literal, out decimal value)
+    {
         Span<char> buffer = literal.Length <= StackallocCharThreshold ? stackalloc char[StackallocCharThreshold] : new char[literal.Length];
         int length = StripNumberUnderscores(literal, buffer);
         return decimal.TryParse(buffer[..length], NumberStyles.Float, CultureInfo.InvariantCulture, out value);

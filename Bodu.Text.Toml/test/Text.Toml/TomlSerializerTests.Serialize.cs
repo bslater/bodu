@@ -758,4 +758,99 @@ public partial class TomlSerializerTests
             TomlSerializer.Serialize(destination, model);
         });
     }
+
+    /// <summary>
+    /// Verifies that a local <see cref="DateTime" /> whose UTC instant is before the first or after the last one that
+    /// a <see cref="DateTimeOffset" /> can hold is reported as a value that cannot be written.
+    /// </summary>
+    /// <param name="timeZone">The time zone to make the process's own while the value is written.</param>
+    /// <param name="isMinimum">Whether the value is the calendar's first instant rather than its last.</param>
+    [TestMethod]
+    [DoNotParallelize]
+    [DataRow("Australia/Sydney", true)]
+    [DataRow("America/New_York", false)]
+    public void Serialize_WhenLocalDateTimeHasNoUtcInstant_ShouldThrowTomlSerializationException(string timeZone, bool isMinimum)
+    {
+        var value = DateTime.SpecifyKind(isMinimum ? DateTime.MinValue : DateTime.MaxValue, DateTimeKind.Local);
+        string? original = Environment.GetEnvironmentVariable("TZ");
+        try
+        {
+            // .NET reads TZ on Unix only, so elsewhere this runs in the machine's own time zone.
+            Environment.SetEnvironmentVariable("TZ", timeZone);
+            TimeZoneInfo.ClearCachedData();
+            TimeSpan offset = TimeZoneInfo.Local.GetUtcOffset(value);
+            if (isMinimum ? offset <= TimeSpan.Zero : offset >= TimeSpan.Zero)
+                Assert.Inconclusive("The local time zone gives the value a UTC instant.");
+
+            TomlSerializationException ex = Assert.ThrowsExactly<TomlSerializationException>(() =>
+            {
+                _ = TomlSerializer.Serialize(new ValueModel<DateTime> { Value = value });
+            });
+
+            Assert.IsInstanceOfType<ArgumentOutOfRangeException>(ex.InnerException);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TZ", original);
+            TimeZoneInfo.ClearCachedData();
+        }
+    }
+
+    /// <summary>
+    /// Verifies that an inline table whose last member is omitted because it is <see langword="null" /> is written
+    /// without a comma after the member before it.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenLastMemberOfInlineTableIsNull_ShouldWriteNoTrailingComma()
+    {
+        var model = new ValueModel<List<List<OptionalPairModel>>> { Value = [[new OptionalPairModel { First = "x" }]] };
+
+        Assert.AreEqual("Value = [[{ First = \"x\" }]]\n", TomlSerializer.Serialize(model));
+    }
+
+    /// <summary>
+    /// Verifies that a <see cref="DateTime" /> member that was never set is written as the first local date-time.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenDateTimeIsDefault_ShouldWriteLocalDateTime() =>
+        Assert.AreEqual("Value = 0001-01-01T00:00:00\n", TomlSerializer.Serialize(new ValueModel<DateTime>()));
+
+    /// <summary>
+    /// Verifies that static properties are not members, even one of the type itself.
+    /// </summary>
+    [TestMethod]
+    public void Serialize_WhenTypeHasStaticProperties_ShouldIgnoreThem() =>
+        Assert.AreEqual("Width = 1\n", TomlSerializer.Serialize(new StaticPropertiesModel { Width = 1 }));
+
+    /// <summary>
+    /// A model of two strings, each of which can be missing.
+    /// </summary>
+    private sealed class OptionalPairModel
+    {
+        /// <summary>Gets or sets the first string.</summary>
+        /// <value>The string; <see langword="null" /> by default.</value>
+        public string? First { get; set; }
+
+        /// <summary>Gets or sets the second string.</summary>
+        /// <value>The string; <see langword="null" /> by default.</value>
+        public string? Second { get; set; }
+    }
+
+    /// <summary>
+    /// A model with static properties beside a member.
+    /// </summary>
+    private sealed class StaticPropertiesModel
+    {
+        /// <summary>Gets or sets a number that belongs to the type.</summary>
+        /// <value>The number; 5 by default.</value>
+        public static int Count { get; set; } = 5;
+
+        /// <summary>Gets an instance that belongs to the type.</summary>
+        /// <value>An instance with no member set.</value>
+        public static StaticPropertiesModel Empty { get; } = new();
+
+        /// <summary>Gets or sets the member.</summary>
+        /// <value>The number.</value>
+        public int Width { get; set; }
+    }
 }

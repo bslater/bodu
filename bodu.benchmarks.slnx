@@ -24,5 +24,6 @@
   <Project Path="Bodu.Text.Filtering/bench/Bodu.Text.Filtering.Benchmarks.csproj" />
   <Project Path="Bodu.Text.Filtering/src/Bodu.Text.Filtering.csproj" />
   <Project Path="Bodu.Text.Serialization/src/Bodu.Text.Serialization.csproj" />
+  <Project Path="Bodu.Text.Toml/bench/Bodu.Text.Toml.Benchmarks.csproj" />
   <Project Path="Bodu.Text.Toml/src/Bodu.Text.Toml.csproj" />
 </Solution>

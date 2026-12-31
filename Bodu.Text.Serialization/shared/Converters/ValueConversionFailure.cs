@@ -88,6 +88,15 @@ internal static class ValueConversionFailure
 #endif
 
     /// <summary>
+    /// Creates the failure of a collection that does not take the elements read for it.
+    /// </summary>
+    /// <param name="type">The collection type.</param>
+    /// <param name="innerException">The failure of the collection.</param>
+    /// <returns>The exception to throw, which a caller that knows where the value is adds the place to.</returns>
+    internal static FormatSerializationException Create(Type type, ArgumentException innerException) =>
+        new(FormatMessage(type), innerException);
+
+    /// <summary>
     /// Formats the message that names the type a value cannot be converted to.
     /// </summary>
     /// <param name="type">The type the value cannot be converted to.</param>

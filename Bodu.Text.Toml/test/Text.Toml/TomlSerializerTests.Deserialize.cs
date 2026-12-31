@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using System.Text;
 using Bodu.Test.Assertions;
 using Bodu.Test.IO;
@@ -1343,5 +1344,64 @@ public partial class TomlSerializerTests
         /// <inheritdoc />
         public override void Write(Utf8TomlWriter writer, object value, TomlSerializerOptions options) =>
             throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// Verifies that a float is read into a <see cref="decimal" /> member with every digit the document gives it, not
+    /// rounded to the fifteen that a conversion from <see cref="double" /> keeps.
+    /// </summary>
+    /// <param name="literal">The float as the document spells it.</param>
+    /// <param name="expected">The invariant text of the value expected.</param>
+    [TestMethod]
+    [DataRow("0.30000000000000004", "0.30000000000000004")]
+    [DataRow("3.141592653589793", "3.141592653589793")]
+    [DataRow("-123_456_789.123_456_78", "-123456789.12345678")]
+    [DataRow("0.1234567890123456789012345678", "0.1234567890123456789012345678")]
+    [DataRow("79228162514264337593543950335.0", "79228162514264337593543950335")]
+    [DataRow("+1.25e3", "1250")]
+    public void Deserialize_WhenDecimalFloatHasManySignificantDigits_ShouldKeepThem(string literal, string expected)
+    {
+        foreach (string suffix in new[] { string.Empty, "\n", " # note\n" })
+        {
+            decimal actual = TomlSerializer.Deserialize<ValueModel<decimal>>($"Value = {literal}{suffix}")!.Value;
+
+            Assert.AreEqual(decimal.Parse(expected, CultureInfo.InvariantCulture), actual);
+        }
+
+        List<decimal> inArray = TomlSerializer.Deserialize<ValueModel<List<decimal>>>($"Value = [{literal}, {literal}]\n")!.Value;
+        CollectionAssert.AreEqual(Enumerable.Repeat(decimal.Parse(expected, CultureInfo.InvariantCulture), 2).ToList(), inArray);
+    }
+
+    /// <summary>
+    /// Verifies that a key that names a static property leaves the property as it is.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenKeyNamesAStaticProperty_ShouldLeaveItUnchanged()
+    {
+        StaticPropertiesModel model = TomlSerializer.Deserialize<StaticPropertiesModel>("Count = 9\nWidth = 3\n")!;
+
+        Assert.AreEqual(3, model.Width);
+        Assert.AreEqual(5, StaticPropertiesModel.Count);
+    }
+
+    /// <summary>
+    /// Verifies that a <see cref="decimal" /> is read from a float and from a string with a decimal point whatever the
+    /// current culture writes there.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenCurrentCultureUsesCommaDecimalSeparator_ShouldReadDecimal()
+    {
+        CultureInfo original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+
+            Assert.AreEqual(1.5m, TomlSerializer.Deserialize<ValueModel<decimal>>("Value = 1.5\n")!.Value);
+            Assert.AreEqual(1.5m, TomlSerializer.Deserialize<ValueModel<decimal>>("Value = \"1.5\"\n")!.Value);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
     }
 }

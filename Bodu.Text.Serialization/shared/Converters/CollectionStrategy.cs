@@ -65,4 +65,71 @@ internal enum CollectionStrategy
     /// created and the read elements are added, with no enumeration-order guarantee.
     /// </summary>
     ConcurrentBag,
+
+    /// <summary>
+    /// The target is <see cref="System.Collections.Immutable.ImmutableArray{T}" />, a value type, which
+    /// <see cref="ImmutableArrayConverter{T}" /> converts.
+    /// </summary>
+    ImmutableArray,
+
+    /// <summary>
+    /// The target is <see cref="System.ArraySegment{T}" />, a value type, which <see cref="ArraySegmentConverter{T}" />
+    /// converts.
+    /// </summary>
+    ArraySegment,
+
+    /// <summary>
+    /// The target is a set interface that <see cref="System.Collections.Generic.HashSet{T}" /> satisfies; one is
+    /// created from the read elements.
+    /// </summary>
+    HashSet,
+
+    /// <summary>
+    /// The target is <see cref="System.Collections.Immutable.ImmutableList{T}" /> or its interface.
+    /// </summary>
+    ImmutableList,
+
+    /// <summary>
+    /// The target is <see cref="System.Collections.Immutable.ImmutableHashSet{T}" /> or its interface.
+    /// </summary>
+    ImmutableHashSet,
+
+    /// <summary>
+    /// The target is <see cref="System.Collections.Immutable.ImmutableSortedSet{T}" />.
+    /// </summary>
+    ImmutableSortedSet,
+
+    /// <summary>
+    /// The target is <see cref="System.Collections.Immutable.ImmutableQueue{T}" /> or its interface; the read elements
+    /// are enqueued in document order.
+    /// </summary>
+    ImmutableQueue,
+
+    /// <summary>
+    /// The target is <see cref="System.Collections.Immutable.ImmutableStack{T}" /> or its interface; the read elements
+    /// are pushed in document order, so enumeration yields them in reverse document order, as for <see cref="Stack" />.
+    /// </summary>
+    ImmutableStack,
+
+    /// <summary>
+    /// The target is <see cref="System.Collections.Frozen.FrozenSet{T}" />.
+    /// </summary>
+    FrozenSet,
+
+    /// <summary>
+    /// The target is <see cref="System.Collections.ObjectModel.ReadOnlyCollection{T}" />.
+    /// </summary>
+    ReadOnlyCollection,
+
+    /// <summary>
+    /// The target is <see cref="System.Collections.ObjectModel.ReadOnlyObservableCollection{T}" />.
+    /// </summary>
+    ReadOnlyObservableCollection,
+#if NET9_0_OR_GREATER
+
+    /// <summary>
+    /// The target is <see cref="System.Collections.ObjectModel.ReadOnlySet{T}" />.
+    /// </summary>
+    ReadOnlySet,
+#endif
 }

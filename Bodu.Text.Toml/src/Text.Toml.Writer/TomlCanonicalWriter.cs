@@ -35,6 +35,35 @@ internal static class TomlCanonicalWriter
     /// <summary>The number of 100-nanosecond ticks in one second, used to extract the fractional-second portion of a time.</summary>
     private const long TicksPerSecond = 10_000_000L;
 
+    /// <summary>The number of spaces an element of an array written over several lines is indented by for each array it is in.</summary>
+    internal const int IndentSize = 4;
+
+    /// <summary>
+    /// Writes a document: the comments of its root table, if it has any above it, then the table's contents.
+    /// </summary>
+    /// <param name="emitter">The destination emitter.</param>
+    /// <param name="root">The root table.</param>
+    /// <remarks>
+    /// The root table has no line of its own, so its inline comment follows the comments above it. A blank line
+    /// separates them from the comments of the first key or table.
+    /// </remarks>
+    internal static void WriteDocument(ref TomlUtf8Emitter emitter, TomlTableWriterNode root)
+    {
+        if (root.Comments is { } comments)
+        {
+            WriteCommentLines(ref emitter, comments.Leading, 0);
+            if (comments.Inline is { } inline)
+                WriteCommentLine(ref emitter, inline, 0);
+
+            if (root.Items.Count > 0 || comments.Trailing is not null)
+                WriteBlankLine(ref emitter);
+
+            emitter.BeginContent();
+        }
+
+        WriteTableBody(ref emitter, root, []);
+    }
+
     /// <summary>
     /// Writes the contents of a table to canonical TOML: inline key/value lines first, then sub-table and
     /// array-of-tables sections.
@@ -46,63 +75,131 @@ internal static class TomlCanonicalWriter
     /// each section pushes its key before descending and pops it after - so no per-section path copy is made.
     /// </param>
     /// <remarks>
-    /// A member is emitted inline when it is a scalar, or an array that is not an array of tables; it is emitted as a
-    /// section when it is a sub-table or an array whose every element is a table. Inline members are written before any
-    /// section so that no key/value line is orphaned beneath a later <c>[header]</c>. The two passes over
-    /// <see cref="TomlTableWriterNode.Items" /> replace partition lists: the first emits inline members, the second the
-    /// sections.
+    /// A member is emitted inline when it is a scalar, a sub-table written as an inline one, or an array that is not an
+    /// array of tables; it is emitted as a section when it is any other sub-table or an array of tables. Inline members
+    /// are written before any section so that no key/value line is orphaned beneath a later <c>[header]</c>. The two
+    /// passes over <see cref="TomlTableWriterNode.Items" /> replace partition lists: the first emits inline members,
+    /// the second the sections. The table's own trailing comments come last, after a blank line when a section would
+    /// otherwise seem to hold them.
     /// </remarks>
     internal static void WriteTableBody(ref TomlUtf8Emitter emitter, TomlTableWriterNode table, List<string> path)
     {
         foreach (KeyValuePair<string, TomlWriterNode> entry in table.Items)
         {
-            if (entry.Value is TomlTableWriterNode || IsArrayOfTables(entry.Value))
-                continue;
-
-            WriteKey(ref emitter, entry.Key);
-            emitter.Append(" = "u8);
-            WriteInlineValue(ref emitter, entry.Value);
-            emitter.Append((byte)'\n');
+            if (!IsSection(entry.Value))
+                WriteLine(ref emitter, entry.Key, entry.Value);
         }
 
+        bool hasSection = false;
         foreach (KeyValuePair<string, TomlWriterNode> entry in table.Items)
         {
-            if (entry.Value is not TomlTableWriterNode && !IsArrayOfTables(entry.Value))
+            if (!IsSection(entry.Value))
                 continue;
 
+            hasSection = true;
             path.Add(entry.Key);
 
             if (entry.Value is TomlTableWriterNode subTable)
             {
-                WriteHeaderLine(ref emitter, path, arrayOfTables: false);
+                WriteBlankLine(ref emitter);
+                WriteHeaderLine(ref emitter, path, arrayOfTables: false, subTable.Comments);
                 WriteTableBody(ref emitter, subTable, path);
             }
             else
             {
-                foreach (TomlWriterNode element in ((TomlArrayWriterNode)entry.Value).Items)
-                {
-                    WriteHeaderLine(ref emitter, path, arrayOfTables: true);
-                    WriteTableBody(ref emitter, (TomlTableWriterNode)element, path);
-                }
+                WriteArrayOfTables(ref emitter, (TomlArrayWriterNode)entry.Value, path, default);
             }
 
             path.RemoveAt(path.Count - 1);
         }
+
+        if (table.Comments?.Trailing is { } trailing)
+        {
+            if (hasSection)
+                WriteBlankLine(ref emitter);
+
+            WriteCommentLines(ref emitter, trailing, 0);
+        }
     }
 
     /// <summary>
-    /// Writes a section header line, preceded by a blank line when the document already has content.
+    /// Writes a member of a table as a <c>key = value</c> line, with the comments above it and at its end.
+    /// </summary>
+    /// <param name="emitter">The destination emitter.</param>
+    /// <param name="key">The member's key.</param>
+    /// <param name="value">The member's value.</param>
+    internal static void WriteLine(ref TomlUtf8Emitter emitter, string key, TomlWriterNode value)
+    {
+        TomlComments? comments = value.Comments;
+        WriteCommentLines(ref emitter, comments?.Leading, 0);
+        if (value is TomlScalarWriterNode scalar)
+        {
+            WriteKey(ref emitter, key);
+            emitter.Append(" = "u8);
+            if (scalar.Styles != 0)
+                WriteStyledScalar(ref emitter, scalar, takesLines: true);
+            else
+                WriteScalar(ref emitter, scalar);
+        }
+        else
+        {
+            if (value is TomlTableWriterNode table)
+                WriteInlineTableComments(ref emitter, table, 0);
+
+            WriteKey(ref emitter, key);
+            emitter.Append(" = "u8);
+            WriteInlineValue(ref emitter, value, 0);
+        }
+
+        WriteEndOfLine(ref emitter, comments?.Inline);
+    }
+
+    /// <summary>
+    /// Writes an array of tables as a run of <c>[[header]]</c> sections.
+    /// </summary>
+    /// <param name="emitter">The destination emitter.</param>
+    /// <param name="array">The array, whose every element is a table.</param>
+    /// <param name="path">The dotted header path of the array.</param>
+    /// <param name="above">
+    /// Comment lines already encoded, to write above the comments of the array; empty when there are none.
+    /// </param>
+    /// <remarks>
+    /// The array has no line of its own, so the comments above it are written above its first header, before those of
+    /// its first element.
+    /// </remarks>
+    internal static void WriteArrayOfTables(ref TomlUtf8Emitter emitter, TomlArrayWriterNode array, List<string> path, scoped ReadOnlySpan<byte> above)
+    {
+        List<string>? leading = array.Comments?.Leading;
+        foreach (TomlWriterNode element in array.Items)
+        {
+            WriteBlankLine(ref emitter);
+            emitter.Append(above);
+            WriteCommentLines(ref emitter, leading, 0);
+            WriteHeaderLine(ref emitter, path, arrayOfTables: true, element.Comments);
+            WriteTableBody(ref emitter, (TomlTableWriterNode)element, path);
+            above = default;
+            leading = null;
+        }
+
+        if (array.Comments?.Trailing is { } trailing)
+        {
+            WriteBlankLine(ref emitter);
+            WriteCommentLines(ref emitter, trailing, 0);
+        }
+    }
+
+    /// <summary>
+    /// Writes the header line of a section, with the comments above it and at its end.
     /// </summary>
     /// <param name="emitter">The destination emitter.</param>
     /// <param name="path">The dotted key path of the header.</param>
     /// <param name="arrayOfTables">
     /// <see langword="true" /> to write an <c>[[array-of-tables]]</c> header; otherwise a <c>[table]</c> header.
     /// </param>
-    internal static void WriteHeaderLine(ref TomlUtf8Emitter emitter, List<string> path, bool arrayOfTables)
+    /// <param name="comments">The comments of the table, or <see langword="null" /> when it has none.</param>
+    private static void WriteHeaderLine(ref TomlUtf8Emitter emitter, List<string> path, bool arrayOfTables, TomlComments? comments)
     {
-        if (emitter.HasContent)
-            emitter.Append((byte)'\n');
-
+        WriteCommentLines(ref emitter, comments?.Leading, 0);
         emitter.Append(arrayOfTables ? "[["u8 : "["u8);
         for (int i = 0; i < path.Count; i++)
         {
@@ -112,11 +209,79 @@ internal static class TomlCanonicalWriter
             WriteKey(ref emitter, path[i]);
         }
 
-        emitter.Append(arrayOfTables ? "]]\n"u8 : "]\n"u8);
+        emitter.Append(arrayOfTables ? "]]"u8 : "]"u8);
+        WriteEndOfLine(ref emitter, comments?.Inline);
     }
 
     /// <summary>
-    /// Indicates whether a value is a non-empty array whose every element is a table.
+    /// Writes the blank line that separates a section, or the comments after the last one, from the content above it.
+    /// </summary>
+    /// <param name="emitter">The destination emitter.</param>
+    private static void WriteBlankLine(ref TomlUtf8Emitter emitter)
+    {
+        if (emitter.HasContent)
+            emitter.Append((byte)'\n');
+    }
+
+    /// <summary>
+    /// Writes comments, each on a line of its own.
+    /// </summary>
+    /// <param name="emitter">The destination emitter.</param>
+    /// <param name="comments">The comments, or <see langword="null" /> when there are none.</param>
+    /// <param name="indent">The number of spaces before each.</param>
+    private static void WriteCommentLines(ref TomlUtf8Emitter emitter, List<string>? comments, int indent)
+    {
+        if (comments is null)
+            return;
+
+        foreach (string comment in comments)
+            WriteCommentLine(ref emitter, comment, indent);
+    }
+
+    /// <summary>
+    /// Writes a comment on a line of its own.
+    /// </summary>
+    /// <param name="emitter">The destination emitter.</param>
+    /// <param name="comment">The comment.</param>
+    /// <param name="indent">The number of spaces before it.</param>
+    private static void WriteCommentLine(ref TomlUtf8Emitter emitter, string comment, int indent)
+    {
+        emitter.AppendSpaces(indent);
+        emitter.Append((byte)'#');
+        emitter.AppendText(comment);
+        emitter.Append((byte)'\n');
+    }
+
+    /// <summary>
+    /// Ends a line, after its inline comment when it has one.
+    /// </summary>
+    /// <param name="emitter">The destination emitter.</param>
+    /// <param name="comment">The comment, or <see langword="null" /> when there is none.</param>
+    private static void WriteEndOfLine(ref TomlUtf8Emitter emitter, string? comment)
+    {
+        if (comment is not null)
+        {
+            emitter.Append(" #"u8);
+            emitter.AppendText(comment);
+        }
+
+        emitter.Append((byte)'\n');
+    }
+
+    /// <summary>
+    /// Indicates whether a member of a table is written as sections rather than on a line.
+    /// </summary>
+    /// <param name="value">The member's value.</param>
+    /// <returns>
+    /// <see langword="true" /> when <paramref name="value" /> is an array of tables, or a table that was not written as
+    /// an inline one; otherwise, <see langword="false" />.
+    /// </returns>
+    private static bool IsSection(TomlWriterNode value) =>
+        value is TomlTableWriterNode table ? !table.IsInline : IsArrayOfTables(value);
+
+    /// <summary>
+    /// Indicates whether a value is a non-empty array whose every element is a table, and which was not written as an
+    /// inline one, nor any table in it.
     /// </summary>
     /// <param name="value">The value to test.</param>
     /// <returns>
@@ -125,12 +290,12 @@ internal static class TomlCanonicalWriter
     /// </returns>
     internal static bool IsArrayOfTables(TomlWriterNode value)
     {
-        if (value is not TomlArrayWriterNode array || array.Items.Count == 0)
+        if (value is not TomlArrayWriterNode array || array.Items.Count == 0 || array.IsInline)
             return false;
 
         foreach (TomlWriterNode element in array.Items)
         {
-            if (element is not TomlTableWriterNode)
+            if (element is not TomlTableWriterNode { IsInline: false })
                 return false;
         }
 
@@ -138,23 +303,28 @@ internal static class TomlCanonicalWriter
     }
 
     /// <summary>
-    /// Writes a value in its inline form, dispatching on the node kind.
+    /// Writes a value in its inline form, dispatching on the node kind, without the comments above it and at the end of
+    /// its line.
     /// </summary>
     /// <param name="emitter">The destination emitter.</param>
     /// <param name="value">The value to write.</param>
+    /// <param name="depth">The number of arrays the value is in.</param>
     /// <exception cref="NotSupportedException">Thrown when the value is of an unrecognized node kind.</exception>
-    internal static void WriteInlineValue(ref TomlUtf8Emitter emitter, TomlWriterNode value)
+    internal static void WriteInlineValue(ref TomlUtf8Emitter emitter, TomlWriterNode value, int depth)
     {
         switch (value)
         {
+            case TomlScalarWriterNode { Styles: not 0 } scalar:
+                WriteStyledScalar(ref emitter, scalar, takesLines: false);
+                break;
             case TomlScalarWriterNode scalar:
                 WriteScalar(ref emitter, scalar);
                 break;
             case TomlArrayWriterNode array:
-                WriteInlineArray(ref emitter, array);
+                WriteInlineArray(ref emitter, array, depth);
                 break;
             case TomlTableWriterNode table:
-                WriteInlineTable(ref emitter, table);
+                WriteInlineTable(ref emitter, table, depth);
                 break;
             default:
                 throw new NotSupportedException();
@@ -216,22 +386,131 @@ internal static class TomlCanonicalWriter
     }
 
     /// <summary>
-    /// Writes an array in inline form as <c>[v1, v2, v3]</c>.
+    /// Writes a string or an integer in the first of its styles that can hold it, or as <see cref="WriteScalar" /> does
+    /// when none can.
+    /// </summary>
+    /// <param name="emitter">The destination emitter.</param>
+    /// <param name="scalar">The scalar to write, which has a style.</param>
+    /// <param name="takesLines">
+    /// Whether the scalar is the value of a <c>key = value</c> line, and so can take more than one line.
+    /// </param>
+    private static void WriteStyledScalar(ref TomlUtf8Emitter emitter, TomlScalarWriterNode scalar, bool takesLines)
+    {
+        if (scalar.TokenType == TomlTokenType.Integer)
+        {
+            Span<byte> digits = stackalloc byte[TomlTextStyler.MaxIntegerLength];
+            int length = TomlTextStyler.FormatInteger(digits, scalar.AsInt64(), (TomlIntegerFormat)(scalar.Styles & 3));
+            emitter.Append(digits[..length]);
+            return;
+        }
+
+        var basic = new TomlWriterBuffer();
+        var styled = new TomlWriterBuffer();
+        basic.Begin(TomlWriterBuffer.RetainedCapacity + 1);
+        styled.Begin(TomlWriterBuffer.RetainedCapacity + 1);
+        try
+        {
+            TomlTextEncoder.WriteBasicString(basic, scalar.AsString());
+            for (int styles = scalar.Styles; styles != 0; styles >>= 2)
+            {
+                styled.Truncate(0);
+                if (TomlTextStyler.WriteString(styled, basic.WrittenSpan, (TomlStringStyle)(styles & 3), takesLines))
+                    break;
+            }
+
+            emitter.Append(styled.WrittenSpan);
+        }
+        finally
+        {
+            basic.Release();
+            styled.Release();
+        }
+    }
+
+    /// <summary>
+    /// Writes an array in inline form, as <c>[v1, v2, v3]</c>, or over several lines when it holds a comment.
     /// </summary>
     /// <param name="emitter">The destination emitter.</param>
     /// <param name="array">The array to write.</param>
-    private static void WriteInlineArray(ref TomlUtf8Emitter emitter, TomlArrayWriterNode array)
+    /// <param name="depth">The number of arrays the array is in.</param>
+    private static void WriteInlineArray(ref TomlUtf8Emitter emitter, TomlArrayWriterNode array, int depth)
     {
+        if (array.IsCommented)
+        {
+            WriteCommentedArray(ref emitter, array, depth);
+            return;
+        }
+
         emitter.Append((byte)'[');
         for (int i = 0; i < array.Items.Count; i++)
         {
             if (i > 0)
                 emitter.Append(", "u8);
 
-            WriteInlineValue(ref emitter, array.Items[i]);
+            WriteInlineValue(ref emitter, array.Items[i], depth + 1);
         }
 
         emitter.Append((byte)']');
+    }
+
+    /// <summary>
+    /// Writes an array that holds a comment, with a line for each element and comment.
+    /// </summary>
+    /// <param name="emitter">The destination emitter.</param>
+    /// <param name="array">The array to write.</param>
+    /// <param name="depth">The number of arrays the array is in.</param>
+    /// <remarks>
+    /// An element's comments are written above it and after its comma. A line is indented by the arrays the element is
+    /// in, whether they take one line or several, so the layout of an array depends on nothing outside it.
+    /// </remarks>
+    private static void WriteCommentedArray(ref TomlUtf8Emitter emitter, TomlArrayWriterNode array, int depth)
+    {
+        int indent = (depth + 1) * IndentSize;
+        emitter.Append("[\n"u8);
+        foreach (TomlWriterNode element in array.Items)
+        {
+            WriteCommentLines(ref emitter, element.Comments?.Leading, indent);
+            if (element is TomlTableWriterNode table)
+                WriteInlineTableComments(ref emitter, table, indent);
+
+            emitter.AppendSpaces(indent);
+            WriteInlineValue(ref emitter, element, depth + 1);
+            emitter.Append((byte)',');
+            WriteEndOfLine(ref emitter, element.Comments?.Inline);
+        }
+
+        WriteCommentLines(ref emitter, array.Comments?.Trailing, indent);
+        emitter.AppendSpaces(indent - IndentSize);
+        emitter.Append((byte)']');
+    }
+
+    /// <summary>
+    /// Writes the comments inside a table that is written inline, which cannot hold them, above the array element the
+    /// table is or is in.
+    /// </summary>
+    /// <param name="emitter">The destination emitter.</param>
+    /// <param name="table">The table.</param>
+    /// <param name="indent">The number of spaces before each comment.</param>
+    /// <remarks>
+    /// TOML v1.0.0 allows no line break in an inline table other than inside a value. The comments inside an array the
+    /// table holds are therefore written in that array, and every other one here, in the order of the members.
+    /// </remarks>
+    private static void WriteInlineTableComments(ref TomlUtf8Emitter emitter, TomlTableWriterNode table, int indent)
+    {
+        foreach (KeyValuePair<string, TomlWriterNode> entry in table.Items)
+        {
+            if (entry.Value.Comments is { } comments)
+            {
+                WriteCommentLines(ref emitter, comments.Leading, indent);
+                if (comments.Inline is { } inline)
+                    WriteCommentLine(ref emitter, inline, indent);
+            }
+
+            if (entry.Value is TomlTableWriterNode inner)
+                WriteInlineTableComments(ref emitter, inner, indent);
+        }
+
+        WriteCommentLines(ref emitter, table.Comments?.Trailing, indent);
     }
 
     /// <summary>
@@ -239,7 +518,8 @@ internal static class TomlCanonicalWriter
     /// </summary>
     /// <param name="emitter">The destination emitter.</param>
     /// <param name="table">The table to write.</param>
-    private static void WriteInlineTable(ref TomlUtf8Emitter emitter, TomlTableWriterNode table)
+    /// <param name="depth">The number of arrays the table is in.</param>
+    private static void WriteInlineTable(ref TomlUtf8Emitter emitter, TomlTableWriterNode table, int depth)
     {
         if (table.Items.Count == 0)
         {
@@ -257,7 +537,7 @@ internal static class TomlCanonicalWriter
             first = false;
             WriteKey(ref emitter, pair.Key);
             emitter.Append(" = "u8);
-            WriteInlineValue(ref emitter, pair.Value);
+            WriteInlineValue(ref emitter, pair.Value, depth);
         }
 
         emitter.Append(" }"u8);

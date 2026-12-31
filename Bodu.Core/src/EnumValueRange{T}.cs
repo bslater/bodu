@@ -30,17 +30,14 @@ internal static class EnumValueRange<TEnum>
     /// <summary>Indicates whether the enumeration's underlying type is signed.</summary>
     private static readonly bool s_isSigned = Type.GetTypeCode(Enum.GetUnderlyingType(typeof(TEnum))) is TypeCode.SByte or TypeCode.Int16 or TypeCode.Int32 or TypeCode.Int64;
 
-    /// <summary>The enumeration's distinct defined values, widened and in ascending order, or an empty array when the range test does not apply.</summary>
-    private static readonly long[] s_values = ReadValues();
-
-    /// <summary>Indicates whether the defined values form one contiguous range, from <see cref="s_min" /> to <see cref="s_max" />.</summary>
-    private static readonly bool s_isContiguous = s_values.Length > 0 && (ulong)(s_values[^1] - s_values[0]) == (ulong)(s_values.Length - 1);
-
     /// <summary>The smallest defined value, widened, when the values are contiguous.</summary>
-    private static readonly long s_min = s_isContiguous ? s_values[0] : 0;
+    private static readonly long s_min;
 
     /// <summary>The largest defined value, widened, when the values are contiguous.</summary>
-    private static readonly long s_max = s_isContiguous ? s_values[^1] : 0;
+    private static readonly long s_max;
+
+    /// <summary>Indicates whether the defined values form one contiguous range, from <see cref="s_min" /> to <see cref="s_max" />.</summary>
+    private static readonly bool s_isContiguous = TryReadRange(out s_min, out s_max);
 
     /// <summary>
     /// Determines whether a value is one the enumeration defines.
@@ -81,28 +78,44 @@ internal static class EnumValueRange<TEnum>
     }
 
     /// <summary>
-    /// Reads the enumeration's distinct defined values, widened and sorted, unless it is a flags enumeration.
+    /// Finds the range of the enumeration's defined values when they are contiguous and it is not a flags enumeration.
     /// </summary>
-    /// <returns>The values, or an empty array for a flags enumeration.</returns>
-    private static long[] ReadValues()
+    /// <param name="min">When this method returns <see langword="true" />, the smallest defined value, widened.</param>
+    /// <param name="max">When this method returns <see langword="true" />, the largest defined value, widened.</param>
+    /// <returns>
+    /// <see langword="true" /> when every value from <paramref name="min" /> to <paramref name="max" /> is defined;
+    /// otherwise <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// The values are counted rather than sorted, because the first sort of an array of integers in a process costs far
+    /// more than the test does. <see cref="Enum.GetValues{TEnum}" /> orders the values by their unsigned magnitude, so
+    /// two names of one value are next to each other and the value is counted once.
+    /// </remarks>
+    private static bool TryReadRange(out long min, out long max)
     {
+        min = 0;
+        max = 0;
         if (typeof(TEnum).IsDefined(typeof(FlagsAttribute), inherit: false))
-            return [];
+            return false;
 
         TEnum[] defined = Enum.GetValues<TEnum>();
-        var values = new long[defined.Length];
-        for (int i = 0; i < defined.Length; i++)
-            values[i] = Widen(defined[i]);
+        if (defined.Length == 0)
+            return false;
 
-        Array.Sort(values);
-
-        int count = 0;
-        for (int i = 0; i < values.Length; i++)
+        long previous = min = max = Widen(defined[0]);
+        ulong distinct = 1;
+        for (int i = 1; i < defined.Length; i++)
         {
-            if (count == 0 || values[i] != values[count - 1])
-                values[count++] = values[i];
+            long value = Widen(defined[i]);
+            if (value == previous)
+                continue;
+
+            previous = value;
+            distinct++;
+            min = Math.Min(min, value);
+            max = Math.Max(max, value);
         }
 
-        return values[..count];
+        return (ulong)(max - min) == distinct - 1;
     }
 }

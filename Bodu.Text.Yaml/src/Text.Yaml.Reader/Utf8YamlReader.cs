@@ -207,6 +207,24 @@ public ref partial struct Utf8YamlReader
     }
 
     /// <summary>
+    /// Adds what a container knows of a binding failure inside it, the path segment and, unless an inner container
+    /// already gave one, the position, as the exception passes.
+    /// </summary>
+    /// <param name="exception">The exception to annotate.</param>
+    /// <param name="segment">The key or index of the value that could not be read.</param>
+    /// <returns>
+    /// Always <see langword="false" />, so that an exception filter that calls this method handles nothing.
+    /// </returns>
+    /// <remarks>
+    /// <see cref="YamlSerializationException.PrependPath" /> says why this is called from an exception filter.
+    /// </remarks>
+    internal readonly bool LocateFailure(YamlSerializationException exception, string segment)
+    {
+        StampPosition(exception);
+        return exception.PrependPath(segment);
+    }
+
+    /// <summary>
     /// Advances the reader to the next token.
     /// </summary>
     /// <returns>

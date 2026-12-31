@@ -1,5 +1,5 @@
 # library: tomli -- https://github.com/hukkin/tomli
-# releases: CHANGELOG.md at 43a86ade8b795c6ef9b4ec53372a607cd1ed426f (SHA-256 ebd8fdcb6921b14ad538223636016d2d6625ba61ad2ef242773aede4066cd443), every entry from 0.1.0 to 2.5.0 with the 1.2.3, 2.3.1 and 2.3.2 backports; scenarios are the test data each fix commit added (tests/data/extras/**, tests/test_misc.py), read with git show
+# releases: CHANGELOG.md at 43a86ade8b795c6ef9b4ec53372a607cd1ed426f (read 2026-12-23; SHA-256 ebd8fdcb6921b14ad538223636016d2d6625ba61ad2ef242773aede4066cd443), every entry from 0.1.0 to 2.5.0 with the 1.2.3, 2.3.1 and 2.3.2 backports; scenarios are the test data each fix commit added (tests/data/extras/**, tests/test_misc.py), read with git show
 # licence: MIT
 # note: catalogued are the entries that fix a defect or address an issue: every Fixed entry, and the Improved entries that correct behaviour (2.0.0, 2.0.1, 2.0.2, 1.2.2); added features, performance, deprecations, removals, type annotations, documentation and packaging changes are not
 # note: a backport is a release entry of its own and repeats the original's rows; CPython's tomllib vendors tomli and is catalogued separately (tomllib-fixes.csv) for the changes CPython made itself

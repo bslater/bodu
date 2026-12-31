@@ -19,7 +19,9 @@ Coverage must be collected against the **full** suite - the `regression`
 tier - because the default `bvt` run deliberately excludes the exhaustive
 vector tables and large sweeps that exercise many branches. `coverage.runsettings`
 pairs that tier filter with a fully configured collector, so the ordinary
-`regression.runsettings` run stays uninstrumented and fast:
+`regression.runsettings` run stays uninstrumented and fast. It leaves out one
+part of the tier, the `Performance` tests, which time a library against
+`System.Text.Json`: instrumentation slows only the library. The pair is run as:
 
 ```bash
 # Collect (per project, into artifacts/coverage/raw/)

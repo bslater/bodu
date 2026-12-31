@@ -1,5 +1,5 @@
 # library: toml_writer -- https://github.com/toml-rs/toml (crates/toml_writer; toml_write before 1.0.0)
-# releases: crates/toml_writer/CHANGELOG.md at f72038c2508112dfaaedb227a511f91bf9b2015c (SHA-256 0f3b8fd8ad17d6544c828d5a166a14277a04caffcf29141512b2c8977e2e1ea4), 0.1.0 to 1.1.3
+# releases: crates/toml_writer/CHANGELOG.md at 4e78d0dd506df435fd16f08224f5d4d746c79b25 (SHA-256 0f86a62d7de5de7923d4eb3f2b305f7a33f1167f450f9717b10dfe0ff781c8be), 0.1.0 to 1.2.0
 # licence: MIT OR Apache-2.0
 # note: catalogued are the Fixes entries (one); features, the rename and compatibility notes are not. toml and toml_edit write through this crate, and the same fix appears in their files, counted once in the README
 library,version,reference,summary,class,case,kind,options,input,expected,expectation,reason

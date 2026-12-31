@@ -19,7 +19,8 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// <see cref="DateTimeKind.Utc" /> or <see cref="DateTimeKind.Local" /> value is written as a TOML offset date-time. On
 /// read a local date-time is returned with <see cref="DateTimeKind.Unspecified" />, matching the source token, and an
 /// offset date-time is returned as its UTC instant with <see cref="DateTimeKind.Utc" />, so every value the converter
-/// writes is read back to the same instant.
+/// writes is read back to the same instant. A local value within the machine's offset of either end of the calendar can
+/// have no UTC instant, and is reported as a <see cref="TomlSerializationException" />.
 /// </remarks>
 internal sealed class DateTimeConverter
     : TomlConverter<DateTime>
@@ -40,8 +41,23 @@ internal sealed class DateTimeConverter
     public override void Write(Utf8TomlWriter writer, DateTime value, TomlSerializerOptions options)
     {
         if (value.Kind == DateTimeKind.Unspecified)
+        {
             writer.WriteLocalDateTime(value);
-        else
-            writer.WriteOffsetDateTime(new DateTimeOffset(value));
+            return;
+        }
+
+        DateTimeOffset instant;
+        try
+        {
+            instant = new DateTimeOffset(value);
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            throw new TomlSerializationException(
+                string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Op_Invalid_TypeConversion, value, typeof(DateTimeOffset)),
+                ex);
+        }
+
+        writer.WriteOffsetDateTime(instant);
     }
 }

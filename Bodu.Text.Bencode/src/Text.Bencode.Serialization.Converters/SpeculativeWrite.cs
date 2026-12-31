@@ -81,8 +81,9 @@ internal static class SpeculativeWrite
             return true;
 
         // A nullable member is written by the converter the options resolve for its underlying type, which the
-        // nullable converter's factory resolved, and so cached, when it was created.
-        if (definition == typeof(NullableConverter<>))
+        // nullable converter's factory resolved, and so cached, when it was created. A deferred converter stands for the
+        // one the options resolve for the same type.
+        if (definition == typeof(NullableConverter<>) || definition == typeof(DeferredConverter<>))
             return Supports(options.GetConverter(type.GetGenericArguments()[0]), options);
 
         return definition == typeof(CollectionConverter<,>) || definition == typeof(DictionaryConverter<,,>) || definition == typeof(ObjectConverter<>);

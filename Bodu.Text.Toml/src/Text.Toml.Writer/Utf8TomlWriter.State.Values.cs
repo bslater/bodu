@@ -50,6 +50,43 @@ public ref partial struct Utf8TomlWriter
         }
 
         /// <summary>
+        /// Writes a string value from UTF-8 text made only of plain characters, which is copied as it is, writing what
+        /// <see cref="WriteString(string, int)" /> writes for the same text.
+        /// </summary>
+        /// <param name="utf8Value">
+        /// The text, for which <see cref="TomlTextEncoder.IsPlain" /> is <see langword="true" />.
+        /// </param>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the document is already complete, when the value would become the document root, or when the
+        /// enclosing container is a table with no pending property name.
+        /// </exception>
+        internal void WritePlainString(ReadOnlySpan<byte> utf8Value)
+        {
+            TomlWriterBuffer? fast = TryBeginFastValue(utf8Value.Length + 2, out Span<byte> span, out int position, out bool fastEndsLine);
+            if (fast is not null)
+            {
+                span[position] = (byte)'"';
+                utf8Value.CopyTo(span[(position + 1)..]);
+                span[position + 1 + utf8Value.Length] = (byte)'"';
+                EndFastValue(fast, span, position + utf8Value.Length + 2, fastEndsLine);
+                return;
+            }
+
+            TomlWriterBuffer? target = BeginValue(out bool endsLine);
+            if (target is null)
+            {
+                AddBufferedValue(TomlScalarWriterNode.FromString(Encoding.UTF8.GetString(utf8Value)));
+                return;
+            }
+
+            target.Append((byte)'"');
+            target.Append(utf8Value);
+            target.Append((byte)'"');
+            if (endsLine)
+                target.Append((byte)'\n');
+        }
+
+        /// <summary>
         /// Writes a string value in a rendered document from the basic string it encodes to.
         /// </summary>
         /// <param name="value">The string value, holding no unpaired surrogate.</param>
@@ -291,7 +328,7 @@ public ref partial struct Utf8TomlWriter
                 ref Level level = ref _levels[depth - 1];
                 if (level.Kind == LevelKind.Table)
                 {
-                    if (level.SectionStart < 0 && (_pendingIndex >= 0 || _pendingBare))
+                    if (level.SectionStart < 0 && _comments.Length == 0 && (_pendingIndex >= 0 || _pendingBare))
                     {
                         int keyLength;
                         if (_pendingIndex >= 0)
@@ -381,12 +418,18 @@ public ref partial struct Utf8TomlWriter
             ref Level level = ref _levels[depth - 1];
             switch (level.Kind)
             {
+                case LevelKind.InlineMember:
+                    // A scalar is on its key's line already.
+                    level.Kind = LevelKind.Table;
+                    goto case LevelKind.Table;
+
                 case LevelKind.Table:
                 {
                     if (!HasPendingKey)
                         ThrowValueWithoutKey();
 
                     TomlWriterBuffer target = InlineTarget(ref level);
+                    FlushComments(target);
                     WritePendingKey(target, ref level);
                     target.Append(" = "u8);
                     ClearPendingKey();
@@ -412,6 +455,12 @@ public ref partial struct Utf8TomlWriter
                     endsLine = false;
                     return target;
                 }
+
+                case LevelKind.TableArray when level.Count == 0 && _pendingComments is not null:
+                    // The array holds a comment and turns out not to be an array of tables.
+                    BufferMemberArray(ref level, depth - 1);
+                    endsLine = false;
+                    return null;
 
                 case LevelKind.PendingArray:
                 case LevelKind.TableArray when level.Count == 0:
@@ -440,7 +489,10 @@ public ref partial struct Utf8TomlWriter
         /// <exception cref="InvalidOperationException">
         /// Thrown when the container is a table with no pending property name.
         /// </exception>
-        private void AddBufferedValue(TomlWriterNode node) =>
+        private void AddBufferedValue(TomlScalarWriterNode node)
+        {
             _levels[_depth - 1].Buffered!.AddValue(node);
+            BeginNode(node);
+        }
     }
 }

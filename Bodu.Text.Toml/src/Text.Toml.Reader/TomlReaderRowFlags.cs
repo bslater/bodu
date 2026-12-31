@@ -10,7 +10,7 @@ namespace Bodu.Text.Toml.Reader;
 /// Structural classifications a <see cref="TomlDocumentBuilder" /> records on a table or array row while parsing, used
 /// to enforce TOML's table, dotted-key, inline-table, and array-of-tables rules. These flags are meaningful only during
 /// the build, except <see cref="Indexed" />, which tells the document that inherits the build's key index which tables
-/// it covers; consumers of the finished row store ignore the rest.
+/// it covers, and <see cref="Commented" />; consumers of the finished row store ignore the rest.
 /// </summary>
 [Flags]
 internal enum TomlReaderRowFlags
@@ -51,4 +51,10 @@ internal enum TomlReaderRowFlags
     /// children; unlike the other flags, it is read after the build, by the document that inherits the index.
     /// </summary>
     Indexed = 32,
+
+    /// <summary>
+    /// A comment belongs to the row's value; read after a build that records comments, by the document model, which
+    /// keeps the node it builds from the row until the node has its comments.
+    /// </summary>
+    Commented = 64,
 }

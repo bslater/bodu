@@ -344,4 +344,75 @@ public partial class TomlSerializerTests
         [ExtensionData]
         public Dictionary<string, int>? Extra = [];
     }
+
+    /// <summary>
+    /// Verifies that unmatched arrays of tables whose headers are apart are captured whole, each table with its
+    /// sub-tables, into both supported shapes and on a type with a constructor.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenExtensionDataTableIsReopened_ShouldMergeIt()
+    {
+        const string Toml = "Known = 1\n[[file]]\nn = 1\n[[dir]]\nn = 2\n[[file]]\nn = 3\n[file.meta]\nm = 7\n";
+        TomlNode expected = TomlNode.Parse("file = [{ n = 1 }, { n = 3, meta = { m = 7 } }]\ndir = [{ n = 2 }]\n"u8)!;
+
+        ReopenedDictionaryExtensionDataModel dictionary = TomlSerializer.Deserialize<ReopenedDictionaryExtensionDataModel>(Toml)!;
+        ConstructorExtensionDataModel constructed = TomlSerializer.Deserialize<ConstructorExtensionDataModel>(Toml)!;
+
+        Assert.AreEqual(1, dictionary.Known);
+        CollectionAssert.AreEqual(new[] { "file", "dir" }, dictionary.Extra!.Keys.ToArray());
+        Assert.IsTrue(TomlNode.DeepEquals(expected["file"], dictionary.Extra["file"]));
+        Assert.IsTrue(TomlNode.DeepEquals(expected["dir"], dictionary.Extra["dir"]));
+        Assert.AreEqual(1, constructed.Known);
+        Assert.IsTrue(TomlNode.DeepEquals(expected, constructed.Extra), $"{constructed.Extra}");
+    }
+
+    /// <summary>
+    /// Verifies that a type built through a constructor still captures the keys that match neither a parameter nor a
+    /// member.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenTypeHasConstructorAndExtensionData_ShouldCaptureOverflow()
+    {
+        ConstructorExtensionDataModel model = TomlSerializer.Deserialize<ConstructorExtensionDataModel>("Known = 1\nextra = 2\n")!;
+
+        Assert.AreEqual(1, model.Known);
+        Assert.AreEqual("extra = 2\n", model.Extra!.ToString());
+    }
+
+    /// <summary>
+    /// A model whose overflow keys are captured into a dictionary beside a number.
+    /// </summary>
+    private sealed class ReopenedDictionaryExtensionDataModel
+    {
+        /// <summary>Gets or sets the declared member.</summary>
+        /// <value>The number.</value>
+        public int Known { get; set; }
+
+        /// <summary>Gets or sets the captured entries.</summary>
+        /// <value>The entries; <see langword="null" /> until a read captures one.</value>
+        [ExtensionData]
+        public Dictionary<string, TomlNode?>? Extra { get; set; }
+    }
+
+    /// <summary>
+    /// A model built through a constructor, whose overflow keys are captured into a table.
+    /// </summary>
+    private sealed class ConstructorExtensionDataModel
+    {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="ConstructorExtensionDataModel" /> class.
+        /// </summary>
+        /// <param name="known">The declared number.</param>
+        public ConstructorExtensionDataModel(int known) =>
+            Known = known;
+
+        /// <summary>Gets the declared member.</summary>
+        /// <value>The number the constructor was given.</value>
+        public int Known { get; }
+
+        /// <summary>Gets or sets the captured entries.</summary>
+        /// <value>The entries; <see langword="null" /> until a read captures one.</value>
+        [ExtensionData]
+        public TomlObject? Extra { get; set; }
+    }
 }

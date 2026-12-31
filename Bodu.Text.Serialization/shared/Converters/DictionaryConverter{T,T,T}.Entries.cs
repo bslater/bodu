@@ -25,8 +25,8 @@ internal sealed partial class DictionaryConverter<TDictionary, TKey, TValue>
     /// <summary>The kind of key conversion applied between <typeparamref name="TKey" /> and the key's text.</summary>
     private readonly DictionaryKeyKind _keyKind;
 
-    /// <summary>Indicates whether the declared type is a concrete dictionary that must be instantiated and populated.</summary>
-    private readonly bool _concrete;
+    /// <summary>The strategy used to materialize the dictionary when reading.</summary>
+    private readonly DictionaryStrategy _strategy;
 
     /// <summary>Reads and writes an enumeration key, or <see langword="null" /> when <typeparamref name="TKey" /> is not an enumeration.</summary>
     private readonly IEnumKeyConverter<TKey>? _enumKeys;
@@ -36,7 +36,7 @@ internal sealed partial class DictionaryConverter<TDictionary, TKey, TValue>
     /// </summary>
     /// <param name="valueConverter">The converter for the value type.</param>
     /// <param name="keyKind">The kind of key conversion to apply.</param>
-    /// <param name="concrete">Whether the declared type is a concrete dictionary.</param>
+    /// <param name="strategy">The strategy used to materialize the dictionary.</param>
     /// <param name="enumKeys">
     /// The converter that reads and writes an enumeration key, or <see langword="null" /> when
     /// <typeparamref name="TKey" /> is not an enumeration.
@@ -50,14 +50,16 @@ internal sealed partial class DictionaryConverter<TDictionary, TKey, TValue>
     /// entries were read into, which a new dictionary filled from it, entry by entry in the same order, would only
     /// copy.
     /// </remarks>
-    public DictionaryConverter(FormatConverter valueConverter, DictionaryKeyKind keyKind, bool concrete, IEnumKeyConverter<TKey>? enumKeys)
+    public DictionaryConverter(FormatConverter valueConverter, DictionaryKeyKind keyKind, DictionaryStrategy strategy, IEnumKeyConverter<TKey>? enumKeys)
     {
         ThrowHelper.ThrowIfNull(valueConverter);
         if (keyKind == DictionaryKeyKind.Enum) ThrowHelper.ThrowIfNull(enumKeys);
 
         _valueConverter = new TypedConverter<TValue>(valueConverter);
         _keyKind = keyKind;
-        _concrete = concrete && typeof(TDictionary) != typeof(Dictionary<TKey, TValue>);
+        _strategy = strategy == DictionaryStrategy.ConcreteDictionary && typeof(TDictionary) == typeof(Dictionary<TKey, TValue>)
+            ? DictionaryStrategy.DictionaryAssignable
+            : strategy;
         _enumKeys = enumKeys;
     }
 
@@ -177,8 +179,11 @@ internal sealed partial class DictionaryConverter<TDictionary, TKey, TValue>
     /// <returns>The materialized dictionary.</returns>
     private TDictionary Materialize(Dictionary<TKey, TValue> entries)
     {
-        if (!_concrete)
+        if (_strategy == DictionaryStrategy.DictionaryAssignable)
             return (TDictionary)(object)entries;
+
+        if (_strategy != DictionaryStrategy.ConcreteDictionary)
+            return (TDictionary)UnfillableCollections.Create(_strategy, entries);
 
         TDictionary instance = Activator.CreateInstance<TDictionary>()!;
         var dictionary = (IDictionary<TKey, TValue>)instance;

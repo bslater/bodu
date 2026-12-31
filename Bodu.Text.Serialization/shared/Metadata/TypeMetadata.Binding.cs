@@ -4,7 +4,6 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
-using System.Reflection;
 using Bodu.Text.Serialization;
 #if BENCODE
 using Bodu.Text.Bencode.Serialization.Converters;
@@ -30,10 +29,6 @@ internal sealed partial class TypeMetadata
 {
     /// <summary>The alignment of each member value held as its bytes, which keeps every value of eight bytes or fewer on a boundary of its own size.</summary>
     private const int RawAlignment = 8;
-
-    /// <summary>The method of <see cref="MemberBuffer" /> that tells whether a member was read, which the construction plan calls for each bound parameter.</summary>
-    private static readonly MethodInfo s_isPresent =
-        typeof(MemberBuffer).GetMethod(nameof(MemberBuffer.IsPresent), BindingFlags.NonPublic | BindingFlags.Instance)!;
 
     /// <summary>The members that must be present in the input, in write order.</summary>
     private PropertyMetadata[] _requiredProperties = [];

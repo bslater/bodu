@@ -6,6 +6,7 @@
 
 using System.Buffers;
 using Bodu.Test.Assertions;
+using Bodu.Text.Toml.Nodes;
 using Bodu.Text.Toml.Writer;
 
 namespace Bodu.Text.Toml;
@@ -156,4 +157,150 @@ public sealed partial class Utf8TomlWriterTests
         Assert.AreEqual("utf8Value", ex.ParamName);
     }
 
+    /// <summary>
+    /// Verifies that the UTF-8 overload writes what the <see cref="string" /> overload writes for the same text,
+    /// wherever a string value may stand, in a document the writer renders as it goes and in one it buffers.
+    /// </summary>
+    /// <param name="value">The text to write.</param>
+    [TestMethod]
+    [DataRow("", DisplayName = "empty")]
+    [DataRow("plain text, 1 + 1 = 2 # not a comment", DisplayName = "plain")]
+    [DataRow("a text of more than thirty-two characters, so that a vector scan reads it whole", DisplayName = "long plain")]
+    [DataRow("say \"hi\"", DisplayName = "quote")]
+    [DataRow("C:\\temp", DisplayName = "backslash")]
+    [DataRow("line\nbreak\ttab\u0001\u007f", DisplayName = "controls")]
+    [DataRow("caf\u00e9 \U0001F600", DisplayName = "non-ASCII")]
+    public void WriteString_WhenValueIsUtf8_ShouldWriteWhatTheStringOverloadWrites(string value)
+    {
+        byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(value);
+
+        foreach (bool rendering in (bool[])[false, true])
+            Assert.AreEqual(Write(rendering, asUtf8: false), Write(rendering, asUtf8: true), $"rendering: {rendering}");
+
+        Assert.AreEqual(Write(rendering: false, asUtf8: true), Write(rendering: true, asUtf8: true));
+
+        string Write(bool rendering, bool asUtf8)
+        {
+            ArrayBufferWriter<byte> buffer = new();
+            Utf8TomlWriter writer = new(buffer);
+            if (rendering)
+                Assert.IsTrue(writer.BeginDocument());
+
+            writer.WriteStartTable();
+            writer.WritePropertyName("line");
+            WriteValue(ref writer);
+            writer.WritePropertyName("quoted key");
+            WriteValue(ref writer);
+            writer.WritePropertyName("strings");
+            writer.WriteStartArray();
+            WriteValue(ref writer);
+            WriteValue(ref writer);
+            writer.WriteEndArray();
+            writer.WritePropertyName("tableFirst");
+            writer.WriteStartArray();
+            writer.WriteStartTable();
+            writer.WritePropertyName("inner");
+            WriteValue(ref writer);
+            writer.WriteEndTable();
+            WriteValue(ref writer);
+            writer.WriteEndArray();
+            writer.WriteStartTable("section");
+            writer.WritePropertyName("inner");
+            WriteValue(ref writer);
+            writer.WriteEndTable();
+            writer.WritePropertyName("late");
+            WriteValue(ref writer);
+            writer.WriteEndTable();
+            if (rendering)
+                writer.EndDocument();
+
+            return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+
+            void WriteValue(ref Utf8TomlWriter writer)
+            {
+                if (asUtf8)
+                    writer.WriteString(utf8);
+                else
+                    writer.WriteString(value);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a string is written in the form it is given, on lines of its own only as the value of a key, and in
+    /// another form when that one cannot hold it.
+    /// </summary>
+    /// <param name="value">The string.</param>
+    /// <param name="style">The form.</param>
+    /// <param name="member">The expected text as the value of a key.</param>
+    /// <param name="element">The expected text in an array and an inline table.</param>
+    [TestMethod]
+    [DataRow("a\\b", TomlStringStyle.Basic, "\"a\\\\b\"", "\"a\\\\b\"", DisplayName = "basic")]
+    [DataRow("a\\b", TomlStringStyle.Literal, "'a\\b'", "'a\\b'", DisplayName = "literal")]
+    [DataRow("plain", TomlStringStyle.Literal, "'plain'", "'plain'", DisplayName = "literal, nothing to escape")]
+    [DataRow("", TomlStringStyle.Literal, "''", "''", DisplayName = "literal, empty")]
+    [DataRow("a\tb", TomlStringStyle.Literal, "'a\tb'", "'a\tb'", DisplayName = "literal, tab")]
+    [DataRow("it's", TomlStringStyle.Literal, "\"it's\"", "\"it's\"", DisplayName = "literal, apostrophe")]
+    [DataRow("a\nb", TomlStringStyle.Literal, "\"a\\nb\"", "\"a\\nb\"", DisplayName = "literal, line feed")]
+    [DataRow("a\u0001b", TomlStringStyle.Literal, "\"a\\u0001b\"", "\"a\\u0001b\"", DisplayName = "literal, control character")]
+    [DataRow("a\n\"b\"\\", TomlStringStyle.MultiLine, "\"\"\"\na\n\"b\"\\\\\"\"\"", "\"a\\n\\\"b\\\"\\\\\"", DisplayName = "multi-line")]
+    [DataRow("one line", TomlStringStyle.MultiLine, "\"\"\"\none line\"\"\"", "\"one line\"", DisplayName = "multi-line, one line")]
+    [DataRow("", TomlStringStyle.MultiLine, "\"\"\"\n\"\"\"", "\"\"", DisplayName = "multi-line, empty")]
+    [DataRow("a\r\nb", TomlStringStyle.MultiLine, "\"a\\r\\nb\"", "\"a\\r\\nb\"", DisplayName = "multi-line, carriage return")]
+    [DataRow("\"\"\"\n\"", TomlStringStyle.MultiLine, "\"\"\"\n\"\\\"\\\"\n\\\"\"\"\"", "\"\\\"\\\"\\\"\\n\\\"\"", DisplayName = "multi-line, quotation marks")]
+    [DataRow("a\\b\nc", TomlStringStyle.MultiLineLiteral, "'''\na\\b\nc'''", "\"a\\\\b\\nc\"", DisplayName = "multi-line literal")]
+    [DataRow("a\\b", TomlStringStyle.MultiLineLiteral, "'''\na\\b'''", "'a\\b'", DisplayName = "multi-line literal, one line")]
+    [DataRow("it's", TomlStringStyle.MultiLineLiteral, "'''\nit's'''", "\"it's\"", DisplayName = "multi-line literal, apostrophe")]
+    [DataRow("a'''b", TomlStringStyle.MultiLineLiteral, "\"\"\"\na'''b\"\"\"", "\"a'''b\"", DisplayName = "multi-line literal, delimiter")]
+    [DataRow("end'", TomlStringStyle.MultiLineLiteral, "\"\"\"\nend'\"\"\"", "\"end'\"", DisplayName = "multi-line literal, apostrophe at the end")]
+    public void WriteString_WhenStyleIsGiven_ShouldWriteThatForm(string value, TomlStringStyle style, string member, string element)
+    {
+        DocumentBuild build = (ref Utf8TomlWriter w) =>
+        {
+            w.WriteStartTable();
+            w.WriteString("v", value, style);
+            w.WriteStartArray("a");
+            w.WriteString(value, style);
+            w.WriteStartTable();
+            w.WriteString("i", value, style);
+            w.WriteEndTable();
+            w.WriteEndArray();
+            w.WriteEndTable();
+        };
+
+        string text = $"v = {member}\na = [{element}, {{ i = {element} }}]\n";
+        Assert.AreEqual(text, WriteDocument((ref Utf8TomlWriter w) => build(ref w)));
+        Assert.AreEqual(text, WriteRenderedDocument(build));
+        TomlObject document = TomlNode.Parse(s_utf8.GetBytes(text))!.AsObject();
+        Assert.AreEqual(value, document["v"]!.GetValue<string>());
+        Assert.AreEqual(value, document["a"]![0]!.GetValue<string>());
+    }
+
+    /// <summary>
+    /// Verifies that a string with a style is checked as one without is: against <see langword="null" />, an undefined
+    /// style and an unpaired surrogate.
+    /// </summary>
+    [TestMethod]
+    public void WriteString_WhenStyledArgumentIsInvalid_ShouldThrowForThatArgument()
+    {
+        ArgumentNullException missing = Assert.ThrowsExactly<ArgumentNullException>(() => WriteStyledString(null!, TomlStringStyle.Literal));
+        ArgumentOutOfRangeException undefined = Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => WriteStyledString("x", (TomlStringStyle)4));
+        ArgumentException surrogate = Assert.ThrowsExactly<ArgumentException>(() => WriteStyledString("\ud800", TomlStringStyle.Literal));
+
+        Assert.AreEqual("value", missing.ParamName);
+        Assert.AreEqual("style", undefined.ParamName);
+        Assert.AreEqual("value", surrogate.ParamName);
+    }
+
+    /// <summary>
+    /// Writes a string as the value of a key.
+    /// </summary>
+    /// <param name="value">The string.</param>
+    /// <param name="style">The form.</param>
+    private static void WriteStyledString(string value, TomlStringStyle style)
+    {
+        var writer = new Utf8TomlWriter(new ArrayBufferWriter<byte>());
+        writer.WriteStartTable();
+        writer.WriteString("v", value, style);
+    }
 }

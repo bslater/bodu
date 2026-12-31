@@ -33,6 +33,7 @@ ServerConfig back = TomlSerializer.Deserialize<ServerConfig>(text);
 | `enum` | string (member name) |
 | `byte[]` / `Memory<byte>` / `ReadOnlyMemory<byte>` | integer array, or Base64 string via `ByteArrayHandling` |
 | arrays, lists, sets, queues, stacks, concurrent collections | array |
+| `KeyValuePair<TKey, TValue>` | table with the keys `Key` and `Value` |
 | objects, dictionaries | table |
 | `object` members | runtime type on write, `TomlElement` on read |
 | `TomlNode` / `TomlElement` / `TomlDocument` | the value's own kind |
@@ -180,6 +181,53 @@ int port = root["server"]!["port"]!.GetValue<int>();   // 8080
 byte[] bytes = root.ToUtf8Bytes();
 ```
 
+### Keep the comments of a document you edit
+
+A parse drops comments unless you ask for them, so a program that has no use for them does not pay for them. Set `PreserveComments` to edit a file that people also edit by hand:
+
+```csharp
+using Bodu.Text.Toml.Nodes;
+
+byte[] utf8Toml = """
+    # Settings for the staging server.
+
+    [Server]
+    Host = "localhost" # loopback only
+    # Port 80 needs root.
+    Port = 8080
+    # Timeout = 30
+    """u8.ToArray();
+
+TomlNode node = TomlNode.Parse(utf8Toml, new TomlNodeOptions { PreserveComments = true })!;
+
+node["Server"]!["Port"] = 9090;                              // the new value takes over the old one's comments
+node["Server"]!["Port"]!.InlineComment = " was 8080";
+node["Server"]!["Retries"] = 3;
+node["Server"]!["Retries"]!.LeadingComments.Add(" Added by the deploy script.");
+
+string text = node.ToString();
+```
+
+```toml
+# Settings for the staging server.
+
+[Server]
+Host = "localhost" # loopback only
+# Port 80 needs root.
+Port = 9090 # was 8080
+# Added by the deploy script.
+Retries = 3
+# Timeout = 30
+```
+
+- **`LeadingComments`** are the lines above a key, a table's header, or an array element.
+- **`InlineComment`** is the comment at the end of the line.
+- **`TrailingComments`**, on `TomlObject` and `TomlArray`, are the lines after the last key or element, such as the setting that is commented out above.
+
+Each text is what follows the `#`, with its space. The comments stay with their node: removing a key removes them, and `DeepClone()` copies them. `TomlNode.DeepEquals` ignores them. Between two sections, a blank line decides which one a comment belongs to, as the remarks on <xref:Bodu.Text.Toml.Nodes.TomlNodeOptions.PreserveComments> explain.
+
+Only the comments are kept as they were. The layout is still normalized: spacing, quotes, number bases and inline tables are written in the writer's own style, or in the one a [layout](#pattern-10---choose-the-layout) asks for. The read-only DOM and the serializer do not carry comments, although serializing a `TomlNode` writes those it has.
+
 ## Pattern 7 - Inspect a document with the read-only DOM
 
 The read-only counterpart is a low-allocation view walked through `RootElement`:
@@ -292,11 +340,86 @@ writer.WriteEndTable();                 // closing the root emits the document
 > [!TIP]
 > The `Utf8TomlReader` also parses **incrementally**: construct it with `isFinalBlock: false` and a <xref:Bodu.Text.Toml.Reader.TomlReaderState>, and when `Read()` returns `false` mid-token it rewinds wholly so you can resume over the next block carrying `CurrentState`. Use it to tokenize a document that arrives in chunks without buffering the whole thing first.
 
+## Pattern 10 - Choose the layout
+
+Where TOML offers a choice of layout, the writer has one of its own: nothing is indented, an array stays on one line, a nested table gets a `[header]`, and a string is written in quotation marks. A <xref:Bodu.Text.Toml.TomlLayout> asks for another. Take this model:
+
+```csharp
+public sealed class SiteConfig
+{
+    public string Root { get; set; } = "";
+    public string[] Hosts { get; set; } = [];
+    public ServerSettings Server { get; set; } = new();
+}
+
+public sealed class ServerSettings
+{
+    public int Port { get; set; }
+    public Limits Limits { get; set; } = new();
+}
+
+public sealed class Limits
+{
+    public int Cpu { get; set; }
+    public int Memory { get; set; }
+}
+```
+
+<!-- compile -->
+```csharp
+var options = new TomlSerializerOptions
+{
+    Layout = new TomlLayout
+    {
+        IndentSize = 2,             // spaces for each table that encloses another
+        MaxArrayWidth = 60,         // a wider array gets one element to a line
+        MaxInlineTableWidth = 60,   // a table that fits is written inline
+        LiteralStrings = true,      // 'C:\srv' rather than "C:\\srv"
+    },
+};
+```
+
+Without the layout and with it, the same object is written as:
+
+```toml
+Root = "C:\\srv\\www"
+Hosts = ["alpha.example.com", "beta.example.com", "gamma.example.com"]
+
+[Server]
+Port = 8080
+
+[Server.Limits]
+Cpu = 4
+Memory = 8192
+```
+
+```toml
+Root = 'C:\srv\www'
+Hosts = [
+  "alpha.example.com",
+  "beta.example.com",
+  "gamma.example.com",
+]
+
+[Server]
+Port = 8080
+Limits = { Cpu = 4, Memory = 8192 }
+```
+
+`MultiLineStrings` writes a string that holds a line feed over several lines, and `NewLine` ends the lines with `\r\n` instead of `\n`. Every property is off by default. A layout changes only the text: the document reads back the same, comments included.
+
+The low-level writer takes the same layout in <xref:Bodu.Text.Toml.Writer.TomlWriterOptions>, and so does a node tree through `ToUtf8Bytes(TomlWriterOptions)`.
+
+> [!NOTE]
+> The layout is applied to the finished document in a second pass, so a write with a layout takes longer than one without. A write without one is not affected.
+
+To choose the form of a single member instead, such as an octal file mode, put a [`[TomlStyle]` attribute](attributes.md#pattern-13---choose-how-a-value-is-written) on it.
+
 ## Error handling
 
 Two exception types separate "the text is not TOML" from "the TOML does not fit your type":
 
-- <xref:Bodu.Text.Toml.TomlFormatException> - malformed input. Because TOML files are edited by hand, the exception carries the position: `LineNumber`, `ColumnNumber`, and byte `Offset`.
+- <xref:Bodu.Text.Toml.TomlFormatException> - malformed input. Because TOML files are edited by hand, the exception carries the position: `LineNumber`, `ColumnNumber`, and byte `Offset`. For a number or a date it is that of the character that is wrong, not the start of the value.
 - <xref:Bodu.Text.Toml.TomlSerializationException> - the document parsed, but a value cannot bind: a kind mismatch, a missing required member, or a value the format cannot represent on write. It exposes the same `LineNumber` / `ColumnNumber` / `Offset` position where known, plus a `Path` naming the member that failed.
 
 ```csharp

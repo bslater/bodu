@@ -16,11 +16,11 @@ This guide lists every member of every such struct with its default, and shows t
 | <xref:Bodu.Text.DotEnv.Writer.DotEnvWriterOptions> | `Utf8DotEnvWriter(output, options)` | `WriteExportPrefix` |
 | <xref:Bodu.Text.Ini.Writer.IniWriterOptions> | `Utf8IniWriter(output, options)` | `CommentPrefix` |
 | <xref:Bodu.Text.Bencode.Writer.BencodeWriterOptions> | `Utf8BencodeWriter(output, options)` | `MaxDepth`, `AllowMultipleRootValues` |
-| <xref:Bodu.Text.Toml.Writer.TomlWriterOptions> | `Utf8TomlWriter(output, options)` | `MaxDepth` (`SpecVersion` is obsolete) |
+| <xref:Bodu.Text.Toml.Writer.TomlWriterOptions> | `Utf8TomlWriter(output, options)` | `MaxDepth`, `Layout` (`SpecVersion` is obsolete) |
 | <xref:Bodu.Text.Yaml.Writer.YamlWriterOptions> | `Utf8YamlWriter(output, options)` | `IndentSize`, `MaxDepth`, `NewLine` |
 | <xref:Bodu.Text.Bencode.Nodes.BencodeNodeOptions> | `BencodeNode.Parse(data, options[, documentOptions])`, `new BencodeObject(options)` | `PropertyNameCaseInsensitive` |
 | <xref:Bodu.Text.Bencode.Document.BencodeDocumentOptions> | `BencodeDocument.Parse(data, options)` | `MaxDepth`, `AllowUnsortedKeys`, `AllowDuplicateKeys` |
-| <xref:Bodu.Text.Toml.Nodes.TomlNodeOptions> | `TomlNode.Parse(utf8, options)`, `new TomlObject(options)` | `PropertyNameCaseInsensitive` |
+| <xref:Bodu.Text.Toml.Nodes.TomlNodeOptions> | `TomlNode.Parse(utf8, options)`, `new TomlObject(options)` | `SpecVersion`, `PropertyNameCaseInsensitive`, `PreserveComments` |
 | <xref:Bodu.Text.Toml.Document.TomlDocumentOptions> | `TomlDocument.Parse(text, options)` | `SpecVersion`, `MaxDepth` |
 | <xref:Bodu.Text.Yaml.Document.YamlDocumentOptions> | `YamlDocument.Parse(text, options)`, `ParseAllDocuments(text, options)` | `SpecVersion`, `DuplicateKeyBehavior`, `MergeKeyBehavior`, `MaxDepth` |
 | <xref:Bodu.Text.Ini.IniDocumentOptions> | `IniNode.Parse(utf8, readerOptions, documentOptions)`, `IniDocument.Parse(…)`, `new IniDocumentReader(…)` | `DuplicateSectionBehavior`, `DuplicateKeyBehavior` |
@@ -158,11 +158,12 @@ writer.WriteStartList();
 // → throws BencodeSerializationException: The maximum write depth of 1 has been exceeded.
 ```
 
-## Pattern 5 - TOML writer: depth
+## Pattern 5 - TOML writer: depth and layout
 
 | Member | Type | Default | Effect |
 |---|---|---|---|
 | `MaxDepth` | `int` | `0` → 64 | Deepest table/array nesting; larger values are clamped to the library's absolute limit. Exceeding it throws `TomlSerializationException`. |
+| `Layout` | <xref:Bodu.Text.Toml.TomlLayout> | `null` | Indentation, the widest line for an array or an inline table, literal and multi-line strings, and the line ending. `null` writes the normalized text. |
 | `SpecVersion` | `TomlSpecVersion` | - | **Obsolete.** The writer emits output valid under both TOML v1.0.0 and v1.1.0, so the member has no effect and will be removed. |
 
 ```csharp
@@ -191,6 +192,25 @@ writer.WriteEndTable();
 // [server]
 // port = 8080
 ```
+
+`Layout` lays the whole document out, and the writer's own methods choose the form of one value:
+
+```csharp
+var writer = new Utf8TomlWriter(buffer, new TomlWriterOptions { Layout = new TomlLayout { MaxArrayWidth = 40 } });
+writer.WriteStartTable();
+writer.WriteInteger("mask", 255, TomlIntegerFormat.Hexadecimal);
+writer.WriteString("path", @"C:\temp", TomlStringStyle.Literal);
+writer.WriteStartInlineTable("point");
+writer.WriteInteger("x", 1);
+writer.WriteInteger("y", 2);
+writer.WriteEndTable();
+writer.WriteEndTable();
+// mask = 0xFF
+// path = 'C:\temp'
+// point = { x = 1, y = 2 }
+```
+
+[Using TOML](../serialization/toml/using.md#pattern-10---choose-the-layout) shows what each property of the layout does.
 
 ## Pattern 6 - YAML writer: indentation, line endings, depth
 
@@ -277,7 +297,8 @@ long viaNode = BencodeNode.Parse("d1:bi1e1:ai2ee"u8, default, new BencodeDocumen
 | Struct | Member | Default | Effect |
 |---|---|---|---|
 | `TomlNodeOptions` | `PropertyNameCaseInsensitive` | `false` | Key lookups on the `TomlObject` ignore case. `TomlNode.Parse` throws `TomlFormatException` at the second of two keys in one table that differ only in case, since the table cannot hold both. |
-| `TomlDocumentOptions` | `SpecVersion` | `V1_0` | Parse under TOML v1.0.0 or v1.1.0 (v1.1.0 adds multi-line inline tables, trailing commas, and second-precision omission). |
+| `TomlNodeOptions` | `PreserveComments` | `false` | `TomlNode.Parse` keeps the document's comments with the nodes they belong to, and a write puts them back. |
+| `TomlNodeOptions`, `TomlDocumentOptions` | `SpecVersion` | `V1_0` | Parse under TOML v1.0.0 or v1.1.0 (v1.1.0 adds multi-line inline tables, trailing commas, and second-precision omission). |
 | `TomlDocumentOptions` | `MaxDepth` | `0` → 64 | Deepest nesting the parser accepts; exceeding it throws `TomlFormatException`. |
 
 ```csharp
@@ -296,6 +317,8 @@ TomlDocument.Parse("x = {\n a = 1\n}", new TomlDocumentOptions { SpecVersion = T
 // → throws TomlFormatException: Expected a key.
 using TomlDocument d = TomlDocument.Parse("x = {\n a = 1\n}", new TomlDocumentOptions { SpecVersion = TomlSpecVersion.V1_1 });
 long inner = d.RootElement.GetProperty("x").GetProperty("a").GetInt64();   // 1
+TomlNode n = TomlNode.Parse("x = {\n a = 1\n}"u8, new TomlNodeOptions { SpecVersion = TomlSpecVersion.V1_1 })!;
+string normalized = n.ToString();   // [x]\na = 1 - valid under both versions
 ```
 
 <xref:Bodu.Text.Toml.Reader.TomlReaderOptions> carries the same `SpecVersion` / `MaxDepth` pair for the token reader; `TomlSerializerOptions` exposes both plus `PropertyNameCaseInsensitive`.
@@ -390,6 +413,7 @@ Where a serializer option and a struct member control the same thing, the serial
 | `BencodeSerializerOptions.AllowUnsortedKeys` / `AllowDuplicateKeys` / `MaxDepth` | `BencodeReaderOptions` (reads); `MaxDepth` also governs the write |
 | `BencodeSerializerOptions.PropertyNameCaseInsensitive` | member matching - the same rule `BencodeNodeOptions` applies to DOM lookups |
 | `TomlSerializerOptions.SpecVersion` / `MaxDepth` | `TomlReaderOptions` (reads); `MaxDepth` also governs the write |
+| `TomlSerializerOptions.Layout` | `TomlWriterOptions.Layout` |
 | `YamlSerializerOptions.SpecVersion` / `DuplicateKeyBehavior` / `MergeKeyBehavior` / `MaxDepth` | `YamlReaderOptions` (reads); `MaxDepth` also governs the write |
 
 `IniWriterOptions.CommentPrefix` and the three `YamlWriterOptions` members have no serializer-level counterpart.

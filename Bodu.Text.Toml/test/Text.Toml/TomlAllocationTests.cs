@@ -12,6 +12,7 @@ using Bodu.Test.Diagnostics;
 using Bodu.Text.Toml.Document;
 using Bodu.Text.Toml.Nodes;
 using Bodu.Text.Toml.Reader;
+using Bodu.Text.Toml.Writer;
 
 namespace Bodu.Text.Toml;
 
@@ -228,7 +229,75 @@ public sealed class TomlAllocationTests
 
         long allocated = Measure(() => { _ = node.ToUtf8Bytes(); });
 
-        AssertWithinBaseline(allocated, bytes.Length, multiple: 32);
+        AssertWithinBaseline(allocated, bytes.Length, multiple: 4);
+    }
+
+    /// <summary>
+    /// Verifies that writing a <see cref="TomlNode" /> tree to a new writer allocates nothing for each row of an array
+    /// of tables, so that a document is rendered as it is written rather than buffered as a second tree.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TomlNode_WhenWritingArrayOfTablesToAWriter_ShouldNotAllocatePerRow()
+    {
+        var output = new ArrayBufferWriter<byte>(1 << 20);
+
+        AssertWritesRowsWithoutAllocating(bytes => TomlNode.Parse(bytes)!, node =>
+        {
+            output.ResetWrittenCount();
+            node.WriteTo(new Utf8TomlWriter(output));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that serializing a <see cref="TomlNode" /> tree allocates nothing for each row of an array of tables,
+    /// so that the array is written as its rows arrive rather than buffered until it ends.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TomlSerializer_WhenSerializingNodeWithArrayOfTables_ShouldNotAllocatePerRow()
+    {
+        var output = new ArrayBufferWriter<byte>(1 << 20);
+
+        AssertWritesRowsWithoutAllocating(bytes => TomlNode.Parse(bytes)!, node =>
+        {
+            output.ResetWrittenCount();
+            TomlSerializer.Serialize(output, node);
+        });
+    }
+
+    /// <summary>
+    /// Verifies that writing a <see cref="TomlDocument" /> to a writer allocates nothing for each row of an array of
+    /// tables, so that the document is rendered as it is written rather than buffered as a second tree.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TomlDocument_WhenWritingArrayOfTablesToAWriter_ShouldNotAllocatePerRow()
+    {
+        var output = new ArrayBufferWriter<byte>(1 << 20);
+
+        AssertWritesRowsWithoutAllocating(bytes => TomlDocument.Parse(bytes), document =>
+        {
+            output.ResetWrittenCount();
+            document.RootElement.WriteTo(new Utf8TomlWriter(output));
+        });
+    }
+
+    /// <summary>
+    /// Verifies that serializing a <see cref="TomlDocument" /> allocates nothing for each row of an array of tables, so
+    /// that the array is written as its rows arrive rather than buffered until it ends.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TomlSerializer_WhenSerializingDocumentWithArrayOfTables_ShouldNotAllocatePerRow()
+    {
+        var output = new ArrayBufferWriter<byte>(1 << 20);
+
+        AssertWritesRowsWithoutAllocating(bytes => TomlDocument.Parse(bytes), document =>
+        {
+            output.ResetWrittenCount();
+            TomlSerializer.Serialize(output, document);
+        });
     }
 
     /// <summary>
@@ -498,6 +567,23 @@ public sealed class TomlAllocationTests
     }
 
     /// <summary>
+    /// Asserts that writing a document of 410 rows of an array of tables allocates as much as writing one of 10.
+    /// </summary>
+    /// <typeparam name="T">The type of the document model.</typeparam>
+    /// <param name="parse">The parse that builds the model to write.</param>
+    /// <param name="write">The write to measure.</param>
+    private static void AssertWritesRowsWithoutAllocating<T>(Func<byte[], T> parse, Action<T> write)
+    {
+        T fewRows = parse(BuildItemsTextDocument(10));
+        T manyRows = parse(BuildItemsTextDocument(410));
+
+        long few = MeasureMinimum(() => write(fewRows));
+        long many = MeasureMinimum(() => write(manyRows));
+
+        Assert.IsLessThan(1_024, many - few, $"Writing 400 more rows allocated {many - few} bytes; a row should not allocate.");
+    }
+
+    /// <summary>
     /// Builds a TOML document of <paramref name="count" /> array-of-table rows that repeat the same four keys, the
     /// header's among them, with integer and Boolean values, so that parsing it decodes no string but its keys.
     /// </summary>
@@ -508,6 +594,21 @@ public sealed class TomlAllocationTests
         var sb = new StringBuilder();
         for (int i = 0; i < count; i++)
             sb.Append("[[Items]]\nId = ").Append(i).Append("\nCode = ").Append(i * 7).Append("\nFlag = ").Append(i % 2 == 0 ? "true" : "false").Append('\n');
+
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    /// <summary>
+    /// Builds a TOML document of <paramref name="count" /> array-of-table rows that each hold an integer, a string and
+    /// an array of strings, all of it text a writer can copy as it is.
+    /// </summary>
+    /// <param name="count">The number of rows.</param>
+    /// <returns>The UTF-8 TOML bytes.</returns>
+    private static byte[] BuildItemsTextDocument(int count)
+    {
+        var sb = new StringBuilder();
+        for (int i = 0; i < count; i++)
+            sb.Append("[[Items]]\nId = ").Append(i).Append("\nName = \"item number ").Append(i).Append("\"\nTags = ['web', \"public\"]\n");
 
         return Encoding.UTF8.GetBytes(sb.ToString());
     }

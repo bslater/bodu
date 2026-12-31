@@ -23,9 +23,10 @@ namespace Bodu.Text.Toml.Serialization.Converters;
 /// </para>
 /// <para>
 /// On read the converter accepts a TOML float, integer, or string regardless of the configured handling, so a document
-/// produced under one setting can be read under either. A float outside the <see cref="decimal" /> range - including
-/// the <c>nan</c> and <c>inf</c> sentinels - and a string that is not an invariant-culture decimal surface as
-/// serialization errors.
+/// produced under one setting can be read under either. A float is read from the digits the document gives it, not
+/// through <see cref="double" />, so none that <see cref="decimal" /> can hold is lost. A float outside the
+/// <see cref="decimal" /> range - including the <c>nan</c> and <c>inf</c> sentinels - and a string that is not an
+/// invariant-culture decimal surface as serialization errors.
 /// </para>
 /// </remarks>
 internal sealed class DecimalConverter
@@ -37,6 +38,10 @@ internal sealed class DecimalConverter
         switch (reader.TokenType)
         {
             case TomlTokenType.Float:
+                if (reader.TryGetDecimal(out decimal exact))
+                    return exact;
+
+                // Only a float outside the decimal range is left, for which the conversion throws.
                 double floatValue = reader.GetDouble();
                 try
                 {

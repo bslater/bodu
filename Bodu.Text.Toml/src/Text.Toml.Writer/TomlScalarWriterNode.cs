@@ -27,6 +27,9 @@ internal sealed class TomlScalarWriterNode
     /// <summary>The UTC offset of an offset date-time, in whole minutes; otherwise zero.</summary>
     private readonly short _offsetMinutes;
 
+    /// <summary>The styles the scalar was given, two bits each and the first lowest, or zero when it was given none.</summary>
+    private byte _styles;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="TomlScalarWriterNode" /> class.
     /// </summary>
@@ -49,6 +52,19 @@ internal sealed class TomlScalarWriterNode
     internal TomlTokenType TokenType { get; }
 
     /// <summary>
+    /// Gets the styles the scalar was given, two bits each and the first lowest.
+    /// </summary>
+    /// <value>
+    /// The values of <see cref="TomlStringStyle" /> for a string and of <see cref="TomlIntegerFormat" /> for an
+    /// integer, or zero when it was given none.
+    /// </value>
+    /// <remarks>
+    /// The scalar is written in the first of them that can hold it, since text that is given one style and then another
+    /// takes the second only where it did not take the first.
+    /// </remarks>
+    internal int Styles => _styles;
+
+    /// <summary>
     /// Creates a string scalar.
     /// </summary>
     /// <param name="value">The string value.</param>
@@ -57,12 +73,38 @@ internal sealed class TomlScalarWriterNode
         new(TomlTokenType.String, value, 0, 0);
 
     /// <summary>
+    /// Creates a string scalar written in a form of its own.
+    /// </summary>
+    /// <param name="value">The string value.</param>
+    /// <param name="style">The form.</param>
+    /// <returns>The scalar node.</returns>
+    internal static TomlScalarWriterNode FromString(string value, TomlStringStyle style)
+    {
+        TomlScalarWriterNode node = FromString(value);
+        node._styles = (byte)style;
+        return node;
+    }
+
+    /// <summary>
     /// Creates an integer scalar.
     /// </summary>
     /// <param name="value">The integer value.</param>
     /// <returns>The scalar node.</returns>
     internal static TomlScalarWriterNode FromInt64(long value) =>
         new(TomlTokenType.Integer, null, value, 0);
+
+    /// <summary>
+    /// Creates an integer scalar written in a base of its own.
+    /// </summary>
+    /// <param name="value">The integer value.</param>
+    /// <param name="format">The base.</param>
+    /// <returns>The scalar node.</returns>
+    internal static TomlScalarWriterNode FromInt64(long value, TomlIntegerFormat format)
+    {
+        TomlScalarWriterNode node = FromInt64(value);
+        node._styles = (byte)format;
+        return node;
+    }
 
     /// <summary>
     /// Creates a floating-point scalar.
@@ -111,6 +153,33 @@ internal sealed class TomlScalarWriterNode
     /// <returns>The scalar node.</returns>
     internal static TomlScalarWriterNode FromTimeOnly(TimeOnly value) =>
         new(TomlTokenType.LocalTime, null, value.Ticks, 0);
+
+    /// <summary>
+    /// Gives a string or an integer the style of something it is in, which applies where those it has already do not.
+    /// </summary>
+    /// <param name="stringStyle">The style of a string.</param>
+    /// <param name="integerFormat">The base of an integer.</param>
+    internal void AddStyle(TomlStringStyle stringStyle, TomlIntegerFormat integerFormat)
+    {
+        int style = TokenType switch
+        {
+            TomlTokenType.String => (int)stringStyle,
+            TomlTokenType.Integer => (int)integerFormat,
+            _ => 0,
+        };
+
+        // There are three styles other than the default, so with none twice they always have room.
+        int shift = 0;
+        while ((_styles >> shift) != 0)
+        {
+            if (((_styles >> shift) & 3) == style)
+                return;
+
+            shift += 2;
+        }
+
+        _styles |= (byte)(style << shift);
+    }
 
     /// <summary>
     /// Gets the value of a string scalar.

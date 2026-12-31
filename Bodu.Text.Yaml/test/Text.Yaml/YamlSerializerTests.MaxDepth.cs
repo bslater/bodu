@@ -173,6 +173,37 @@ public partial class YamlSerializerTests
     }
 
     /// <summary>
+    /// Verifies that a value that cannot be bound, as deep as the ceiling allows, is reported with its whole path on a
+    /// small stack, where throwing the exception again at each level would exhaust it.
+    /// </summary>
+    [TestMethod]
+    public void Deserialize_WhenValueAtTheCeilingCannotBeBoundOnConstrainedStack_ShouldThrowYamlSerializationException()
+    {
+        const int levels = YamlLimits.DefaultMaxDepth;
+        string yaml = string.Concat(Enumerable.Repeat("{Child: ", levels)) + "1" + new string('}', levels) + "\n";
+        Exception? captured = null;
+        var worker = new Thread(
+            () =>
+            {
+                try
+                {
+                    _ = YamlSerializer.Deserialize<RecursiveModel>(yaml);
+                }
+                catch (Exception ex)
+                {
+                    captured = ex;
+                }
+            },
+            maxStackSize: 256 << 10);
+
+        worker.Start();
+        worker.Join();
+
+        Assert.IsInstanceOfType<YamlSerializationException>(captured);
+        Assert.AreEqual(string.Join('.', Enumerable.Repeat("Child", levels)), ((YamlSerializationException)captured).Path);
+    }
+
+    /// <summary>
     /// Builds a chain of nested <see cref="RecursiveModel" /> instances that serializes as the given number of nested
     /// mappings.
     /// </summary>

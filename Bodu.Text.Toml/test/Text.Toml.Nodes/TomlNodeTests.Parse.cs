@@ -188,6 +188,60 @@ public partial class TomlNodeTests
     }
 
     /// <summary>
+    /// Gets documents that use each piece of syntax TOML v1.1.0 added, with the text their node trees write.
+    /// </summary>
+    /// <returns>One row per piece of syntax.</returns>
+    public static IEnumerable<object[]> GetV11Documents()
+    {
+        yield return [new ValidKat<string, string>("escape character", "a = \"\\e\"\n", "a = \"\\u001B\"\n")];
+        yield return [new ValidKat<string, string>("two-digit escape", "a = \"\\x41\"\n", "a = \"A\"\n")];
+        yield return [new ValidKat<string, string>("local time without seconds", "a = 07:32\n", "a = 07:32:00\n")];
+        yield return [new ValidKat<string, string>("local date-time without seconds", "a = 2026-01-02T07:32\n", "a = 2026-01-02T07:32:00\n")];
+        yield return [new ValidKat<string, string>("offset date-time without seconds", "a = 2026-01-02T07:32Z\n", "a = 2026-01-02T07:32:00Z\n")];
+        yield return [new ValidKat<string, string>("line breaks in an inline table", "a = {\n  b = 1,\n  c = 2\n}\n", "[a]\nb = 1\nc = 2\n")];
+        yield return [new ValidKat<string, string>("trailing comma in an inline table", "a = { b = 1, }\n", "[a]\nb = 1\n")];
+    }
+
+    /// <summary>
+    /// Verifies that a parse under TOML v1.1.0 reads the syntax that version added, and that the tree writes text that a
+    /// default parse, under v1.0.0, reads back.
+    /// </summary>
+    /// <param name="kat">The document and the text its tree writes.</param>
+    [TestMethod]
+    [DynamicData(nameof(GetV11Documents), DynamicDataDisplayName = nameof(KatDisplayName.GetDisplayName), DynamicDataDisplayNameDeclaringType = typeof(KatDisplayName))]
+    public void Parse_WhenSpecVersionIsV11_ShouldReadItsSyntax(ValidKat<string, string> kat)
+    {
+        ArgumentNullException.ThrowIfNull(kat);
+
+        TomlNode node = TomlNode.Parse(Encoding.UTF8.GetBytes(kat.Input), new TomlNodeOptions { SpecVersion = TomlSpecVersion.V1_1 })!;
+
+        Assert.AreEqual(kat.Expected, node.ToString());
+        Assert.AreEqual(kat.Expected, TomlNode.Parse(Encoding.UTF8.GetBytes(kat.Expected))!.ToString());
+    }
+
+    /// <summary>
+    /// Verifies that a parse with default options is one under TOML v1.0.0, which refuses the syntax v1.1.0 added.
+    /// </summary>
+    /// <param name="kat">The document that uses the syntax.</param>
+    [TestMethod]
+    [DynamicData(nameof(GetV11Documents), DynamicDataDisplayName = nameof(KatDisplayName.GetDisplayName), DynamicDataDisplayNameDeclaringType = typeof(KatDisplayName))]
+    public void Parse_WhenSpecVersionIsOmitted_ShouldRefuseV11Syntax(ValidKat<string, string> kat)
+    {
+        ArgumentNullException.ThrowIfNull(kat);
+
+        byte[] toml = Encoding.UTF8.GetBytes(kat.Input);
+
+        _ = Assert.ThrowsExactly<TomlFormatException>(() =>
+        {
+            _ = TomlNode.Parse(toml, new TomlNodeOptions { PreserveComments = true });
+        });
+        _ = Assert.ThrowsExactly<TomlFormatException>(() =>
+        {
+            _ = TomlNode.Parse(toml);
+        });
+    }
+
+    /// <summary>
     /// Verifies that the default parse builds case-sensitive tables, so a lookup differing only in case misses.
     /// </summary>
     [TestMethod]

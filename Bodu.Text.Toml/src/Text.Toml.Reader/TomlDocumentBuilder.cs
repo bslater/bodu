@@ -90,7 +90,7 @@ internal sealed partial class TomlDocumentBuilder
     /// <summary>The maximum nesting depth of tables and arrays the builder will accept, clamped to <see cref="TomlLimits.AbsoluteMaxDepth" />.</summary>
     private int _maxDepth;
 
-    /// <summary>The current nesting depth of arrays and inline tables, used to enforce <see cref="_maxDepth" />.</summary>
+    /// <summary>The nesting depth of the container that the value being read belongs to, where the document root is zero and an array counts as a table does. It is used to enforce <see cref="_maxDepth" />.</summary>
     private int _depth;
 
     /// <summary>The row index of the table that bare key/value pairs are currently assigned to.</summary>
@@ -240,6 +240,10 @@ internal sealed partial class TomlDocumentBuilder
     /// <see langword="true" /> to record where the key that names each row starts, read back from
     /// <see cref="KeyOffsets" />.
     /// </param>
+    /// <param name="recordComments">
+    /// <see langword="true" /> to record the comments and the row each belongs to, read back from
+    /// <see cref="Comments" />.
+    /// </param>
     /// <exception cref="TomlFormatException">Thrown when the source is not valid TOML.</exception>
     /// <remarks>
     /// The rows accumulate in a buffer rented from the shared pool, pre-sized from the source length. On failure every
@@ -248,7 +252,7 @@ internal sealed partial class TomlDocumentBuilder
     /// start is recorded apart from the rows and only on request, since only a consumer that reports an error about a
     /// key needs it.
     /// </remarks>
-    internal void Build(ReadOnlySpan<byte> source, bool decodeKeys, bool recordKeyOffsets)
+    internal void Build(ReadOnlySpan<byte> source, bool decodeKeys, bool recordKeyOffsets, bool recordComments = false)
     {
         Release();
 
@@ -261,6 +265,13 @@ internal sealed partial class TomlDocumentBuilder
             if (recordKeyOffsets)
                 _keyOffsets = ArrayPool<int>.Shared.Rent(_rows.Length);
 
+            if (recordComments)
+                _comments = [];
+
+            // The row of the value or header read last, and the first of the comments that wait for the next, for the
+            // comments of the document's own lines.
+            int previous = -1;
+            int waiting = -1;
             _current = NewTable(0, 0);
 
             var lexer = new Utf8TomlReader(source, new TomlReaderOptions { SpecVersion = _specVersion, MaxDepth = _maxDepth });
@@ -269,30 +280,47 @@ internal sealed partial class TomlDocumentBuilder
                 switch (lexer.TokenType)
                 {
                     case TomlTokenType.Comment:
+                        if (_comments is not null)
+                            RecordComment(ref lexer, previous, ref waiting);
+
                         break;
 
                     case TomlTokenType.TableHeader:
-                    {
-                        int path = ReadHeaderPath(ref lexer, out int tableKeyOffset);
-                        DefineStandardTable(path, tableKeyOffset, ref lexer);
-                        _segmentCount = path;
-                        break;
-                    }
-
                     case TomlTokenType.ArrayTableHeader:
                     {
-                        int path = ReadHeaderPath(ref lexer, out int arrayKeyOffset);
-                        DefineArrayTable(path, arrayKeyOffset, ref lexer);
+                        bool isArrayTable = lexer.TokenType == TomlTokenType.ArrayTableHeader;
+                        int path = ReadHeaderPath(ref lexer, out int keyOffset);
+                        if (waiting >= 0)
+                            FindSection(source);
+
+                        if (isArrayTable)
+                            DefineArrayTable(path, keyOffset, ref lexer);
+                        else
+                            DefineStandardTable(path, keyOffset, ref lexer);
+
+                        if (_comments is not null)
+                            EnterSection(path, ref waiting, previous, source);
+
                         _segmentCount = path;
+                        previous = _current;
                         break;
                     }
 
                     case TomlTokenType.Key:
                     default:
-                        ReadKeyValue(_current, ref lexer);
+                    {
+                        int value = ReadKeyValue(_current, ref lexer);
+                        if (waiting >= 0)
+                            AssignMemberComments(ref waiting, isFirst: previous < 0, value, source);
+
+                        previous = value;
                         break;
+                    }
                 }
             }
+
+            if (waiting >= 0)
+                AssignLastComments(waiting, isFirst: previous < 0, source);
         }
         catch
         {
@@ -396,6 +424,8 @@ internal sealed partial class TomlDocumentBuilder
         _escapedKeyCount = 0;
         _keyOffsets = null;
         _keyOffsetCount = 0;
+        _comments = null;
+        _header.Clear();
         _segmentCount = 0;
         _depth = 0;
         _current = 0;
@@ -585,17 +615,29 @@ internal sealed partial class TomlDocumentBuilder
             {
                 EnterDepth(ref lexer);
                 int array = NewArray(lexer.TokenStartIndex);
+                int waiting = -1;
                 while (true)
                 {
                     _ = lexer.Read();
                     if (lexer.TokenType == TomlTokenType.Comment)
+                    {
+                        if (_comments is not null)
+                            RecordComment(ref lexer, _rows[array].LastChild, ref waiting);
+
                         continue;
+                    }
+
                     if (lexer.TokenType == TomlTokenType.EndArray)
                         break;
 
                     int element = ReadValueAtCurrent(ref lexer);
                     Link(array, element, default, keyed: false, -1, lexer.Source);
+                    if (waiting >= 0)
+                        AssignComments(ref waiting, element, TomlCommentPlace.Leading);
                 }
+
+                if (waiting >= 0)
+                    AssignComments(ref waiting, array, TomlCommentPlace.Trailing);
 
                 LeaveDepth();
                 return array;
@@ -604,17 +646,30 @@ internal sealed partial class TomlDocumentBuilder
             default:
             {
                 EnterDepth(ref lexer);
-                int table = NewTable(lexer.TokenStartIndex, 0);
+                int table = NewTable(lexer.TokenStartIndex, _depth);
+                int previous = -1;
+                int waiting = -1;
                 while (true)
                 {
                     _ = lexer.Read();
                     if (lexer.TokenType == TomlTokenType.Comment)
+                    {
+                        if (_comments is not null)
+                            RecordComment(ref lexer, previous, ref waiting);
+
                         continue;
+                    }
+
                     if (lexer.TokenType == TomlTokenType.EndInlineTable)
                         break;
 
-                    ReadKeyValue(table, ref lexer);
+                    previous = ReadKeyValue(table, ref lexer);
+                    if (waiting >= 0)
+                        AssignComments(ref waiting, previous, TomlCommentPlace.Leading);
                 }
+
+                if (waiting >= 0)
+                    AssignComments(ref waiting, table, TomlCommentPlace.Trailing);
 
                 AddFlag(table, TomlReaderRowFlags.Inline);
                 LeaveDepth();
@@ -790,7 +845,8 @@ internal sealed partial class TomlDocumentBuilder
             Link(table, array, key, keyed: true, keyOffset, lexer.Source);
         }
 
-        int element = CreateChildTable(table, ref lexer);
+        // The array is a level of its own between its parent and its elements.
+        int element = CreateChildTable(table, ref lexer, levels: 2);
         Link(array, element, default, keyed: false, -1, lexer.Source);
         _current = element;
     }
@@ -832,20 +888,24 @@ internal sealed partial class TomlDocumentBuilder
     }
 
     /// <summary>
-    /// Creates a child table one level beneath <paramref name="parent" />, enforcing the maximum nesting depth.
+    /// Creates a table beneath <paramref name="parent" />, enforcing the maximum nesting depth.
     /// </summary>
     /// <param name="parent">The row index of the table the child will be added under.</param>
     /// <param name="lexer">The lexer whose current token supplies error positions.</param>
+    /// <param name="levels">
+    /// The number of levels the child lies beneath the parent: one, or two for an element of an array of tables.
+    /// </param>
     /// <returns>The row index of the created table.</returns>
     /// <exception cref="TomlFormatException">
     /// Thrown when the child would exceed the configured maximum depth.
     /// </exception>
-    private int CreateChildTable(int parent, ref Utf8TomlReader lexer)
+    private int CreateChildTable(int parent, ref Utf8TomlReader lexer, int levels = 1)
     {
-        if (_rows[parent].Depth >= _maxDepth)
+        int depth = _rows[parent].Depth + levels;
+        if (depth > _maxDepth)
             throw lexer.TokenError(string.Format(CultureInfo.CurrentCulture, TomlResourceStrings.Format_Invalid_TomlNestingTooDeep, _maxDepth));
 
-        return NewTable(lexer.TokenStartIndex, _rows[parent].Depth + 1);
+        return NewTable(lexer.TokenStartIndex, depth);
     }
 
     /// <summary>
@@ -853,6 +913,7 @@ internal sealed partial class TomlDocumentBuilder
     /// </summary>
     /// <param name="target">The row index of the table receiving the assignment.</param>
     /// <param name="lexer">The lexer, positioned on the pair's first key token.</param>
+    /// <returns>The row index of the pair's value.</returns>
     /// <remarks>
     /// <para>
     /// The key can be assigned only once its value has been read, so its start is recorded first: an error about the
@@ -864,25 +925,43 @@ internal sealed partial class TomlDocumentBuilder
     /// the key is looked for among the target's children, and the value is linked under it.
     /// </para>
     /// </remarks>
-    private void ReadKeyValue(int target, ref Utf8TomlReader lexer)
+    private int ReadKeyValue(int target, ref Utf8TomlReader lexer)
     {
         var keyStart = new KeyStart(lexer.LineNumber, lexer.ColumnNumber, lexer.TokenStartIndex);
         if (lexer.IsFinalKeySegment && !lexer.HasEscapes)
         {
             var key = new KeySegment(lexer.ValueStart, lexer.ValueLength);
-            int single = ReadValue(ref lexer);
+            int single = ReadMemberValue(target, segments: 1, ref lexer);
             if (FindChild(target, key, lexer.Source) >= 0)
                 throw keyStart.Error(TomlResourceStrings.Format_Invalid_TomlDuplicateKey);
 
             Link(target, single, key, keyed: true, keyStart.Offset, lexer.Source);
-            return;
+            return single;
         }
 
         int path = ReadKeyPath(ref lexer);
         int end = _segmentCount;
-        int value = ReadValue(ref lexer);
+        int value = ReadMemberValue(target, end - path, ref lexer);
         AssignKeyValue(target, path, end, value, keyStart, ref lexer);
         _segmentCount = path;
+        return value;
+    }
+
+    /// <summary>
+    /// Reads the value of a key/value pair, counting its nesting from the table that will hold it, which the tables of
+    /// a header path and of a dotted key lie above.
+    /// </summary>
+    /// <param name="target">The row index of the table receiving the assignment.</param>
+    /// <param name="segments">The number of segments in the pair's key, all but the last of which name a table.</param>
+    /// <param name="lexer">The lexer to read from, positioned before the value's first token.</param>
+    /// <returns>The row index of the materialized value.</returns>
+    private int ReadMemberValue(int target, int segments, ref Utf8TomlReader lexer)
+    {
+        int outer = _depth;
+        _depth = _rows[target].Depth + segments - 1;
+        int value = ReadValue(ref lexer);
+        _depth = outer;
+        return value;
     }
 
     /// <summary>

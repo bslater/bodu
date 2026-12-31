@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <RunConfiguration>
+    <!-- One test assembly at a time, so that no other one takes the processor from the operation being timed. -->
+    <MaxCpuCount>1</MaxCpuCount>
+    <!-- Optional: Disable app domain creation to improve test performance -->
+    <DisableAppDomain>true</DisableAppDomain>
+    <!-- Kill the test session if it runs longer than 10 minutes per assembly -->
+    <TestSessionTimeout>600000</TestSessionTimeout>
+    <!--
+      Performance run: only the tests tagged [TestCategory("Performance")], which hold a library's operations to a
+      PerformanceBudget. They are Regression tests too, so test.runsettings and CI run them already; this file runs
+      them alone, against a Release build (a Debug build makes them inconclusive).
+      Pass this file via the dotnet test settings switch, together with -c Release.
+    -->
+    <TestCaseFilter>TestCategory=Performance</TestCaseFilter>
+  </RunConfiguration>
+</RunSettings>

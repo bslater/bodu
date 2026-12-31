@@ -15,7 +15,7 @@ namespace Bodu.Text.Toml.Writer;
 /// <remarks>
 /// Insertion order is preserved so that canonical output reproduces document order: inline scalars and arrays are
 /// emitted first, then sub-tables under <c>[header]</c> sections and arrays of tables under <c>[[header]]</c> sections,
-/// each in the order its key first appeared.
+/// each in the order its key first appeared. A sub-table written as an inline one is emitted among the first.
 /// </remarks>
 internal sealed class TomlTableWriterNode
     : TomlWriterNode
@@ -37,6 +37,13 @@ internal sealed class TomlTableWriterNode
     /// list's struct enumerator rather than boxing one per table.
     /// </value>
     internal List<KeyValuePair<string, TomlWriterNode>> Items => _items;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the table is rendered inline when it is a table member or an array
+    /// element.
+    /// </summary>
+    /// <value><see langword="true" /> when it is; otherwise, <see langword="false" />.</value>
+    internal bool IsInline { get; set; }
 
     /// <summary>
     /// Indicates whether the table already contains <paramref name="key" />.

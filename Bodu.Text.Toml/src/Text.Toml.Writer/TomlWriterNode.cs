@@ -18,4 +18,9 @@ namespace Bodu.Text.Toml.Writer;
 /// </remarks>
 internal abstract class TomlWriterNode
 {
+    /// <summary>
+    /// Gets or sets the comments of the value.
+    /// </summary>
+    /// <value>The comments, or <see langword="null" /> when the value has none.</value>
+    internal TomlComments? Comments { get; set; }
 }

@@ -1539,4 +1539,43 @@ public partial class TomlSerializerTests
         public override void Write(Utf8TomlWriter writer, T value, TomlSerializerOptions options) =>
             writer.WriteInteger(value.First);
     }
+
+    /// <summary>
+    /// Verifies that a type's indexers are not members, and do not stop its other members from being written and read.
+    /// </summary>
+    [TestMethod]
+    public void SerializeDeserialize_WhenTypeHasAnIndexer_ShouldIgnoreIt()
+    {
+        Assert.AreEqual("Name = \"a\"\n", TomlSerializer.Serialize(new IndexedModel { Name = "a" }));
+        Assert.AreEqual("b", TomlSerializer.Deserialize<IndexedModel>("Name = \"b\"\n")!.Name);
+    }
+
+    /// <summary>
+    /// A model with two indexers beside a member.
+    /// </summary>
+    private sealed class IndexedModel
+    {
+        /// <summary>Gets or sets the member.</summary>
+        /// <value>The name; empty by default.</value>
+        public string Name { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Gets a character of the name.
+        /// </summary>
+        /// <param name="index">The position of the character.</param>
+        /// <value>The character.</value>
+        public int this[int index] =>
+            Name[index];
+
+        /// <summary>
+        /// Gets or sets the name through a key that is ignored.
+        /// </summary>
+        /// <param name="key">The key.</param>
+        /// <value>The name.</value>
+        public string this[string key]
+        {
+            get => Name;
+            set => Name = value;
+        }
+    }
 }

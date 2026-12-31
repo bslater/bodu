@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>$(BoduNetTargets)</TargetFrameworks>
+    <RootNamespace>Bodu</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+
+    <!-- Internal benchmarking tool - opt out of the shipping-library style gates. -->
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <RunAnalyzers>false</RunAnalyzers>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" />
+  </ItemGroup>
+
+  <!-- The libraries Bodu.Text.Toml is compared with. Nothing that ships references them. -->
+  <ItemGroup>
+    <PackageReference Include="Carbon.Toml" />
+    <PackageReference Include="CsToml" />
+    <PackageReference Include="CsToml.Generator" PrivateAssets="all" />
+    <PackageReference Include="Nett" />
+    <PackageReference Include="Samboy063.Tomlet" />
+    <PackageReference Include="Tomlyn" />
+    <PackageReference Include="Tommy" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\src\Bodu.Text.Toml.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -49,6 +49,15 @@ namespace Bodu {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The comment contains a control character that a TOML comment cannot hold..
+        /// </summary>
+        internal static string Arg_Invalid_TomlCommentCharacter {
+            get {
+                return ResourceManager.GetString("Arg_Invalid_TomlCommentCharacter", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Cannot append a table to a statically defined array..
         /// </summary>
         internal static string Format_Invalid_TomlAppendToStaticArray {
@@ -288,6 +297,15 @@ namespace Bodu {
         internal static string Format_Invalid_TomlUnterminatedTable {
             get {
                 return ResourceManager.GetString("Format_Invalid_TomlUnterminatedTable", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to An inline comment must follow a value, the end of an array that holds anything but tables, or the start of a table..
+        /// </summary>
+        internal static string Op_Invalid_WriterInlineCommentWithoutLine {
+            get {
+                return ResourceManager.GetString("Op_Invalid_WriterInlineCommentWithoutLine", resourceCulture);
             }
         }
 
@@ -882,6 +900,15 @@ namespace Bodu {
         internal static string Format_Invalid_TomlReaderValue {
             get {
                 return ResourceManager.GetString("Format_Invalid_TomlReaderValue", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The line break must be "\n" or "\r\n"..
+        /// </summary>
+        internal static string Arg_OutOfRange_LayoutNewLine {
+            get {
+                return ResourceManager.GetString("Arg_OutOfRange_LayoutNewLine", resourceCulture);
             }
         }
     }

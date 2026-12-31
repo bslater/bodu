@@ -1001,4 +1001,105 @@ public partial class TomlSerializerTests
         IEnumerator<KeyValuePair<string, int>> IEnumerable<KeyValuePair<string, int>>.GetEnumerator() =>
             this.ToList().AsEnumerable().Reverse().GetEnumerator();
     }
+
+    /// <summary>
+    /// Verifies that dictionary members typed as an interface, read-only or not, are written as tables and read back.
+    /// </summary>
+    [TestMethod]
+    public void SerializeDeserialize_WhenDictionaryMemberIsAnInterface_ShouldRoundTripAsATable()
+    {
+        var model = new InterfaceDictionariesModel
+        {
+            Dict = new Dictionary<string, string> { ["hello"] = "world" },
+            ReadOnlyDict = new Dictionary<string, int> { ["answer"] = 42 },
+        };
+
+        string toml = TomlSerializer.Serialize(model);
+        InterfaceDictionariesModel read = TomlSerializer.Deserialize<InterfaceDictionariesModel>(toml)!;
+
+        Assert.AreEqual("[Dict]\nhello = \"world\"\n\n[ReadOnlyDict]\nanswer = 42\n", toml);
+        CollectionAssert.AreEqual(model.Dict.ToArray(), read.Dict!.ToArray());
+        CollectionAssert.AreEqual(model.ReadOnlyDict.ToArray(), read.ReadOnlyDict!.ToArray());
+    }
+
+    /// <summary>
+    /// Verifies that a type derived from a dictionary is read as that type, as the document's root and as a member, so
+    /// that the comparer its constructor sets applies to the keys read.
+    /// </summary>
+    [TestMethod]
+    public void SerializeDeserialize_WhenDictionaryTypeIsDerived_ShouldKeepTypeAndComparer()
+    {
+        var map = new IgnoreCaseMap<string> { ["First"] = "one", ["second"] = "two" };
+
+        IgnoreCaseMap<string> root = TomlSerializer.Deserialize<IgnoreCaseMap<string>>(TomlSerializer.Serialize(map))!;
+        IgnoreCaseMap<string> member = TomlSerializer.Deserialize<DerivedDictionaryHostModel>(
+            TomlSerializer.Serialize(new DerivedDictionaryHostModel { Map = map }))!.Map!;
+
+        CollectionAssert.AreEqual(map.ToArray(), root.ToArray());
+        CollectionAssert.AreEqual(map.ToArray(), member.ToArray());
+        Assert.AreEqual("one", root["FIRST"]);
+        Assert.AreEqual("one", member["FIRST"]);
+    }
+
+    /// <summary>
+    /// A model with a member of each dictionary interface.
+    /// </summary>
+    private sealed class InterfaceDictionariesModel
+    {
+        /// <summary>Gets or sets the dictionary.</summary>
+        /// <value>The dictionary; <see langword="null" /> by default.</value>
+        public IDictionary<string, string>? Dict { get; set; }
+
+        /// <summary>Gets or sets the read-only dictionary.</summary>
+        /// <value>The dictionary; <see langword="null" /> by default.</value>
+        public IReadOnlyDictionary<string, int>? ReadOnlyDict { get; set; }
+    }
+
+    /// <summary>
+    /// A model with a member of a type derived from a dictionary.
+    /// </summary>
+    private sealed class DerivedDictionaryHostModel
+    {
+        /// <summary>Gets or sets the dictionary.</summary>
+        /// <value>The dictionary; <see langword="null" /> by default.</value>
+        public IgnoreCaseMap<string>? Map { get; set; }
+    }
+
+    /// <summary>
+    /// A dictionary whose constructor chooses a comparer that ignores case.
+    /// </summary>
+    /// <typeparam name="T">The type of the values.</typeparam>
+    private sealed class IgnoreCaseMap<T>
+        : Dictionary<string, T>
+    {
+        /// <summary>
+        /// Initializes a new instance of the <see cref="IgnoreCaseMap{T}" /> class.
+        /// </summary>
+        public IgnoreCaseMap()
+            : base(StringComparer.OrdinalIgnoreCase)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a member of a type derived from a dictionary is read from an inline table and written as a table.
+    /// </summary>
+    [TestMethod]
+    public void SerializeDeserialize_WhenMemberDerivesFromDictionary_ShouldRoundTrip()
+    {
+        ValueModel<FlagMap> model = TomlSerializer.Deserialize<ValueModel<FlagMap>>("Value = { 'X' = false, 'Y' = true }\n")!;
+
+        Assert.AreEqual(2, model.Value.Count);
+        Assert.IsFalse(model.Value["X"]);
+        Assert.IsTrue(model.Value["Y"]);
+        Assert.AreEqual("[Value]\nX = false\nY = true\n", TomlSerializer.Serialize(model));
+    }
+
+    /// <summary>
+    /// A dictionary type of its own, with no member but those it inherits.
+    /// </summary>
+    private sealed class FlagMap
+        : Dictionary<string, bool>
+    {
+    }
 }

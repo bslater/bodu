@@ -11,6 +11,21 @@ public ref partial struct Utf8TomlReader
     /// <summary>The number of bytes of a full date, <c>YYYY-MM-DD</c>.</summary>
     private const int FullDateLength = 10;
 
+    /// <summary>The offset of the month in a full date.</summary>
+    private const int MonthStart = 5;
+
+    /// <summary>The offset of the day in a full date.</summary>
+    private const int DayStart = 8;
+
+    /// <summary>The offset of the time in a date-time, after the date and the separator.</summary>
+    private const int TimeStart = FullDateLength + 1;
+
+    /// <summary>The offset of the minute in a time.</summary>
+    private const int MinuteStart = 3;
+
+    /// <summary>The offset of the second in a time.</summary>
+    private const int SecondStart = 6;
+
     /// <summary>The number of bytes of a time with seconds, <c>HH:MM:SS</c>.</summary>
     private const int FullTimeLength = 8;
 
@@ -83,6 +98,7 @@ public ref partial struct Utf8TomlReader
 
         if (!Eof && (Current == (byte)'Z' || Current == (byte)'z' || Current == (byte)'+' || Current == (byte)'-'))
         {
+            int offsetStart = _pos - _tokenStart;
             if (!TryReadTimeOffset(out TimeSpan offset))
                 return false;
 
@@ -93,7 +109,9 @@ public ref partial struct Utf8TomlReader
             }
             catch (ArgumentException)
             {
-                throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime);
+                // Either the offset is past fourteen hours, or the instant it gives is outside the calendar.
+                bool isOffsetOutOfRange = Math.Abs(offset.Ticks) > MaxOffsetMinutes * TimeSpan.TicksPerMinute;
+                throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime, isOffsetOutOfRange ? offsetStart : 0);
             }
 
             _tokenType = TomlTokenType.OffsetDateTime;
@@ -299,7 +317,7 @@ public ref partial struct Utf8TomlReader
         if (!TryReadPartialTime(out (int Hour, int Minute, int Second, long FractionTicks) time))
             return false;
 
-        _timeOnlyValue = MakeTime(time.Hour, time.Minute, time.Second, time.FractionTicks);
+        _timeOnlyValue = MakeTime(0, time.Hour, time.Minute, time.Second, time.FractionTicks);
         _tokenType = TomlTokenType.LocalTime;
         SetValueSpan(_tokenStart, _pos - _tokenStart);
         return true;
@@ -395,12 +413,13 @@ public ref partial struct Utf8TomlReader
         }
 
         bool negative = Current == (byte)'-';
+        int hoursStart = _pos - _tokenStart + 1;
         Advance();
         if (!TryReadDateDigits(2, out int hours) || !TryExpectDateByte((byte)':') || !TryReadDateDigits(2, out int minutes))
             return false;
 
         if (hours > 23 || minutes > 59)
-            throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime);
+            throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime, hours > 23 ? hoursStart : hoursStart + MinuteStart);
 
         offset = new TimeSpan(hours, minutes, 0);
         if (negative)
@@ -419,19 +438,14 @@ public ref partial struct Utf8TomlReader
     private bool TryReadDateDigits(int count, out int value)
     {
         value = 0;
-        if (_pos + count > _source.Length)
-        {
-            if (!_isFinalBlock)
-                return NeedMoreData();
-            throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime);
-        }
+        if (_pos + count > _source.Length && !_isFinalBlock)
+            return NeedMoreData();
 
-        for (int i = 0; i < count; i++)
+        for (int i = _pos; i < _pos + count; i++)
         {
-            byte b = _source[_pos + i];
-            if (!IsDigit(b))
-                throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime);
-            value = (value * 10) + (b - (byte)'0');
+            if (i >= _source.Length || !IsDigit(_source[i]))
+                throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime, i - _tokenStart);
+            value = (value * 10) + (_source[i] - (byte)'0');
         }
 
         _pos += count;
@@ -461,7 +475,7 @@ public ref partial struct Utf8TomlReader
     }
 
     /// <summary>
-    /// Builds a <see cref="DateOnly" /> from validated components.
+    /// Builds a <see cref="DateOnly" /> from the components of the date the value starts with.
     /// </summary>
     /// <param name="year">The year.</param>
     /// <param name="month">The month.</param>
@@ -469,38 +483,46 @@ public ref partial struct Utf8TomlReader
     /// <returns>The date.</returns>
     private readonly DateOnly MakeDate(int year, int month, int day)
     {
-        try
-        {
-            return new DateOnly(year, month, day);
-        }
-        catch (ArgumentOutOfRangeException)
-        {
-            throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime);
-        }
+        if (year == 0)
+            throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime, 0);
+        if (month is 0 or > 12)
+            throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime, MonthStart);
+        if (day == 0 || day > DateTime.DaysInMonth(year, month))
+            throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime, DayStart);
+
+        return new DateOnly(year, month, day);
     }
 
     /// <summary>
-    /// Builds a <see cref="TimeOnly" /> from validated components.
+    /// Builds a <see cref="TimeOnly" /> from its components.
     /// </summary>
+    /// <param name="start">The offset of the time in the value.</param>
     /// <param name="hour">The hour.</param>
     /// <param name="minute">The minute.</param>
     /// <param name="second">The second.</param>
     /// <param name="fractionTicks">The fractional-second ticks.</param>
     /// <returns>The time.</returns>
-    private readonly TimeOnly MakeTime(int hour, int minute, int second, long fractionTicks)
+    private readonly TimeOnly MakeTime(int start, int hour, int minute, int second, long fractionTicks)
     {
+        if (hour > 23)
+            throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime, start);
+        if (minute > 59)
+            throw ValueError(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime, start + MinuteStart);
+
         // Leap seconds (:60) cannot be represented by TimeOnly/DateTime; reject rather than silently clamp to :59.
-        if (second == 60)
-            throw Error(TomlResourceStrings.Format_Invalid_TomlLeapSecond);
-        if (hour > 23 || minute > 59 || second > 59)
-            throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime);
+        if (second > 59)
+        {
+            throw ValueError(
+                second == 60 ? TomlResourceStrings.Format_Invalid_TomlLeapSecond : TomlResourceStrings.Format_Invalid_TomlInvalidDateTime,
+                start + SecondStart);
+        }
 
         long ticks = (((hour * 3600L) + (minute * 60L) + second) * TicksPerSecond) + fractionTicks;
         return new TimeOnly(ticks);
     }
 
     /// <summary>
-    /// Builds a <see cref="DateTime" /> with <see cref="DateTimeKind.Unspecified" /> from validated components.
+    /// Builds a <see cref="DateTime" /> with <see cref="DateTimeKind.Unspecified" /> from the components of the value.
     /// </summary>
     /// <param name="year">The year.</param>
     /// <param name="month">The month.</param>
@@ -510,21 +532,6 @@ public ref partial struct Utf8TomlReader
     /// <param name="second">The second.</param>
     /// <param name="fractionTicks">The fractional-second ticks.</param>
     /// <returns>The date-time.</returns>
-    private readonly DateTime MakeDateTime(int year, int month, int day, int hour, int minute, int second, long fractionTicks)
-    {
-        // Leap seconds (:60) cannot be represented by TimeOnly/DateTime; reject rather than silently clamp to :59.
-        if (second == 60)
-            throw Error(TomlResourceStrings.Format_Invalid_TomlLeapSecond);
-        if (hour > 23 || minute > 59 || second > 59)
-            throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime);
-
-        try
-        {
-            return new DateTime(year, month, day, hour, minute, second, DateTimeKind.Unspecified).AddTicks(fractionTicks);
-        }
-        catch (ArgumentOutOfRangeException)
-        {
-            throw Error(TomlResourceStrings.Format_Invalid_TomlInvalidDateTime);
-        }
-    }
+    private readonly DateTime MakeDateTime(int year, int month, int day, int hour, int minute, int second, long fractionTicks) =>
+        MakeDate(year, month, day).ToDateTime(MakeTime(TimeStart, hour, minute, second, fractionTicks));
 }

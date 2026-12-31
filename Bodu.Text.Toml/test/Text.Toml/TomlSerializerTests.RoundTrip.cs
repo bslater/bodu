@@ -4,6 +4,7 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using Bodu.Test.Kat;
 using Bodu.Text.Serialization;
 using Bodu.Text.Toml.Document;
@@ -780,7 +781,8 @@ public partial class TomlSerializerTests
         decimal actual = TomlSerializer.Deserialize<ValueModel<decimal>>(text).Value;
 
         Assert.AreNotEqual(value, actual);
-        Assert.AreEqual((decimal)(double)value, actual);
+        // What is read back is every digit that was written, which are those of the binary64 value.
+        Assert.AreEqual(decimal.Parse(((double)value).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture), actual);
     }
 
     /// <summary>

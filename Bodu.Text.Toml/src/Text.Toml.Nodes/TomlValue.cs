@@ -42,28 +42,41 @@ public sealed class TomlValue
     /// <summary>The offset from UTC, in minutes, of an offset date-time value; zero for every other kind.</summary>
     private readonly short _offsetMinutes;
 
-    /// <summary>The text of a string value; <see langword="null" /> for every other kind.</summary>
-    private readonly string? _text;
-
     /// <summary>The payload of every kind but a string, held without boxing: the integer itself, the bits of a float, one or zero for a Boolean, the clock ticks of an offset date-time (its offset is <see cref="_offsetMinutes" />), the whole <see cref="DateTime" /> of a local date-time, kind and daylight-saving flag included, the day number of a local date, and the ticks of a local time.</summary>
     private readonly long _bits;
+
+    /// <summary>The text of a string value, or <see langword="null" /> for every other kind; or, once the value has been given or asked for comments, the <see cref="TomlComments" /> that hold them and the text. Few values have comments, and this keeps the others from growing by a field for them.</summary>
+    private object? _content;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TomlValue" /> class holding the supplied payload.
     /// </summary>
     /// <param name="kind">The scalar kind.</param>
-    /// <param name="text">The text of a string value; <see langword="null" /> for every other kind.</param>
+    /// <param name="content">
+    /// The text of a string value or <see langword="null" /> for every other kind, or the comments that hold it.
+    /// </param>
     /// <param name="bits">The payload of every kind but a string, as <see cref="_bits" /> describes it.</param>
     /// <param name="offsetMinutes">
     /// The offset of an offset date-time value, in minutes; zero for every other kind.
     /// </param>
-    private TomlValue(TomlValueKind kind, string? text, long bits, short offsetMinutes)
+    private TomlValue(TomlValueKind kind, object? content, long bits, short offsetMinutes)
     {
         _kind = kind;
-        _text = text;
+        _content = content;
         _bits = bits;
         _offsetMinutes = offsetMinutes;
     }
+
+    /// <inheritdoc />
+    private protected override TomlComments? Comments =>
+        _content as TomlComments;
+
+    /// <summary>
+    /// Gets the text of a string value.
+    /// </summary>
+    /// <value>The text.</value>
+    private string Text =>
+        _content is string text ? text : ((TomlComments)_content!).Text!;
 
     /// <summary>
     /// Gets the value of a float.
@@ -235,7 +248,7 @@ public sealed class TomlValue
                 return true;
 
             case TomlValueKind.String when typeof(T) == typeof(string):
-                value = (T)(object)_text!;
+                value = (T)(object)Text;
                 return true;
 
             case TomlValueKind.Boolean when typeof(T) == typeof(bool):
@@ -272,10 +285,98 @@ public sealed class TomlValue
     /// <inheritdoc />
     public override void WriteTo(Utf8TomlWriter writer)
     {
+        if (Comments is not { } comments)
+        {
+            WriteValue(writer);
+            return;
+        }
+
+        comments.WriteLeading(writer);
+        WriteValue(writer);
+        comments.WriteInline(writer);
+    }
+
+    /// <inheritdoc />
+    public override TomlNode DeepClone() =>
+        new TomlValue(_kind, Comments is { } comments ? comments.Clone() : _content, _bits, _offsetMinutes);
+
+    /// <inheritdoc />
+    public override string ToString() =>
+        _kind switch
+        {
+            TomlValueKind.String => Text,
+            TomlValueKind.Integer => _bits.ToString(CultureInfo.InvariantCulture),
+            TomlValueKind.Float => FloatValue.ToString(CultureInfo.InvariantCulture),
+            TomlValueKind.Boolean => _bits != 0 ? "true" : "false",
+            TomlValueKind.OffsetDateTime => OffsetDateTimeValue.ToString("o", CultureInfo.InvariantCulture),
+            TomlValueKind.LocalDateTime => LocalDateTimeValue.ToString("s", CultureInfo.InvariantCulture),
+            TomlValueKind.LocalDate => DateOnly.FromDayNumber((int)_bits).ToString("o", CultureInfo.InvariantCulture),
+            _ => new TimeOnly(_bits).ToString("o", CultureInfo.InvariantCulture),
+        };
+
+    /// <summary>
+    /// Determines whether this scalar value is structurally equal to another.
+    /// </summary>
+    /// <param name="other">The other scalar value.</param>
+    /// <returns>
+    /// <see langword="true" /> when both values share the same kind and an equal payload; otherwise
+    /// <see langword="false" />.
+    /// </returns>
+    /// <remarks>
+    /// Each kind compares as its CLR type's <see cref="object.Equals(object)" /> does: strings ordinally, a float equal
+    /// to itself when it is not a number, an offset date-time by its instant whatever its offset, and a local date-time
+    /// by its ticks whatever its kind.
+    /// </remarks>
+    internal bool ValueEquals(TomlValue other) =>
+        _kind == other._kind && _kind switch
+        {
+            TomlValueKind.String => string.Equals(Text, other.Text, StringComparison.Ordinal),
+            TomlValueKind.Float => FloatValue.Equals(other.FloatValue),
+            TomlValueKind.OffsetDateTime => OffsetDateTimeValue.Equals(other.OffsetDateTimeValue),
+            TomlValueKind.LocalDateTime => LocalDateTimeValue.Equals(other.LocalDateTimeValue),
+            _ => _bits == other._bits,
+        };
+
+    /// <summary>
+    /// Returns the converted integer when the stored integer is in the range of the requested type.
+    /// </summary>
+    /// <typeparam name="T">The requested type.</typeparam>
+    /// <param name="inRange">Whether the stored integer is in the range of <typeparamref name="T" />.</param>
+    /// <param name="converted">The stored integer converted, without a check, to <typeparamref name="T" />.</param>
+    /// <param name="value">
+    /// When this method returns <see langword="true" />, <paramref name="converted" />; otherwise the default value.
+    /// </param>
+    /// <returns><paramref name="inRange" />.</returns>
+    private static bool Fits<T>(bool inRange, T converted, out T value)
+    {
+        value = inRange ? converted : default!;
+        return inRange;
+    }
+
+    /// <inheritdoc />
+    private protected override TomlComments EnsureComments()
+    {
+        object? content = _content;
+        if (content is TomlComments comments)
+            return comments;
+
+        // The text moves into the object that takes its place, so a thread that reads the value finds it in either.
+        var created = new TomlComments { Text = (string?)content };
+        object? found = Interlocked.CompareExchange(ref _content, created, content);
+        return ReferenceEquals(found, content) ? created : (TomlComments)found!;
+    }
+
+    /// <summary>
+    /// Writes the value without its comments.
+    /// </summary>
+    /// <param name="writer">The destination writer.</param>
+    /// <exception cref="ArgumentException">Thrown when a string contains an unpaired surrogate.</exception>
+    private void WriteValue(Utf8TomlWriter writer)
+    {
         switch (_kind)
         {
             case TomlValueKind.String:
-                writer.WriteString(_text!);
+                writer.WriteString(Text);
                 break;
 
             case TomlValueKind.Integer:
@@ -308,63 +409,6 @@ public sealed class TomlValue
         }
     }
 
-    /// <inheritdoc />
-    public override TomlNode DeepClone() =>
-        new TomlValue(_kind, _text, _bits, _offsetMinutes);
-
-    /// <inheritdoc />
-    public override string ToString() =>
-        _kind switch
-        {
-            TomlValueKind.String => _text!,
-            TomlValueKind.Integer => _bits.ToString(CultureInfo.InvariantCulture),
-            TomlValueKind.Float => FloatValue.ToString(CultureInfo.InvariantCulture),
-            TomlValueKind.Boolean => _bits != 0 ? "true" : "false",
-            TomlValueKind.OffsetDateTime => OffsetDateTimeValue.ToString("o", CultureInfo.InvariantCulture),
-            TomlValueKind.LocalDateTime => LocalDateTimeValue.ToString("s", CultureInfo.InvariantCulture),
-            TomlValueKind.LocalDate => DateOnly.FromDayNumber((int)_bits).ToString("o", CultureInfo.InvariantCulture),
-            _ => new TimeOnly(_bits).ToString("o", CultureInfo.InvariantCulture),
-        };
-
-    /// <summary>
-    /// Determines whether this scalar value is structurally equal to another.
-    /// </summary>
-    /// <param name="other">The other scalar value.</param>
-    /// <returns>
-    /// <see langword="true" /> when both values share the same kind and an equal payload; otherwise
-    /// <see langword="false" />.
-    /// </returns>
-    /// <remarks>
-    /// Each kind compares as its CLR type's <see cref="object.Equals(object)" /> does: strings ordinally, a float equal
-    /// to itself when it is not a number, an offset date-time by its instant whatever its offset, and a local date-time
-    /// by its ticks whatever its kind.
-    /// </remarks>
-    internal bool ValueEquals(TomlValue other) =>
-        _kind == other._kind && _kind switch
-        {
-            TomlValueKind.String => string.Equals(_text, other._text, StringComparison.Ordinal),
-            TomlValueKind.Float => FloatValue.Equals(other.FloatValue),
-            TomlValueKind.OffsetDateTime => OffsetDateTimeValue.Equals(other.OffsetDateTimeValue),
-            TomlValueKind.LocalDateTime => LocalDateTimeValue.Equals(other.LocalDateTimeValue),
-            _ => _bits == other._bits,
-        };
-
-    /// <summary>
-    /// Returns the converted integer when the stored integer is in the range of the requested type.
-    /// </summary>
-    /// <typeparam name="T">The requested type.</typeparam>
-    /// <param name="inRange">Whether the stored integer is in the range of <typeparamref name="T" />.</param>
-    /// <param name="converted">The stored integer converted, without a check, to <typeparamref name="T" />.</param>
-    /// <param name="value">
-    /// When this method returns <see langword="true" />, <paramref name="converted" />; otherwise the default value.
-    /// </param>
-    /// <returns><paramref name="inRange" />.</returns>
-    private static bool Fits<T>(bool inRange, T converted, out T value)
-    {
-        value = inRange ? converted : default!;
-        return inRange;
-    }
-
     /// <summary>
     /// Returns the value boxed as the CLR type of its kind.
     /// </summary>
@@ -375,7 +419,7 @@ public sealed class TomlValue
     private object ToObject() =>
         _kind switch
         {
-            TomlValueKind.String => _text!,
+            TomlValueKind.String => Text,
             TomlValueKind.Integer => _bits,
             TomlValueKind.Float => FloatValue,
             TomlValueKind.Boolean => _bits != 0,

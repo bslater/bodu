@@ -36,6 +36,13 @@ namespace Bodu.Test;
 ///       included in regression runs.
 ///     </description>
 ///   </item>
+///   <item>
+///     <description>
+///       <see cref="Performance" /> - not a tier but a label on Regression tests that time a library's operations
+///       against a reference and limit what they allocate. Excluded from coverage runs; run alone by
+///       <c>performance.runsettings</c>.
+///     </description>
+///   </item>
 /// </list>
 /// <para>
 /// A test method that carries no category attribute is treated as part of the BVT tier - the default build run
@@ -62,4 +69,11 @@ public static class TestCategories
     /// from BVT; included in regression runs.
     /// </summary>
     public const string Stress = "Stress";
+
+    /// <summary>
+    /// Identifies tests that hold an operation to a <see cref="Performance.PerformanceBudget" />. Apply together with
+    /// <see cref="Regression" />, so that they run in CI and stay out of BVT; a coverage run, whose instrumentation
+    /// slows only the library, leaves them out, and <c>performance.runsettings</c> runs them alone.
+    /// </summary>
+    public const string Performance = "Performance";
 }
