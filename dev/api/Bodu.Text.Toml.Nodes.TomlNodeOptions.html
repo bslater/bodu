@@ -93,7 +93,7 @@
 
   <h1 id="Bodu_Text_Toml_Nodes_TomlNodeOptions" data-uid="Bodu.Text.Toml.Nodes.TomlNodeOptions" class="text-break" data-bodu-frameworks="net8.0 net10.0">
 TomlNodeOptions Struct
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/0f165ce41ee2ca18f12e28fb2eee6c6644a9a4aa/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNodeOptions.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/bbff70d677edf4da9f99f0d10124f6aeaf919ee5/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNodeOptions.cs"><i class="bi bi-code-slash"></i></a>
   </h1>
 <div id="bodu-framework-state" hidden data-bodu-framework-list="net10.0|.NET 10|net-10.0;net8.0|.NET 8|net-8.0"></div>
 
@@ -104,7 +104,7 @@ TomlNodeOptions Struct
   <dl><dt>Assembly</dt><dd>Bodu.Text.Toml.dll</dd></dl>
   <dl class="bodu-package"><dt>Package</dt><dd><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.Toml">Bodu.Text.Toml</a> <span class="bodu-package-version">1.4.0</span>
 </dd></dl>
-  <dl class="bodu-source"><dt>Source</dt><dd><a href="https://github.com/bslater/bodu/blob/0f165ce41ee2ca18f12e28fb2eee6c6644a9a4aa/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNodeOptions.cs">TomlNodeOptions.cs</a></dd></dl>
+  <dl class="bodu-source"><dt>Source</dt><dd><a href="https://github.com/bslater/bodu/blob/bbff70d677edf4da9f99f0d10124f6aeaf919ee5/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNodeOptions.cs">TomlNodeOptions.cs</a></dd></dl>
   </div>
 
   <div class="markdown summary"><p>Defines the customizations applied to a mutable TOML node tree.</p>
@@ -204,12 +204,68 @@ with table members in insertion order regardless of the configured comparison.</
 </h2>
 
 
+  <a id="Bodu_Text_Toml_Nodes_TomlNodeOptions_PreserveComments_" data-uid="Bodu.Text.Toml.Nodes.TomlNodeOptions.PreserveComments*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_Nodes_TomlNodeOptions_PreserveComments" data-uid="Bodu.Text.Toml.Nodes.TomlNodeOptions.PreserveComments">
+  PreserveComments
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/bbff70d677edf4da9f99f0d10124f6aeaf919ee5/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNodeOptions.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets or sets a value indicating whether a parse keeps the document's comments with the nodes they belong to.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool PreserveComments { readonly get; set; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> to keep comments; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>, the default, to drop them.</p>
+</dd>
+  </dl>
+
+
+
+
+  <h4 class="section" id="Bodu_Text_Toml_Nodes_TomlNodeOptions_PreserveComments_remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>
+A comment at the end of a line becomes the <a class="xref" href="Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_InlineComment">InlineComment</a> of the value or table on the
+line. Comments on lines of their own become the <a class="xref" href="Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_LeadingComments">LeadingComments</a> of what follows them, or
+the <a class="xref" href="Bodu.Text.Toml.Nodes.TomlObject.html#Bodu_Text_Toml_Nodes_TomlObject_TrailingComments">TrailingComments</a> of the table or the <a class="xref" href="Bodu.Text.Toml.Nodes.TomlArray.html#Bodu_Text_Toml_Nodes_TomlArray_TrailingComments">TrailingComments</a> of
+the array that ends after them.
+</p>
+<p>
+A blank line decides between two sections. Comments directly below a section's last line, with a blank line
+after them, are at the end of its table, as a setting that is commented out is. Comments with a blank line on
+both sides are at the end of the array of tables, or of the table that has sub-tables, whose last section they
+follow. Any others belong to the next header's table, and so do all of them when that table is inside the one
+before it. Comments at the top of the document with a blank line after them are the root table's own.
+</p>
+<p>
+The option affects <a class="xref" href="Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_Parse_System_ReadOnlySpan_System_Byte__Bodu_Text_Toml_Nodes_TomlNodeOptions_">Parse(ReadOnlySpan&lt;byte&gt;, TomlNodeOptions)</a> alone. A node writes the
+comments it has whichever options it was created with.
+</p>
+</div>
+
+
+
+  </section>
+
+
   <a id="Bodu_Text_Toml_Nodes_TomlNodeOptions_PropertyNameCaseInsensitive_" data-uid="Bodu.Text.Toml.Nodes.TomlNodeOptions.PropertyNameCaseInsensitive*"></a>
 
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNodeOptions_PropertyNameCaseInsensitive" data-uid="Bodu.Text.Toml.Nodes.TomlNodeOptions.PropertyNameCaseInsensitive">
   PropertyNameCaseInsensitive
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/0f165ce41ee2ca18f12e28fb2eee6c6644a9a4aa/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNodeOptions.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/bbff70d677edf4da9f99f0d10124f6aeaf919ee5/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNodeOptions.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -247,6 +303,47 @@ positioned where the second of the two keys starts, rather than keep only one of
   </section>
 
 
+  <a id="Bodu_Text_Toml_Nodes_TomlNodeOptions_SpecVersion_" data-uid="Bodu.Text.Toml.Nodes.TomlNodeOptions.SpecVersion*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_Nodes_TomlNodeOptions_SpecVersion" data-uid="Bodu.Text.Toml.Nodes.TomlNodeOptions.SpecVersion">
+  SpecVersion
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/bbff70d677edf4da9f99f0d10124f6aeaf919ee5/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNodeOptions.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets or sets the version of the TOML specification a parse enforces.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TomlSpecVersion SpecVersion { readonly get; set; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="Bodu.Text.Toml.TomlSpecVersion.html">TomlSpecVersion</a></dt>
+    <dd><p>The specification version; the default is <a class="xref" href="Bodu.Text.Toml.TomlSpecVersion.html#Bodu_Text_Toml_TomlSpecVersion_V1_0">V1_0</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+  <h4 class="section" id="Bodu_Text_Toml_Nodes_TomlNodeOptions_SpecVersion_remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>The option affects <a class="xref" href="Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_Parse_System_ReadOnlySpan_System_Byte__Bodu_Text_Toml_Nodes_TomlNodeOptions_">Parse(ReadOnlySpan&lt;byte&gt;, TomlNodeOptions)</a> alone. What a node writes
+is valid under every version.</p>
+</div>
+
+
+
+  </section>
+
+
   <h2 id="appliesto" class="bodu-applies-to-heading">Applies to</h2>
   <table class="table bodu-applies-to" data-bodu-frameworks="net8.0 net10.0">
     <thead>
@@ -274,7 +371,7 @@ positioned where the second of the two keys starts, rather than keep only one of
     <footer class="border-top text-secondary">
       <div class="container-xxl">
         <div class="flex-fill">
-          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 0f165ce · Built: 2026-12-14 (UTC)</span>
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: bbff70d · Built: 2026-12-31 (UTC)</span>
         </div>
       </div>
     </footer>

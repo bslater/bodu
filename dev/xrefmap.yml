@@ -149823,6 +149823,18 @@ references:
   commentId: Overload:Bodu.Text.Toml.Nodes.TomlArray.ToString
   fullName: Bodu.Text.Toml.Nodes.TomlArray.ToString
   nameWithType: TomlArray.ToString
+- uid: Bodu.Text.Toml.Nodes.TomlArray.TrailingComments
+  name: TrailingComments
+  href: api/Bodu.Text.Toml.Nodes.TomlArray.html#Bodu_Text_Toml_Nodes_TomlArray_TrailingComments
+  commentId: P:Bodu.Text.Toml.Nodes.TomlArray.TrailingComments
+  fullName: Bodu.Text.Toml.Nodes.TomlArray.TrailingComments
+  nameWithType: TomlArray.TrailingComments
+- uid: Bodu.Text.Toml.Nodes.TomlArray.TrailingComments*
+  name: TrailingComments
+  href: api/Bodu.Text.Toml.Nodes.TomlArray.html#Bodu_Text_Toml_Nodes_TomlArray_TrailingComments_
+  commentId: Overload:Bodu.Text.Toml.Nodes.TomlArray.TrailingComments
+  fullName: Bodu.Text.Toml.Nodes.TomlArray.TrailingComments
+  nameWithType: TomlArray.TrailingComments
 - uid: Bodu.Text.Toml.Nodes.TomlArray.WriteTo(Bodu.Text.Toml.Writer.Utf8TomlWriter)
   name: WriteTo(Utf8TomlWriter)
   href: api/Bodu.Text.Toml.Nodes.TomlArray.html#Bodu_Text_Toml_Nodes_TomlArray_WriteTo_Bodu_Text_Toml_Writer_Utf8TomlWriter_
@@ -149931,6 +149943,18 @@ references:
   fullName.vb: Bodu.Text.Toml.Nodes.TomlNode.GetValue(Of T)()
   nameWithType: TomlNode.GetValue<T>()
   nameWithType.vb: TomlNode.GetValue(Of T)()
+- uid: Bodu.Text.Toml.Nodes.TomlNode.InlineComment
+  name: InlineComment
+  href: api/Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_InlineComment
+  commentId: P:Bodu.Text.Toml.Nodes.TomlNode.InlineComment
+  fullName: Bodu.Text.Toml.Nodes.TomlNode.InlineComment
+  nameWithType: TomlNode.InlineComment
+- uid: Bodu.Text.Toml.Nodes.TomlNode.InlineComment*
+  name: InlineComment
+  href: api/Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_InlineComment_
+  commentId: Overload:Bodu.Text.Toml.Nodes.TomlNode.InlineComment
+  fullName: Bodu.Text.Toml.Nodes.TomlNode.InlineComment
+  nameWithType: TomlNode.InlineComment
 - uid: Bodu.Text.Toml.Nodes.TomlNode.Item(System.Int32)
   name: this[int]
   href: api/Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_Item_System_Int32_
@@ -149958,6 +149982,18 @@ references:
   fullName.vb: Bodu.Text.Toml.Nodes.TomlNode.this[]
   nameWithType: TomlNode.this
   nameWithType.vb: TomlNode.this[]
+- uid: Bodu.Text.Toml.Nodes.TomlNode.LeadingComments
+  name: LeadingComments
+  href: api/Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_LeadingComments
+  commentId: P:Bodu.Text.Toml.Nodes.TomlNode.LeadingComments
+  fullName: Bodu.Text.Toml.Nodes.TomlNode.LeadingComments
+  nameWithType: TomlNode.LeadingComments
+- uid: Bodu.Text.Toml.Nodes.TomlNode.LeadingComments*
+  name: LeadingComments
+  href: api/Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_LeadingComments_
+  commentId: Overload:Bodu.Text.Toml.Nodes.TomlNode.LeadingComments
+  fullName: Bodu.Text.Toml.Nodes.TomlNode.LeadingComments
+  nameWithType: TomlNode.LeadingComments
 - uid: Bodu.Text.Toml.Nodes.TomlNode.Parent
   name: Parent
   href: api/Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_Parent
@@ -150024,6 +150060,12 @@ references:
   commentId: M:Bodu.Text.Toml.Nodes.TomlNode.ToUtf8Bytes
   fullName: Bodu.Text.Toml.Nodes.TomlNode.ToUtf8Bytes()
   nameWithType: TomlNode.ToUtf8Bytes()
+- uid: Bodu.Text.Toml.Nodes.TomlNode.ToUtf8Bytes(Bodu.Text.Toml.Writer.TomlWriterOptions)
+  name: ToUtf8Bytes(TomlWriterOptions)
+  href: api/Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_ToUtf8Bytes_Bodu_Text_Toml_Writer_TomlWriterOptions_
+  commentId: M:Bodu.Text.Toml.Nodes.TomlNode.ToUtf8Bytes(Bodu.Text.Toml.Writer.TomlWriterOptions)
+  fullName: Bodu.Text.Toml.Nodes.TomlNode.ToUtf8Bytes(Bodu.Text.Toml.Writer.TomlWriterOptions)
+  nameWithType: TomlNode.ToUtf8Bytes(TomlWriterOptions)
 - uid: Bodu.Text.Toml.Nodes.TomlNode.ToUtf8Bytes*
   name: ToUtf8Bytes
   href: api/Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_ToUtf8Bytes_
@@ -150230,6 +150272,18 @@ references:
   commentId: T:Bodu.Text.Toml.Nodes.TomlNodeOptions
   fullName: Bodu.Text.Toml.Nodes.TomlNodeOptions
   nameWithType: TomlNodeOptions
+- uid: Bodu.Text.Toml.Nodes.TomlNodeOptions.PreserveComments
+  name: PreserveComments
+  href: api/Bodu.Text.Toml.Nodes.TomlNodeOptions.html#Bodu_Text_Toml_Nodes_TomlNodeOptions_PreserveComments
+  commentId: P:Bodu.Text.Toml.Nodes.TomlNodeOptions.PreserveComments
+  fullName: Bodu.Text.Toml.Nodes.TomlNodeOptions.PreserveComments
+  nameWithType: TomlNodeOptions.PreserveComments
+- uid: Bodu.Text.Toml.Nodes.TomlNodeOptions.PreserveComments*
+  name: PreserveComments
+  href: api/Bodu.Text.Toml.Nodes.TomlNodeOptions.html#Bodu_Text_Toml_Nodes_TomlNodeOptions_PreserveComments_
+  commentId: Overload:Bodu.Text.Toml.Nodes.TomlNodeOptions.PreserveComments
+  fullName: Bodu.Text.Toml.Nodes.TomlNodeOptions.PreserveComments
+  nameWithType: TomlNodeOptions.PreserveComments
 - uid: Bodu.Text.Toml.Nodes.TomlNodeOptions.PropertyNameCaseInsensitive
   name: PropertyNameCaseInsensitive
   href: api/Bodu.Text.Toml.Nodes.TomlNodeOptions.html#Bodu_Text_Toml_Nodes_TomlNodeOptions_PropertyNameCaseInsensitive
@@ -150242,6 +150296,18 @@ references:
   commentId: Overload:Bodu.Text.Toml.Nodes.TomlNodeOptions.PropertyNameCaseInsensitive
   fullName: Bodu.Text.Toml.Nodes.TomlNodeOptions.PropertyNameCaseInsensitive
   nameWithType: TomlNodeOptions.PropertyNameCaseInsensitive
+- uid: Bodu.Text.Toml.Nodes.TomlNodeOptions.SpecVersion
+  name: SpecVersion
+  href: api/Bodu.Text.Toml.Nodes.TomlNodeOptions.html#Bodu_Text_Toml_Nodes_TomlNodeOptions_SpecVersion
+  commentId: P:Bodu.Text.Toml.Nodes.TomlNodeOptions.SpecVersion
+  fullName: Bodu.Text.Toml.Nodes.TomlNodeOptions.SpecVersion
+  nameWithType: TomlNodeOptions.SpecVersion
+- uid: Bodu.Text.Toml.Nodes.TomlNodeOptions.SpecVersion*
+  name: SpecVersion
+  href: api/Bodu.Text.Toml.Nodes.TomlNodeOptions.html#Bodu_Text_Toml_Nodes_TomlNodeOptions_SpecVersion_
+  commentId: Overload:Bodu.Text.Toml.Nodes.TomlNodeOptions.SpecVersion
+  fullName: Bodu.Text.Toml.Nodes.TomlNodeOptions.SpecVersion
+  nameWithType: TomlNodeOptions.SpecVersion
 - uid: Bodu.Text.Toml.Nodes.TomlObject
   name: TomlObject
   href: api/Bodu.Text.Toml.Nodes.TomlObject.html
@@ -150506,6 +150572,18 @@ references:
   commentId: Overload:Bodu.Text.Toml.Nodes.TomlObject.ToString
   fullName: Bodu.Text.Toml.Nodes.TomlObject.ToString
   nameWithType: TomlObject.ToString
+- uid: Bodu.Text.Toml.Nodes.TomlObject.TrailingComments
+  name: TrailingComments
+  href: api/Bodu.Text.Toml.Nodes.TomlObject.html#Bodu_Text_Toml_Nodes_TomlObject_TrailingComments
+  commentId: P:Bodu.Text.Toml.Nodes.TomlObject.TrailingComments
+  fullName: Bodu.Text.Toml.Nodes.TomlObject.TrailingComments
+  nameWithType: TomlObject.TrailingComments
+- uid: Bodu.Text.Toml.Nodes.TomlObject.TrailingComments*
+  name: TrailingComments
+  href: api/Bodu.Text.Toml.Nodes.TomlObject.html#Bodu_Text_Toml_Nodes_TomlObject_TrailingComments_
+  commentId: Overload:Bodu.Text.Toml.Nodes.TomlObject.TrailingComments
+  fullName: Bodu.Text.Toml.Nodes.TomlObject.TrailingComments
+  nameWithType: TomlObject.TrailingComments
 - uid: Bodu.Text.Toml.Nodes.TomlObject.TryGetPropertyValue(System.String,Bodu.Text.Toml.Nodes.TomlNode@)
   name: TryGetPropertyValue(string, out TomlNode?)
   href: api/Bodu.Text.Toml.Nodes.TomlObject.html#Bodu_Text_Toml_Nodes_TomlObject_TryGetPropertyValue_System_String_Bodu_Text_Toml_Nodes_TomlNode__
@@ -151957,6 +152035,66 @@ references:
   fullName.vb: Bodu.Text.Toml.Serialization.TomlStringEnumConverter(Of TEnum).CreateConverter
   nameWithType: TomlStringEnumConverter<TEnum>.CreateConverter
   nameWithType.vb: TomlStringEnumConverter(Of TEnum).CreateConverter
+- uid: Bodu.Text.Toml.Serialization.TomlStyleAttribute
+  name: TomlStyleAttribute
+  href: api/Bodu.Text.Toml.Serialization.TomlStyleAttribute.html
+  commentId: T:Bodu.Text.Toml.Serialization.TomlStyleAttribute
+  fullName: Bodu.Text.Toml.Serialization.TomlStyleAttribute
+  nameWithType: TomlStyleAttribute
+- uid: Bodu.Text.Toml.Serialization.TomlStyleAttribute.#ctor
+  name: TomlStyleAttribute()
+  href: api/Bodu.Text.Toml.Serialization.TomlStyleAttribute.html#Bodu_Text_Toml_Serialization_TomlStyleAttribute__ctor
+  commentId: M:Bodu.Text.Toml.Serialization.TomlStyleAttribute.#ctor
+  name.vb: New()
+  fullName: Bodu.Text.Toml.Serialization.TomlStyleAttribute.TomlStyleAttribute()
+  fullName.vb: Bodu.Text.Toml.Serialization.TomlStyleAttribute.New()
+  nameWithType: TomlStyleAttribute.TomlStyleAttribute()
+  nameWithType.vb: TomlStyleAttribute.New()
+- uid: Bodu.Text.Toml.Serialization.TomlStyleAttribute.#ctor*
+  name: TomlStyleAttribute
+  href: api/Bodu.Text.Toml.Serialization.TomlStyleAttribute.html#Bodu_Text_Toml_Serialization_TomlStyleAttribute__ctor_
+  commentId: Overload:Bodu.Text.Toml.Serialization.TomlStyleAttribute.#ctor
+  name.vb: New
+  fullName: Bodu.Text.Toml.Serialization.TomlStyleAttribute.TomlStyleAttribute
+  fullName.vb: Bodu.Text.Toml.Serialization.TomlStyleAttribute.New
+  nameWithType: TomlStyleAttribute.TomlStyleAttribute
+  nameWithType.vb: TomlStyleAttribute.New
+- uid: Bodu.Text.Toml.Serialization.TomlStyleAttribute.Inline
+  name: Inline
+  href: api/Bodu.Text.Toml.Serialization.TomlStyleAttribute.html#Bodu_Text_Toml_Serialization_TomlStyleAttribute_Inline
+  commentId: P:Bodu.Text.Toml.Serialization.TomlStyleAttribute.Inline
+  fullName: Bodu.Text.Toml.Serialization.TomlStyleAttribute.Inline
+  nameWithType: TomlStyleAttribute.Inline
+- uid: Bodu.Text.Toml.Serialization.TomlStyleAttribute.Inline*
+  name: Inline
+  href: api/Bodu.Text.Toml.Serialization.TomlStyleAttribute.html#Bodu_Text_Toml_Serialization_TomlStyleAttribute_Inline_
+  commentId: Overload:Bodu.Text.Toml.Serialization.TomlStyleAttribute.Inline
+  fullName: Bodu.Text.Toml.Serialization.TomlStyleAttribute.Inline
+  nameWithType: TomlStyleAttribute.Inline
+- uid: Bodu.Text.Toml.Serialization.TomlStyleAttribute.IntegerFormat
+  name: IntegerFormat
+  href: api/Bodu.Text.Toml.Serialization.TomlStyleAttribute.html#Bodu_Text_Toml_Serialization_TomlStyleAttribute_IntegerFormat
+  commentId: P:Bodu.Text.Toml.Serialization.TomlStyleAttribute.IntegerFormat
+  fullName: Bodu.Text.Toml.Serialization.TomlStyleAttribute.IntegerFormat
+  nameWithType: TomlStyleAttribute.IntegerFormat
+- uid: Bodu.Text.Toml.Serialization.TomlStyleAttribute.IntegerFormat*
+  name: IntegerFormat
+  href: api/Bodu.Text.Toml.Serialization.TomlStyleAttribute.html#Bodu_Text_Toml_Serialization_TomlStyleAttribute_IntegerFormat_
+  commentId: Overload:Bodu.Text.Toml.Serialization.TomlStyleAttribute.IntegerFormat
+  fullName: Bodu.Text.Toml.Serialization.TomlStyleAttribute.IntegerFormat
+  nameWithType: TomlStyleAttribute.IntegerFormat
+- uid: Bodu.Text.Toml.Serialization.TomlStyleAttribute.StringStyle
+  name: StringStyle
+  href: api/Bodu.Text.Toml.Serialization.TomlStyleAttribute.html#Bodu_Text_Toml_Serialization_TomlStyleAttribute_StringStyle
+  commentId: P:Bodu.Text.Toml.Serialization.TomlStyleAttribute.StringStyle
+  fullName: Bodu.Text.Toml.Serialization.TomlStyleAttribute.StringStyle
+  nameWithType: TomlStyleAttribute.StringStyle
+- uid: Bodu.Text.Toml.Serialization.TomlStyleAttribute.StringStyle*
+  name: StringStyle
+  href: api/Bodu.Text.Toml.Serialization.TomlStyleAttribute.html#Bodu_Text_Toml_Serialization_TomlStyleAttribute_StringStyle_
+  commentId: Overload:Bodu.Text.Toml.Serialization.TomlStyleAttribute.StringStyle
+  fullName: Bodu.Text.Toml.Serialization.TomlStyleAttribute.StringStyle
+  nameWithType: TomlStyleAttribute.StringStyle
 - uid: Bodu.Text.Toml.TomlByteArrayHandling
   name: TomlByteArrayHandling
   href: api/Bodu.Text.Toml.TomlByteArrayHandling.html
@@ -152080,6 +152218,216 @@ references:
   commentId: Overload:Bodu.Text.Toml.TomlFormatException.Offset
   fullName: Bodu.Text.Toml.TomlFormatException.Offset
   nameWithType: TomlFormatException.Offset
+- uid: Bodu.Text.Toml.TomlIntegerFormat
+  name: TomlIntegerFormat
+  href: api/Bodu.Text.Toml.TomlIntegerFormat.html
+  commentId: T:Bodu.Text.Toml.TomlIntegerFormat
+  fullName: Bodu.Text.Toml.TomlIntegerFormat
+  nameWithType: TomlIntegerFormat
+- uid: Bodu.Text.Toml.TomlIntegerFormat.Binary
+  name: Binary
+  href: api/Bodu.Text.Toml.TomlIntegerFormat.html#Bodu_Text_Toml_TomlIntegerFormat_Binary
+  commentId: F:Bodu.Text.Toml.TomlIntegerFormat.Binary
+  fullName: Bodu.Text.Toml.TomlIntegerFormat.Binary
+  nameWithType: TomlIntegerFormat.Binary
+- uid: Bodu.Text.Toml.TomlIntegerFormat.Decimal
+  name: Decimal
+  href: api/Bodu.Text.Toml.TomlIntegerFormat.html#Bodu_Text_Toml_TomlIntegerFormat_Decimal
+  commentId: F:Bodu.Text.Toml.TomlIntegerFormat.Decimal
+  fullName: Bodu.Text.Toml.TomlIntegerFormat.Decimal
+  nameWithType: TomlIntegerFormat.Decimal
+- uid: Bodu.Text.Toml.TomlIntegerFormat.Hexadecimal
+  name: Hexadecimal
+  href: api/Bodu.Text.Toml.TomlIntegerFormat.html#Bodu_Text_Toml_TomlIntegerFormat_Hexadecimal
+  commentId: F:Bodu.Text.Toml.TomlIntegerFormat.Hexadecimal
+  fullName: Bodu.Text.Toml.TomlIntegerFormat.Hexadecimal
+  nameWithType: TomlIntegerFormat.Hexadecimal
+- uid: Bodu.Text.Toml.TomlIntegerFormat.Octal
+  name: Octal
+  href: api/Bodu.Text.Toml.TomlIntegerFormat.html#Bodu_Text_Toml_TomlIntegerFormat_Octal
+  commentId: F:Bodu.Text.Toml.TomlIntegerFormat.Octal
+  fullName: Bodu.Text.Toml.TomlIntegerFormat.Octal
+  nameWithType: TomlIntegerFormat.Octal
+- uid: Bodu.Text.Toml.TomlLayout
+  name: TomlLayout
+  href: api/Bodu.Text.Toml.TomlLayout.html
+  commentId: T:Bodu.Text.Toml.TomlLayout
+  fullName: Bodu.Text.Toml.TomlLayout
+  nameWithType: TomlLayout
+- uid: Bodu.Text.Toml.TomlLayout.#ctor
+  name: TomlLayout()
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout__ctor
+  commentId: M:Bodu.Text.Toml.TomlLayout.#ctor
+  name.vb: New()
+  fullName: Bodu.Text.Toml.TomlLayout.TomlLayout()
+  fullName.vb: Bodu.Text.Toml.TomlLayout.New()
+  nameWithType: TomlLayout.TomlLayout()
+  nameWithType.vb: TomlLayout.New()
+- uid: Bodu.Text.Toml.TomlLayout.#ctor*
+  name: TomlLayout
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout__ctor_
+  commentId: Overload:Bodu.Text.Toml.TomlLayout.#ctor
+  name.vb: New
+  fullName: Bodu.Text.Toml.TomlLayout.TomlLayout
+  fullName.vb: Bodu.Text.Toml.TomlLayout.New
+  nameWithType: TomlLayout.TomlLayout
+  nameWithType.vb: TomlLayout.New
+- uid: Bodu.Text.Toml.TomlLayout.Equals(Bodu.Text.Toml.TomlLayout)
+  name: Equals(TomlLayout?)
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_Equals_Bodu_Text_Toml_TomlLayout_
+  commentId: M:Bodu.Text.Toml.TomlLayout.Equals(Bodu.Text.Toml.TomlLayout)
+  name.vb: Equals(TomlLayout)
+  fullName: Bodu.Text.Toml.TomlLayout.Equals(Bodu.Text.Toml.TomlLayout?)
+  fullName.vb: Bodu.Text.Toml.TomlLayout.Equals(Bodu.Text.Toml.TomlLayout)
+  nameWithType: TomlLayout.Equals(TomlLayout?)
+  nameWithType.vb: TomlLayout.Equals(TomlLayout)
+- uid: Bodu.Text.Toml.TomlLayout.Equals(System.Object)
+  name: Equals(object?)
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_Equals_System_Object_
+  commentId: M:Bodu.Text.Toml.TomlLayout.Equals(System.Object)
+  name.vb: Equals(Object)
+  fullName: Bodu.Text.Toml.TomlLayout.Equals(object?)
+  fullName.vb: Bodu.Text.Toml.TomlLayout.Equals(Object)
+  nameWithType: TomlLayout.Equals(object?)
+  nameWithType.vb: TomlLayout.Equals(Object)
+- uid: Bodu.Text.Toml.TomlLayout.Equals*
+  name: Equals
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_Equals_
+  commentId: Overload:Bodu.Text.Toml.TomlLayout.Equals
+  fullName: Bodu.Text.Toml.TomlLayout.Equals
+  nameWithType: TomlLayout.Equals
+- uid: Bodu.Text.Toml.TomlLayout.GetHashCode
+  name: GetHashCode()
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_GetHashCode
+  commentId: M:Bodu.Text.Toml.TomlLayout.GetHashCode
+  fullName: Bodu.Text.Toml.TomlLayout.GetHashCode()
+  nameWithType: TomlLayout.GetHashCode()
+- uid: Bodu.Text.Toml.TomlLayout.GetHashCode*
+  name: GetHashCode
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_GetHashCode_
+  commentId: Overload:Bodu.Text.Toml.TomlLayout.GetHashCode
+  fullName: Bodu.Text.Toml.TomlLayout.GetHashCode
+  nameWithType: TomlLayout.GetHashCode
+- uid: Bodu.Text.Toml.TomlLayout.IndentSize
+  name: IndentSize
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_IndentSize
+  commentId: P:Bodu.Text.Toml.TomlLayout.IndentSize
+  fullName: Bodu.Text.Toml.TomlLayout.IndentSize
+  nameWithType: TomlLayout.IndentSize
+- uid: Bodu.Text.Toml.TomlLayout.IndentSize*
+  name: IndentSize
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_IndentSize_
+  commentId: Overload:Bodu.Text.Toml.TomlLayout.IndentSize
+  fullName: Bodu.Text.Toml.TomlLayout.IndentSize
+  nameWithType: TomlLayout.IndentSize
+- uid: Bodu.Text.Toml.TomlLayout.LiteralStrings
+  name: LiteralStrings
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_LiteralStrings
+  commentId: P:Bodu.Text.Toml.TomlLayout.LiteralStrings
+  fullName: Bodu.Text.Toml.TomlLayout.LiteralStrings
+  nameWithType: TomlLayout.LiteralStrings
+- uid: Bodu.Text.Toml.TomlLayout.LiteralStrings*
+  name: LiteralStrings
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_LiteralStrings_
+  commentId: Overload:Bodu.Text.Toml.TomlLayout.LiteralStrings
+  fullName: Bodu.Text.Toml.TomlLayout.LiteralStrings
+  nameWithType: TomlLayout.LiteralStrings
+- uid: Bodu.Text.Toml.TomlLayout.MaxArrayWidth
+  name: MaxArrayWidth
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_MaxArrayWidth
+  commentId: P:Bodu.Text.Toml.TomlLayout.MaxArrayWidth
+  fullName: Bodu.Text.Toml.TomlLayout.MaxArrayWidth
+  nameWithType: TomlLayout.MaxArrayWidth
+- uid: Bodu.Text.Toml.TomlLayout.MaxArrayWidth*
+  name: MaxArrayWidth
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_MaxArrayWidth_
+  commentId: Overload:Bodu.Text.Toml.TomlLayout.MaxArrayWidth
+  fullName: Bodu.Text.Toml.TomlLayout.MaxArrayWidth
+  nameWithType: TomlLayout.MaxArrayWidth
+- uid: Bodu.Text.Toml.TomlLayout.MaxInlineTableWidth
+  name: MaxInlineTableWidth
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_MaxInlineTableWidth
+  commentId: P:Bodu.Text.Toml.TomlLayout.MaxInlineTableWidth
+  fullName: Bodu.Text.Toml.TomlLayout.MaxInlineTableWidth
+  nameWithType: TomlLayout.MaxInlineTableWidth
+- uid: Bodu.Text.Toml.TomlLayout.MaxInlineTableWidth*
+  name: MaxInlineTableWidth
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_MaxInlineTableWidth_
+  commentId: Overload:Bodu.Text.Toml.TomlLayout.MaxInlineTableWidth
+  fullName: Bodu.Text.Toml.TomlLayout.MaxInlineTableWidth
+  nameWithType: TomlLayout.MaxInlineTableWidth
+- uid: Bodu.Text.Toml.TomlLayout.MultiLineStrings
+  name: MultiLineStrings
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_MultiLineStrings
+  commentId: P:Bodu.Text.Toml.TomlLayout.MultiLineStrings
+  fullName: Bodu.Text.Toml.TomlLayout.MultiLineStrings
+  nameWithType: TomlLayout.MultiLineStrings
+- uid: Bodu.Text.Toml.TomlLayout.MultiLineStrings*
+  name: MultiLineStrings
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_MultiLineStrings_
+  commentId: Overload:Bodu.Text.Toml.TomlLayout.MultiLineStrings
+  fullName: Bodu.Text.Toml.TomlLayout.MultiLineStrings
+  nameWithType: TomlLayout.MultiLineStrings
+- uid: Bodu.Text.Toml.TomlLayout.NewLine
+  name: NewLine
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_NewLine
+  commentId: P:Bodu.Text.Toml.TomlLayout.NewLine
+  fullName: Bodu.Text.Toml.TomlLayout.NewLine
+  nameWithType: TomlLayout.NewLine
+- uid: Bodu.Text.Toml.TomlLayout.NewLine*
+  name: NewLine
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_NewLine_
+  commentId: Overload:Bodu.Text.Toml.TomlLayout.NewLine
+  fullName: Bodu.Text.Toml.TomlLayout.NewLine
+  nameWithType: TomlLayout.NewLine
+- uid: Bodu.Text.Toml.TomlLayout.ToString
+  name: ToString()
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_ToString
+  commentId: M:Bodu.Text.Toml.TomlLayout.ToString
+  fullName: Bodu.Text.Toml.TomlLayout.ToString()
+  nameWithType: TomlLayout.ToString()
+- uid: Bodu.Text.Toml.TomlLayout.ToString*
+  name: ToString
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_ToString_
+  commentId: Overload:Bodu.Text.Toml.TomlLayout.ToString
+  fullName: Bodu.Text.Toml.TomlLayout.ToString
+  nameWithType: TomlLayout.ToString
+- uid: Bodu.Text.Toml.TomlLayout.op_Equality(Bodu.Text.Toml.TomlLayout,Bodu.Text.Toml.TomlLayout)
+  name: operator ==(TomlLayout?, TomlLayout?)
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_op_Equality_Bodu_Text_Toml_TomlLayout_Bodu_Text_Toml_TomlLayout_
+  commentId: M:Bodu.Text.Toml.TomlLayout.op_Equality(Bodu.Text.Toml.TomlLayout,Bodu.Text.Toml.TomlLayout)
+  name.vb: =(TomlLayout, TomlLayout)
+  fullName: Bodu.Text.Toml.TomlLayout.operator ==(Bodu.Text.Toml.TomlLayout?, Bodu.Text.Toml.TomlLayout?)
+  fullName.vb: Bodu.Text.Toml.TomlLayout.=(Bodu.Text.Toml.TomlLayout, Bodu.Text.Toml.TomlLayout)
+  nameWithType: TomlLayout.operator ==(TomlLayout?, TomlLayout?)
+  nameWithType.vb: TomlLayout.=(TomlLayout, TomlLayout)
+- uid: Bodu.Text.Toml.TomlLayout.op_Equality*
+  name: operator ==
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_op_Equality_
+  commentId: Overload:Bodu.Text.Toml.TomlLayout.op_Equality
+  name.vb: =
+  fullName: Bodu.Text.Toml.TomlLayout.operator ==
+  fullName.vb: Bodu.Text.Toml.TomlLayout.=
+  nameWithType: TomlLayout.operator ==
+  nameWithType.vb: TomlLayout.=
+- uid: Bodu.Text.Toml.TomlLayout.op_Inequality(Bodu.Text.Toml.TomlLayout,Bodu.Text.Toml.TomlLayout)
+  name: operator !=(TomlLayout?, TomlLayout?)
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_op_Inequality_Bodu_Text_Toml_TomlLayout_Bodu_Text_Toml_TomlLayout_
+  commentId: M:Bodu.Text.Toml.TomlLayout.op_Inequality(Bodu.Text.Toml.TomlLayout,Bodu.Text.Toml.TomlLayout)
+  name.vb: <>(TomlLayout, TomlLayout)
+  fullName: Bodu.Text.Toml.TomlLayout.operator !=(Bodu.Text.Toml.TomlLayout?, Bodu.Text.Toml.TomlLayout?)
+  fullName.vb: Bodu.Text.Toml.TomlLayout.<>(Bodu.Text.Toml.TomlLayout, Bodu.Text.Toml.TomlLayout)
+  nameWithType: TomlLayout.operator !=(TomlLayout?, TomlLayout?)
+  nameWithType.vb: TomlLayout.<>(TomlLayout, TomlLayout)
+- uid: Bodu.Text.Toml.TomlLayout.op_Inequality*
+  name: operator !=
+  href: api/Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_op_Inequality_
+  commentId: Overload:Bodu.Text.Toml.TomlLayout.op_Inequality
+  name.vb: <>
+  fullName: Bodu.Text.Toml.TomlLayout.operator !=
+  fullName.vb: Bodu.Text.Toml.TomlLayout.<>
+  nameWithType: TomlLayout.operator !=
+  nameWithType.vb: TomlLayout.<>
 - uid: Bodu.Text.Toml.TomlSerializationException
   name: TomlSerializationException
   href: api/Bodu.Text.Toml.TomlSerializationException.html
@@ -152413,6 +152761,18 @@ references:
   commentId: Overload:Bodu.Text.Toml.TomlSerializerOptions.IsReadOnly
   fullName: Bodu.Text.Toml.TomlSerializerOptions.IsReadOnly
   nameWithType: TomlSerializerOptions.IsReadOnly
+- uid: Bodu.Text.Toml.TomlSerializerOptions.Layout
+  name: Layout
+  href: api/Bodu.Text.Toml.TomlSerializerOptions.html#Bodu_Text_Toml_TomlSerializerOptions_Layout
+  commentId: P:Bodu.Text.Toml.TomlSerializerOptions.Layout
+  fullName: Bodu.Text.Toml.TomlSerializerOptions.Layout
+  nameWithType: TomlSerializerOptions.Layout
+- uid: Bodu.Text.Toml.TomlSerializerOptions.Layout*
+  name: Layout
+  href: api/Bodu.Text.Toml.TomlSerializerOptions.html#Bodu_Text_Toml_TomlSerializerOptions_Layout_
+  commentId: Overload:Bodu.Text.Toml.TomlSerializerOptions.Layout
+  fullName: Bodu.Text.Toml.TomlSerializerOptions.Layout
+  nameWithType: TomlSerializerOptions.Layout
 - uid: Bodu.Text.Toml.TomlSerializerOptions.MakeReadOnly
   name: MakeReadOnly()
   href: api/Bodu.Text.Toml.TomlSerializerOptions.html#Bodu_Text_Toml_TomlSerializerOptions_MakeReadOnly
@@ -152515,6 +152875,36 @@ references:
   commentId: F:Bodu.Text.Toml.TomlSpecVersion.V1_1
   fullName: Bodu.Text.Toml.TomlSpecVersion.V1_1
   nameWithType: TomlSpecVersion.V1_1
+- uid: Bodu.Text.Toml.TomlStringStyle
+  name: TomlStringStyle
+  href: api/Bodu.Text.Toml.TomlStringStyle.html
+  commentId: T:Bodu.Text.Toml.TomlStringStyle
+  fullName: Bodu.Text.Toml.TomlStringStyle
+  nameWithType: TomlStringStyle
+- uid: Bodu.Text.Toml.TomlStringStyle.Basic
+  name: Basic
+  href: api/Bodu.Text.Toml.TomlStringStyle.html#Bodu_Text_Toml_TomlStringStyle_Basic
+  commentId: F:Bodu.Text.Toml.TomlStringStyle.Basic
+  fullName: Bodu.Text.Toml.TomlStringStyle.Basic
+  nameWithType: TomlStringStyle.Basic
+- uid: Bodu.Text.Toml.TomlStringStyle.Literal
+  name: Literal
+  href: api/Bodu.Text.Toml.TomlStringStyle.html#Bodu_Text_Toml_TomlStringStyle_Literal
+  commentId: F:Bodu.Text.Toml.TomlStringStyle.Literal
+  fullName: Bodu.Text.Toml.TomlStringStyle.Literal
+  nameWithType: TomlStringStyle.Literal
+- uid: Bodu.Text.Toml.TomlStringStyle.MultiLine
+  name: MultiLine
+  href: api/Bodu.Text.Toml.TomlStringStyle.html#Bodu_Text_Toml_TomlStringStyle_MultiLine
+  commentId: F:Bodu.Text.Toml.TomlStringStyle.MultiLine
+  fullName: Bodu.Text.Toml.TomlStringStyle.MultiLine
+  nameWithType: TomlStringStyle.MultiLine
+- uid: Bodu.Text.Toml.TomlStringStyle.MultiLineLiteral
+  name: MultiLineLiteral
+  href: api/Bodu.Text.Toml.TomlStringStyle.html#Bodu_Text_Toml_TomlStringStyle_MultiLineLiteral
+  commentId: F:Bodu.Text.Toml.TomlStringStyle.MultiLineLiteral
+  fullName: Bodu.Text.Toml.TomlStringStyle.MultiLineLiteral
+  nameWithType: TomlStringStyle.MultiLineLiteral
 - uid: Bodu.Text.Toml.TomlTokenType
   name: TomlTokenType
   href: api/Bodu.Text.Toml.TomlTokenType.html
@@ -152719,6 +153109,18 @@ references:
   commentId: T:Bodu.Text.Toml.Writer.TomlWriterOptions
   fullName: Bodu.Text.Toml.Writer.TomlWriterOptions
   nameWithType: TomlWriterOptions
+- uid: Bodu.Text.Toml.Writer.TomlWriterOptions.Layout
+  name: Layout
+  href: api/Bodu.Text.Toml.Writer.TomlWriterOptions.html#Bodu_Text_Toml_Writer_TomlWriterOptions_Layout
+  commentId: P:Bodu.Text.Toml.Writer.TomlWriterOptions.Layout
+  fullName: Bodu.Text.Toml.Writer.TomlWriterOptions.Layout
+  nameWithType: TomlWriterOptions.Layout
+- uid: Bodu.Text.Toml.Writer.TomlWriterOptions.Layout*
+  name: Layout
+  href: api/Bodu.Text.Toml.Writer.TomlWriterOptions.html#Bodu_Text_Toml_Writer_TomlWriterOptions_Layout_
+  commentId: Overload:Bodu.Text.Toml.Writer.TomlWriterOptions.Layout
+  fullName: Bodu.Text.Toml.Writer.TomlWriterOptions.Layout
+  nameWithType: TomlWriterOptions.Layout
 - uid: Bodu.Text.Toml.Writer.TomlWriterOptions.MaxDepth
   name: MaxDepth
   href: api/Bodu.Text.Toml.Writer.TomlWriterOptions.html#Bodu_Text_Toml_Writer_TomlWriterOptions_MaxDepth
@@ -152878,6 +153280,21 @@ references:
   commentId: Overload:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteBoolean
   fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteBoolean
   nameWithType: Utf8TomlWriter.WriteBoolean
+- uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteComment(System.String)
+  name: WriteComment(string)
+  href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteComment_System_String_
+  commentId: M:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteComment(System.String)
+  name.vb: WriteComment(String)
+  fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteComment(string)
+  fullName.vb: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteComment(String)
+  nameWithType: Utf8TomlWriter.WriteComment(string)
+  nameWithType.vb: Utf8TomlWriter.WriteComment(String)
+- uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteComment*
+  name: WriteComment
+  href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteComment_
+  commentId: Overload:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteComment
+  fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteComment
+  nameWithType: Utf8TomlWriter.WriteComment
 - uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteEndArray
   name: WriteEndArray()
   href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteEndArray
@@ -152926,6 +153343,21 @@ references:
   commentId: Overload:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteFloat
   fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteFloat
   nameWithType: Utf8TomlWriter.WriteFloat
+- uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInlineComment(System.String)
+  name: WriteInlineComment(string)
+  href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteInlineComment_System_String_
+  commentId: M:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInlineComment(System.String)
+  name.vb: WriteInlineComment(String)
+  fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInlineComment(string)
+  fullName.vb: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInlineComment(String)
+  nameWithType: Utf8TomlWriter.WriteInlineComment(string)
+  nameWithType.vb: Utf8TomlWriter.WriteInlineComment(String)
+- uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInlineComment*
+  name: WriteInlineComment
+  href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteInlineComment_
+  commentId: Overload:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInlineComment
+  fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInlineComment
+  nameWithType: Utf8TomlWriter.WriteInlineComment
 - uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInteger(System.Int64)
   name: WriteInteger(long)
   href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteInteger_System_Int64_
@@ -152935,6 +153367,15 @@ references:
   fullName.vb: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInteger(Long)
   nameWithType: Utf8TomlWriter.WriteInteger(long)
   nameWithType.vb: Utf8TomlWriter.WriteInteger(Long)
+- uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInteger(System.Int64,Bodu.Text.Toml.TomlIntegerFormat)
+  name: WriteInteger(long, TomlIntegerFormat)
+  href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteInteger_System_Int64_Bodu_Text_Toml_TomlIntegerFormat_
+  commentId: M:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInteger(System.Int64,Bodu.Text.Toml.TomlIntegerFormat)
+  name.vb: WriteInteger(Long, TomlIntegerFormat)
+  fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInteger(long, Bodu.Text.Toml.TomlIntegerFormat)
+  fullName.vb: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInteger(Long, Bodu.Text.Toml.TomlIntegerFormat)
+  nameWithType: Utf8TomlWriter.WriteInteger(long, TomlIntegerFormat)
+  nameWithType.vb: Utf8TomlWriter.WriteInteger(Long, TomlIntegerFormat)
 - uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInteger(System.String,System.Int64)
   name: WriteInteger(string, long)
   href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteInteger_System_String_System_Int64_
@@ -152944,6 +153385,15 @@ references:
   fullName.vb: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInteger(String, Long)
   nameWithType: Utf8TomlWriter.WriteInteger(string, long)
   nameWithType.vb: Utf8TomlWriter.WriteInteger(String, Long)
+- uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInteger(System.String,System.Int64,Bodu.Text.Toml.TomlIntegerFormat)
+  name: WriteInteger(string, long, TomlIntegerFormat)
+  href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteInteger_System_String_System_Int64_Bodu_Text_Toml_TomlIntegerFormat_
+  commentId: M:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInteger(System.String,System.Int64,Bodu.Text.Toml.TomlIntegerFormat)
+  name.vb: WriteInteger(String, Long, TomlIntegerFormat)
+  fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInteger(string, long, Bodu.Text.Toml.TomlIntegerFormat)
+  fullName.vb: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInteger(String, Long, Bodu.Text.Toml.TomlIntegerFormat)
+  nameWithType: Utf8TomlWriter.WriteInteger(string, long, TomlIntegerFormat)
+  nameWithType.vb: Utf8TomlWriter.WriteInteger(String, Long, TomlIntegerFormat)
 - uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteInteger*
   name: WriteInteger
   href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteInteger_
@@ -153091,6 +153541,48 @@ references:
   commentId: Overload:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartArray
   fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartArray
   nameWithType: Utf8TomlWriter.WriteStartArray
+- uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineArray
+  name: WriteStartInlineArray()
+  href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteStartInlineArray
+  commentId: M:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineArray
+  fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineArray()
+  nameWithType: Utf8TomlWriter.WriteStartInlineArray()
+- uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineArray(System.String)
+  name: WriteStartInlineArray(string)
+  href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteStartInlineArray_System_String_
+  commentId: M:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineArray(System.String)
+  name.vb: WriteStartInlineArray(String)
+  fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineArray(string)
+  fullName.vb: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineArray(String)
+  nameWithType: Utf8TomlWriter.WriteStartInlineArray(string)
+  nameWithType.vb: Utf8TomlWriter.WriteStartInlineArray(String)
+- uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineArray*
+  name: WriteStartInlineArray
+  href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteStartInlineArray_
+  commentId: Overload:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineArray
+  fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineArray
+  nameWithType: Utf8TomlWriter.WriteStartInlineArray
+- uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineTable
+  name: WriteStartInlineTable()
+  href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteStartInlineTable
+  commentId: M:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineTable
+  fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineTable()
+  nameWithType: Utf8TomlWriter.WriteStartInlineTable()
+- uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineTable(System.String)
+  name: WriteStartInlineTable(string)
+  href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteStartInlineTable_System_String_
+  commentId: M:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineTable(System.String)
+  name.vb: WriteStartInlineTable(String)
+  fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineTable(string)
+  fullName.vb: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineTable(String)
+  nameWithType: Utf8TomlWriter.WriteStartInlineTable(string)
+  nameWithType.vb: Utf8TomlWriter.WriteStartInlineTable(String)
+- uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineTable*
+  name: WriteStartInlineTable
+  href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteStartInlineTable_
+  commentId: Overload:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineTable
+  fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartInlineTable
+  nameWithType: Utf8TomlWriter.WriteStartInlineTable
 - uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteStartTable
   name: WriteStartTable()
   href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteStartTable
@@ -153139,6 +153631,15 @@ references:
   fullName.vb: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteString(String)
   nameWithType: Utf8TomlWriter.WriteString(string)
   nameWithType.vb: Utf8TomlWriter.WriteString(String)
+- uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteString(System.String,Bodu.Text.Toml.TomlStringStyle)
+  name: WriteString(string, TomlStringStyle)
+  href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteString_System_String_Bodu_Text_Toml_TomlStringStyle_
+  commentId: M:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteString(System.String,Bodu.Text.Toml.TomlStringStyle)
+  name.vb: WriteString(String, TomlStringStyle)
+  fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteString(string, Bodu.Text.Toml.TomlStringStyle)
+  fullName.vb: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteString(String, Bodu.Text.Toml.TomlStringStyle)
+  nameWithType: Utf8TomlWriter.WriteString(string, TomlStringStyle)
+  nameWithType.vb: Utf8TomlWriter.WriteString(String, TomlStringStyle)
 - uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteString(System.String,System.String)
   name: WriteString(string, string)
   href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteString_System_String_System_String_
@@ -153148,6 +153649,15 @@ references:
   fullName.vb: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteString(String, String)
   nameWithType: Utf8TomlWriter.WriteString(string, string)
   nameWithType.vb: Utf8TomlWriter.WriteString(String, String)
+- uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteString(System.String,System.String,Bodu.Text.Toml.TomlStringStyle)
+  name: WriteString(string, string, TomlStringStyle)
+  href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteString_System_String_System_String_Bodu_Text_Toml_TomlStringStyle_
+  commentId: M:Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteString(System.String,System.String,Bodu.Text.Toml.TomlStringStyle)
+  name.vb: WriteString(String, String, TomlStringStyle)
+  fullName: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteString(string, string, Bodu.Text.Toml.TomlStringStyle)
+  fullName.vb: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteString(String, String, Bodu.Text.Toml.TomlStringStyle)
+  nameWithType: Utf8TomlWriter.WriteString(string, string, TomlStringStyle)
+  nameWithType.vb: Utf8TomlWriter.WriteString(String, String, TomlStringStyle)
 - uid: Bodu.Text.Toml.Writer.Utf8TomlWriter.WriteString*
   name: WriteString
   href: api/Bodu.Text.Toml.Writer.Utf8TomlWriter.html#Bodu_Text_Toml_Writer_Utf8TomlWriter_WriteString_

@@ -122,7 +122,7 @@
 <tr>
 <td><a class="xref" href="../../api/Bodu.Text.Toml.Writer.TomlWriterOptions.html">TomlWriterOptions</a></td>
 <td><code>Utf8TomlWriter(output, options)</code></td>
-<td><code>MaxDepth</code> (<code>SpecVersion</code> is obsolete)</td>
+<td><code>MaxDepth</code>, <code>Layout</code> (<code>SpecVersion</code> is obsolete)</td>
 </tr>
 <tr>
 <td><a class="xref" href="../../api/Bodu.Text.Yaml.Writer.YamlWriterOptions.html">YamlWriterOptions</a></td>
@@ -142,7 +142,7 @@
 <tr>
 <td><a class="xref" href="../../api/Bodu.Text.Toml.Nodes.TomlNodeOptions.html">TomlNodeOptions</a></td>
 <td><code>TomlNode.Parse(utf8, options)</code>, <code>new TomlObject(options)</code></td>
-<td><code>PropertyNameCaseInsensitive</code></td>
+<td><code>SpecVersion</code>, <code>PropertyNameCaseInsensitive</code>, <code>PreserveComments</code></td>
 </tr>
 <tr>
 <td><a class="xref" href="../../api/Bodu.Text.Toml.Document.TomlDocumentOptions.html">TomlDocumentOptions</a></td>
@@ -338,7 +338,7 @@ writer.WriteStartList();
 writer.WriteStartList();
 // → throws BencodeSerializationException: The maximum write depth of 1 has been exceeded.
 </code></pre>
-<h2 id="pattern-5---toml-writer-depth">Pattern 5 - TOML writer: depth</h2>
+<h2 id="pattern-5---toml-writer-depth-and-layout">Pattern 5 - TOML writer: depth and layout</h2>
 <table>
 <thead>
 <tr>
@@ -354,6 +354,12 @@ writer.WriteStartList();
 <td><code>int</code></td>
 <td><code>0</code> → 64</td>
 <td>Deepest table/array nesting; larger values are clamped to the library's absolute limit. Exceeding it throws <code>TomlSerializationException</code>.</td>
+</tr>
+<tr>
+<td><code>Layout</code></td>
+<td><a class="xref" href="../../api/Bodu.Text.Toml.TomlLayout.html">TomlLayout</a></td>
+<td><code>null</code></td>
+<td>Indentation, the widest line for an array or an inline table, literal and multi-line strings, and the line ending. <code>null</code> writes the normalized text.</td>
 </tr>
 <tr>
 <td><code>SpecVersion</code></td>
@@ -385,6 +391,21 @@ writer.WriteEndTable();
 // [server]
 // port = 8080
 </code></pre>
+<p><code>Layout</code> lays the whole document out, and the writer's own methods choose the form of one value:</p>
+<pre><code class="lang-csharp">var writer = new Utf8TomlWriter(buffer, new TomlWriterOptions { Layout = new TomlLayout { MaxArrayWidth = 40 } });
+writer.WriteStartTable();
+writer.WriteInteger(&quot;mask&quot;, 255, TomlIntegerFormat.Hexadecimal);
+writer.WriteString(&quot;path&quot;, @&quot;C:\temp&quot;, TomlStringStyle.Literal);
+writer.WriteStartInlineTable(&quot;point&quot;);
+writer.WriteInteger(&quot;x&quot;, 1);
+writer.WriteInteger(&quot;y&quot;, 2);
+writer.WriteEndTable();
+writer.WriteEndTable();
+// mask = 0xFF
+// path = 'C:\temp'
+// point = { x = 1, y = 2 }
+</code></pre>
+<p><a href="../serialization/toml/using.html#pattern-10---choose-the-layout">Using TOML</a> shows what each property of the layout does.</p>
 <h2 id="pattern-6---yaml-writer-indentation-line-endings-depth">Pattern 6 - YAML writer: indentation, line endings, depth</h2>
 <table>
 <thead>
@@ -524,7 +545,13 @@ long viaNode = BencodeNode.Parse(&quot;d1:bi1e1:ai2ee&quot;u8, default, new Benc
 <td>Key lookups on the <code>TomlObject</code> ignore case. <code>TomlNode.Parse</code> throws <code>TomlFormatException</code> at the second of two keys in one table that differ only in case, since the table cannot hold both.</td>
 </tr>
 <tr>
-<td><code>TomlDocumentOptions</code></td>
+<td><code>TomlNodeOptions</code></td>
+<td><code>PreserveComments</code></td>
+<td><code>false</code></td>
+<td><code>TomlNode.Parse</code> keeps the document's comments with the nodes they belong to, and a write puts them back.</td>
+</tr>
+<tr>
+<td><code>TomlNodeOptions</code>, <code>TomlDocumentOptions</code></td>
 <td><code>SpecVersion</code></td>
 <td><code>V1_0</code></td>
 <td>Parse under TOML v1.0.0 or v1.1.0 (v1.1.0 adds multi-line inline tables, trailing commas, and second-precision omission).</td>
@@ -552,6 +579,8 @@ TomlDocument.Parse(&quot;x = {\n a = 1\n}&quot;, new TomlDocumentOptions { SpecV
 // → throws TomlFormatException: Expected a key.
 using TomlDocument d = TomlDocument.Parse(&quot;x = {\n a = 1\n}&quot;, new TomlDocumentOptions { SpecVersion = TomlSpecVersion.V1_1 });
 long inner = d.RootElement.GetProperty(&quot;x&quot;).GetProperty(&quot;a&quot;).GetInt64();   // 1
+TomlNode n = TomlNode.Parse(&quot;x = {\n a = 1\n}&quot;u8, new TomlNodeOptions { SpecVersion = TomlSpecVersion.V1_1 })!;
+string normalized = n.ToString();   // [x]\na = 1 - valid under both versions
 </code></pre>
 <p><a class="xref" href="../../api/Bodu.Text.Toml.Reader.TomlReaderOptions.html">TomlReaderOptions</a> carries the same <code>SpecVersion</code> / <code>MaxDepth</code> pair for the token reader; <code>TomlSerializerOptions</code> exposes both plus <code>PropertyNameCaseInsensitive</code>.</p>
 <h2 id="pattern-9---yaml-dom-duplicate-keys-merge-keys-spec-version-depth">Pattern 9 - YAML DOM: duplicate keys, merge keys, spec version, depth</h2>
@@ -716,6 +745,10 @@ IniNode.Parse(Encoding.UTF8.GetBytes(ini), new IniReaderOptions { DisallowHashCo
 <td><code>TomlReaderOptions</code> (reads); <code>MaxDepth</code> also governs the write</td>
 </tr>
 <tr>
+<td><code>TomlSerializerOptions.Layout</code></td>
+<td><code>TomlWriterOptions.Layout</code></td>
+</tr>
+<tr>
 <td><code>YamlSerializerOptions.SpecVersion</code> / <code>DuplicateKeyBehavior</code> / <code>MergeKeyBehavior</code> / <code>MaxDepth</code></td>
 <td><code>YamlReaderOptions</code> (reads); <code>MaxDepth</code> also governs the write</td>
 </tr>
@@ -749,7 +782,7 @@ IniNode.Parse(Encoding.UTF8.GetBytes(ini), new IniReaderOptions { DisallowHashCo
     <footer class="border-top text-secondary">
       <div class="container-xxl">
         <div class="flex-fill">
-          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 0f165ce · Built: 2026-12-14 (UTC)</span>
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: bbff70d · Built: 2026-12-31 (UTC)</span>
         </div>
       </div>
     </footer>
