@@ -13,7 +13,7 @@ title: Bodu package matrix
 
 The Bodu suite ships as a family of focused NuGet packages, each with a clear responsibility. This page is the authoritative list - what every package is for, where it lives in the dependency graph, how mature its public surface is today, and the version it ships at.
 
-The **Version** column gives each package's version in the 1.4.0 release: the Stable packages ship together at 1.4.0, and the Preview and Experimental packages at 0.7.2. [Versioning, stability, and support](versioning-and-support.md) explains the two version streams, what each status commits to, and which releases receive fixes.
+The **Version** column gives each package's current version: the Stable packages ship together at 1.4.0, and the Preview and Experimental packages at 0.7.2. `Bodu.Text.Toml` is ahead of its stream, at 1.4.1. [Versioning, stability, and support](versioning-and-support.md) explains the two version streams, what each status commits to, and which releases receive fixes.
 
 For the high-level shape of each library, follow the **Intro** link in the table; for runnable samples, the **Get started** link.
 
@@ -34,7 +34,7 @@ For the high-level shape of each library, follow the **Intro** link in the table
 | **DotEnv** | `Bodu.Text.DotEnv` | Stable | 1.4.0 | `Bodu.Text.Serialization`, `Bodu.Core` | [Bodu.Text.Formats](formats/index.md) | [Get started](formats/getting-started.md) |
 | **INI** | `Bodu.Text.Ini` | Stable | 1.4.0 | `Bodu.Text.Serialization`, `Bodu.Core` | [Bodu.Text.Formats](formats/index.md) | [Get started](formats/getting-started.md) |
 | **Text formats source generator** | `Bodu.Text.Formats.Generators` | Not packaged | - | `Microsoft.CodeAnalysis.CSharp` (build-time only; not yet packable; project reference only) | [Bodu.Text.Formats.Generators](formats/generators.md) | [Get started](../guides/formats/source-generator.md) |
-| **TOML serializer** | `Bodu.Text.Toml` | Stable | 1.4.0 | `Bodu.Text.Serialization`, `Bodu.Core` | [Bodu.Text.Toml](serialization/toml/index.md) | [Get started](serialization/toml/getting-started.md) |
+| **TOML serializer** | `Bodu.Text.Toml` | Stable | 1.4.1 | `Bodu.Text.Serialization`, `Bodu.Core` | [Bodu.Text.Toml](serialization/toml/index.md) | [Get started](serialization/toml/getting-started.md) |
 | **Bencode serializer** | `Bodu.Text.Bencode` | Stable | 1.4.0 | `Bodu.Text.Serialization`, `Bodu.Core` | [Bodu.Text.Bencode](serialization/bencode/index.md) | [Get started](serialization/bencode/getting-started.md) |
 | **YAML serializer** | `Bodu.Text.Yaml` | Stable | 1.4.0 | `Bodu.Text.Serialization`, `Bodu.Core` | [Bodu.Text.Yaml](serialization/yaml/index.md) | [Get started](serialization/yaml/getting-started.md) |
 | **Text configuration** | `Bodu.Text.Configuration` | Stable | 1.4.0 | `Bodu.Core` | [Bodu.Text.Configuration](text-configuration/index.md) | [Get started](text-configuration/getting-started.md) |

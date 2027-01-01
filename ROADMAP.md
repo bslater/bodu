@@ -3,13 +3,14 @@
 Forward-looking plan for the **Bodu** C# utility library. Pairs with
 [`CLAUDE.md`](CLAUDE.md) (repository conventions for contributors).
 
-*Last updated: 2026-11-28. Bodu 1.0.0 shipped on 2026-09-24, after the
+*Last updated: 2027-01-01. Bodu 1.0.0 shipped on 2026-09-24, after the
 0.5.0, 0.6.0 and 0.7.0 waves put 56 packages on nuget.org;
 `Bodu.Security.Cryptography` 1.1.0 and 1.2.0, `Bodu.Core` 1.0.1 and
 `Bodu.Globalization.Calendar` 1.0.1 followed out of band, and 1.3.0, on
-2026-10-16, brought every Stable package back to one version. Next is
-1.4.0, a minor release of the Stable stream with fixes and additions;
-the Preview stream stays at 0.7.2.
+2026-10-16, brought every Stable package back to one version. 1.4.0, a
+minor release of the Stable stream with fixes and additions, followed on
+2026-12-04, and `Bodu.Text.Toml` 1.4.1 ships out of band after it; the
+Preview stream stays at 0.7.2.
 Since the previous revision (2026-10-14): 1.3.0 shipped; CI builds and
 tests on Windows beside Linux, and consumes the real-signed packages
 before a release publishes them; the coverage ratchet fails the run that
@@ -252,7 +253,16 @@ proposals can be closed quickly.
 
 ## Active focus
 
-**1.4.0.** A minor release of the Stable stream that removes and
+**`Bodu.Text.Toml` 1.4.1.** An out-of-band release of TOML alone, on the
+1.4.0 release of the packages it depends on. It removes and changes no
+public API. It fixes the serializer defects #1423 to #1428, the nesting
+that passed `MaxDepth` and overflowed the stack, and
+`TomlArray.ToString` (#1417), and adds the comments, layout and TOML 1.1
+node trees described under `Bodu.Text.Toml` below. The YAML and Bencode
+halves of #1423, #1427 and #1428 ship with the next release of the
+Stable stream, which has to move past 1.4.1.
+
+**1.4.0, shipped.** A minor release of the Stable stream that removes and
 changes no public API. Its fixes:
 
 - **Look-alike letters in ASCII grammars.** .NET's invariant casing maps
