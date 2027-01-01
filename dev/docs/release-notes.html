@@ -88,6 +88,27 @@
 <h1 id="release-notes">Release notes</h1>
 
 <p>Every Bodu release moves one or both of the two version streams, Stable and Preview, as <a href="versioning-and-support.html">versioning, stability, and support</a> explains. This page says what to change when you upgrade and lists every release. Each release's full notes, with every fix and the issue behind it, are on its <a href="https://github.com/bslater/bodu/releases">GitHub release</a>.</p>
+<h2 id="upgrading-bodutexttoml-to-141">Upgrading <code>Bodu.Text.Toml</code> to 1.4.1</h2>
+<p><code>Bodu.Text.Toml</code> 1.4.1 ships on its own, out of band, with fixes and additions for TOML. Every other package stays at the version it has, and 1.4.1 runs on <code>Bodu.Core</code> and <code>Bodu.Text.Serialization</code> 1.4.0. No public member is removed or changed, so code that builds against 1.4.0 builds against 1.4.1.</p>
+<h3 id="behavior-changes-to-check-in-toml">Behavior changes to check in TOML</h3>
+<ul>
+<li><strong>A document nested more than 64 levels deep in total is refused.</strong> <code>MaxDepth</code> counted inline tables and arrays apart from the tables that headers and dotted keys create, so a document could pass the limit, nest thousands of levels and overflow the stack of the thread that read it. Every level now counts from the root of the document. 64 is the most the library allows, so a document that 1.4.0 accepted only because of the separate counts has to be nested less deeply.</li>
+<li><strong>Collections that cannot be filled are written as their elements.</strong> The immutable, frozen and read-only collections, <code>ISet&lt;T&gt;</code> and <code>IReadOnlySet&lt;T&gt;</code> are written as arrays, or as tables for the dictionaries, and read back. 1.4.0 wrote several of them as a table of their properties, such as <code>Count</code> and <code>IsEmpty</code>, and lost the elements without an error. Any other type that enumerates and has no member to set is written as its elements too. <code>ReadOnlyMemory&lt;T&gt;</code>, and a value tuple whose fields are not included, are refused with a <code>NotSupportedException</code> that names the type.</li>
+<li><strong>A <code>KeyValuePair&lt;TKey, TValue&gt;</code> reads back as the pair that was written</strong>, where it read back as its default, and so does a <code>Dictionary&lt;TKey, TValue&gt;</code> or <code>SortedDictionary&lt;TKey, TValue&gt;</code> whose keys have no text form and which is written as a list of pairs.</li>
+<li><strong>A float read into a <code>decimal</code> keeps every digit the <code>decimal</code> can hold</strong>, where it was rounded to 15 significant digits.</li>
+<li><strong>A local <code>DateTime</code> with no UTC instant fails with <code>TomlSerializationException</code></strong>, where an <code>ArgumentOutOfRangeException</code> escaped.</li>
+<li><strong>Number and date errors name the character that is wrong.</strong> <code>TomlFormatException</code> reports the line and column of the invalid character, or of the date or time component that is out of range, where it reported a position past the end of the value.</li>
+<li><strong>A collection that holds its own type</strong>, such as <code>class Tree : List&lt;Tree&gt;</code>, is read and written, where it overflowed the stack.</li>
+<li><strong><code>TomlArray.ToString</code> returns the array's inline form</strong>, such as <code>[1, &quot;x&quot;]</code>, where it threw <code>TomlSerializationException</code> for every array.</li>
+</ul>
+<h3 id="what-is-new-in-toml">What is new in TOML</h3>
+<ul>
+<li><strong>Comments.</strong> <code>TomlNode.Parse</code> keeps a document's comments when <code>TomlNodeOptions.PreserveComments</code> is set, a program can read, add and change them through <code>LeadingComments</code>, <code>InlineComment</code> and <code>TrailingComments</code>, and every write puts them back. <code>Utf8TomlWriter</code> writes them with <code>WriteComment</code> and <code>WriteInlineComment</code>.</li>
+<li><strong>Layout.</strong> <code>TomlLayout</code>, on the options of the serializer and the writer, sets the indentation, the widest line for an array or an inline table, literal and multi-line strings, and the line ending. <code>[TomlStyle]</code> chooses the form of one member, and new <code>Utf8TomlWriter</code> overloads that of one value: an integer in hexadecimal, octal or binary, a string style, or an inline table. See <a href="../guides/formats/writer-options-and-dom-options.html">writer options</a>.</li>
+<li><strong>TOML 1.1 node trees.</strong> <code>TomlNodeOptions.SpecVersion</code> selects the version <code>TomlNode.Parse</code> reads, as the reader, the read-only document and the serializer already could.</li>
+<li><strong>Faster node trees and a shorter first call.</strong> <code>TomlNode</code> and <code>TomlElement</code> render each value as it is written instead of buffering the document, and the serializer no longer loads the expression-tree compiler on its first call.</li>
+</ul>
+<p><code>Bodu.Text.Toml</code> is ahead of the Stable stream until its next release, and additions normally wait for a minor version; <a href="versioning-and-support.html#out-of-band-releases">out-of-band releases</a> says more.</p>
 <h2 id="upgrading-to-140">Upgrading to 1.4.0</h2>
 <p>1.4.0 moves every Stable package to 1.4.0 with fixes and additions, and the preview stream stays at 0.7.2. No public member is removed or changed. The <a href="https://github.com/bslater/bodu/releases/tag/v1.4.0">1.4.0 release notes</a> list every fix and the issue behind it; this section covers what can need a change in your code. If you are moving from a release before 1.3.0, read the <a href="https://github.com/bslater/bodu/releases/tag/v1.3.0">1.3.0 release notes</a> as well: 1.3.0 replaced <code>WeekPattern</code> with <code>DayOfWeekSet</code> and promoted ten packages to Stable.</p>
 <h3 id="update-your-package-references">Update your package references</h3>
@@ -153,8 +174,13 @@
 </thead>
 <tbody>
 <tr>
-<td>1.4.0</td>
+<td><code>Bodu.Text.Toml</code> 1.4.1</td>
 <td>This release</td>
+<td>Out of band: TOML fixes, comments, layout, and TOML 1.1 node trees.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/bslater/bodu/releases/tag/v1.4.0">1.4.0</a></td>
+<td>2026-12-04</td>
 <td>Every Stable package at 1.4.0, with the fixes and additions above.</td>
 </tr>
 <tr>
@@ -223,7 +249,7 @@
     <footer class="border-top text-secondary">
       <div class="container-xxl">
         <div class="flex-fill">
-          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: bbff70d · Built: 2026-12-31 (UTC)</span>
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 08b2feb · Built: 2027-01-01 (UTC)</span>
         </div>
       </div>
     </footer>
