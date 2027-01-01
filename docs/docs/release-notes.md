@@ -6,6 +6,30 @@ title: Release notes
 
 Every Bodu release moves one or both of the two version streams, Stable and Preview, as [versioning, stability, and support](versioning-and-support.md) explains. This page says what to change when you upgrade and lists every release. Each release's full notes, with every fix and the issue behind it, are on its [GitHub release](https://github.com/bslater/bodu/releases).
 
+## Upgrading `Bodu.Text.Toml` to 1.4.1
+
+`Bodu.Text.Toml` 1.4.1 ships on its own, out of band, with fixes and additions for TOML. Every other package stays at the version it has, and 1.4.1 runs on `Bodu.Core` and `Bodu.Text.Serialization` 1.4.0. No public member is removed or changed, so code that builds against 1.4.0 builds against 1.4.1.
+
+### Behavior changes to check in TOML
+
+- **A document nested more than 64 levels deep in total is refused.** `MaxDepth` counted inline tables and arrays apart from the tables that headers and dotted keys create, so a document could pass the limit, nest thousands of levels and overflow the stack of the thread that read it. Every level now counts from the root of the document. 64 is the most the library allows, so a document that 1.4.0 accepted only because of the separate counts has to be nested less deeply.
+- **Collections that cannot be filled are written as their elements.** The immutable, frozen and read-only collections, `ISet<T>` and `IReadOnlySet<T>` are written as arrays, or as tables for the dictionaries, and read back. 1.4.0 wrote several of them as a table of their properties, such as `Count` and `IsEmpty`, and lost the elements without an error. Any other type that enumerates and has no member to set is written as its elements too. `ReadOnlyMemory<T>`, and a value tuple whose fields are not included, are refused with a `NotSupportedException` that names the type.
+- **A `KeyValuePair<TKey, TValue>` reads back as the pair that was written**, where it read back as its default, and so does a `Dictionary<TKey, TValue>` or `SortedDictionary<TKey, TValue>` whose keys have no text form and which is written as a list of pairs.
+- **A float read into a `decimal` keeps every digit the `decimal` can hold**, where it was rounded to 15 significant digits.
+- **A local `DateTime` with no UTC instant fails with `TomlSerializationException`**, where an `ArgumentOutOfRangeException` escaped.
+- **Number and date errors name the character that is wrong.** `TomlFormatException` reports the line and column of the invalid character, or of the date or time component that is out of range, where it reported a position past the end of the value.
+- **A collection that holds its own type**, such as `class Tree : List<Tree>`, is read and written, where it overflowed the stack.
+- **`TomlArray.ToString` returns the array's inline form**, such as `[1, "x"]`, where it threw `TomlSerializationException` for every array.
+
+### What is new in TOML
+
+- **Comments.** `TomlNode.Parse` keeps a document's comments when `TomlNodeOptions.PreserveComments` is set, a program can read, add and change them through `LeadingComments`, `InlineComment` and `TrailingComments`, and every write puts them back. `Utf8TomlWriter` writes them with `WriteComment` and `WriteInlineComment`.
+- **Layout.** `TomlLayout`, on the options of the serializer and the writer, sets the indentation, the widest line for an array or an inline table, literal and multi-line strings, and the line ending. `[TomlStyle]` chooses the form of one member, and new `Utf8TomlWriter` overloads that of one value: an integer in hexadecimal, octal or binary, a string style, or an inline table. See [writer options](../guides/formats/writer-options-and-dom-options.md).
+- **TOML 1.1 node trees.** `TomlNodeOptions.SpecVersion` selects the version `TomlNode.Parse` reads, as the reader, the read-only document and the serializer already could.
+- **Faster node trees and a shorter first call.** `TomlNode` and `TomlElement` render each value as it is written instead of buffering the document, and the serializer no longer loads the expression-tree compiler on its first call.
+
+`Bodu.Text.Toml` is ahead of the Stable stream until its next release, and additions normally wait for a minor version; [out-of-band releases](versioning-and-support.md#out-of-band-releases) says more.
+
 ## Upgrading to 1.4.0
 
 1.4.0 moves every Stable package to 1.4.0 with fixes and additions, and the preview stream stays at 0.7.2. No public member is removed or changed. The [1.4.0 release notes](https://github.com/bslater/bodu/releases/tag/v1.4.0) list every fix and the issue behind it; this section covers what can need a change in your code. If you are moving from a release before 1.3.0, read the [1.3.0 release notes](https://github.com/bslater/bodu/releases/tag/v1.3.0) as well: 1.3.0 replaced `WeekPattern` with `DayOfWeekSet` and promoted ten packages to Stable.
@@ -63,7 +87,8 @@ These changes need no code change to compile, but they can change what your code
 
 | Release | Published | What it shipped |
 |---|---|---|
-| 1.4.0 | This release | Every Stable package at 1.4.0, with the fixes and additions above. |
+| `Bodu.Text.Toml` 1.4.1 | This release | Out of band: TOML fixes, comments, layout, and TOML 1.1 node trees. |
+| [1.4.0](https://github.com/bslater/bodu/releases/tag/v1.4.0) | 2026-12-04 | Every Stable package at 1.4.0, with the fixes and additions above. |
 | [1.3.0](https://github.com/bslater/bodu/releases/tag/v1.3.0) | 2026-10-16 | Every Stable package at 1.3.0, ten packages promoted to Stable, and the Experimental providers at 0.7.2. |
 | [`Bodu.Globalization.Calendar` 1.0.1](https://github.com/bslater/bodu/releases/tag/Bodu.Globalization.Calendar-1.0.1) | 2026-10-01 | Out of band: working-day lookups no longer overflow the stack. |
 | [`Bodu.Core` 1.0.1](https://github.com/bslater/bodu/releases/tag/Bodu.Core-1.0.1) and [`Bodu.Security.Cryptography` 1.2.0](https://github.com/bslater/bodu/releases/tag/Bodu.Security.Cryptography-1.2.0) | 2026-10-01 | Out of band: further cryptography speed-ups, with the `Bodu.Core` internals they call. |

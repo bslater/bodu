@@ -10,7 +10,7 @@ Bodu packages install separately, but they do not version separately. Every pack
 
 | Stream | Version in the 1.4.0 release | Packages on it |
 |---|---|---|
-| **Stable stream** | 1.4.0 | Every Stable package: 53 packages, all published to nuget.org. |
+| **Stable stream** | 1.4.0 | Every Stable package: 53 packages, all published to nuget.org. `Bodu.Text.Toml` has since moved ahead, to 1.4.1, [out of band](#out-of-band-releases). |
 | **Preview stream** | 0.7.2 | Every Preview and Experimental package: `Bodu.Financial.ExchangeRates.Imf`, `.Yahoo`, and `.Ofx` (Experimental, published), plus four packages that are [not published](#packages-that-are-not-on-nugetorg). |
 
 Within a stream every package carries the same version, and a matched version across `Bodu.*` packages is a set that was built, tested, and released together. Two rules follow for your project file:
@@ -22,7 +22,9 @@ A release is cut from one tag, which publishes every package in the shipping man
 
 ### Out-of-band releases
 
-A Stable package can ship on its own, ahead of its stream, when a fix or a feature is worth releasing before the next lock-step release. The 1.0 line had four: `Bodu.Security.Cryptography` 1.1.0 and 1.2.0, `Bodu.Core` 1.0.1, and `Bodu.Globalization.Calendar` 1.0.1. Each is tagged `<PackageId>-<version>` on GitHub, with its own release notes. The next lock-step release always moves past them: 1.3.0 is above `Bodu.Security.Cryptography` 1.2.0, the highest out-of-band version, so from 1.3.0 every Stable package is back on one version.
+A Stable package can ship on its own, ahead of its stream, when a fix or a feature is worth releasing before the next lock-step release. The 1.0 line had four: `Bodu.Security.Cryptography` 1.1.0 and 1.2.0, `Bodu.Core` 1.0.1, and `Bodu.Globalization.Calendar` 1.0.1. Each is tagged `<PackageId>-<version>` on GitHub, with its own release notes. The next lock-step release always moves past them: 1.3.0 is above `Bodu.Security.Cryptography` 1.2.0, the highest out-of-band version, so 1.3.0 brought every Stable package back to one version.
+
+The 1.4 line has one so far: `Bodu.Text.Toml` 1.4.1. It runs on the 1.4.0 release of the Bodu packages it depends on, so you can move to it alone. It carries additions as well as fixes, which makes it an exception to the rule in the next section that additions ship in minor versions; nothing public is removed or changed.
 
 ## API-stability tiers
 
