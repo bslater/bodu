@@ -58,6 +58,35 @@ public partial class BencodeObjectTests
     }
 
     /// <summary>
+    /// Verifies that a parsed dictionary goes on answering as one assembled in code when it is asked again and again,
+    /// over which a short one goes from searching its entries to looking a key up, and that it can still be changed then.
+    /// </summary>
+    [TestMethod]
+    public void Lookup_WhenParsedDictionaryIsAskedManyTimes_ShouldGoOnAnsweringTheSame()
+    {
+        foreach (int count in s_parsedEntryCounts)
+        {
+            BencodeObject sut = ParseEntries(count);
+            for (int asked = 0; asked < 60; asked++)
+            {
+                int number = asked % (count + 2);
+                string name = $"{Key(number)} of {count}, asked {asked} times before";
+
+                Assert.AreEqual(number < count, sut.TryGetValue(Key(number), out BencodeNode? value), name);
+                Assert.AreEqual(number < count ? number : null, value?.GetValue<long>(), name);
+                Assert.AreEqual(number < count, sut.ContainsKey(Key(number)), name);
+            }
+
+            sut[Key(0)] = BencodeValue.Create("new");
+            sut["last"] = BencodeValue.Create("added");
+
+            Assert.AreEqual("added", (string)sut["last"]!, $"The value added to {count}.");
+            Assert.AreEqual("new", (string)sut[Key(0)]!, $"The value replaced in {count}.");
+            Assert.HasCount(Math.Max(count, 1) + 1, sut);
+        }
+    }
+
+    /// <summary>
     /// Verifies that the message of the exception an absent key throws names the key, for a parsed dictionary of any size
     /// as for one assembled in code.
     /// </summary>
@@ -263,27 +292,51 @@ public partial class BencodeObjectTests
     }
 
     /// <summary>
-    /// Verifies that threads reading one parsed dictionary at the same time, the first of which makes it build its
-    /// lookup, each see every entry.
+    /// Verifies that replacing the value of an entry of a dictionary that is being enumerated lets the enumeration go on
+    /// and show the new value, whether the dictionary was parsed or assembled in code.
     /// </summary>
     [TestMethod]
-    public void Lookup_WhenThreadsReadOneParsedDictionary_ShouldShowEachEveryEntry()
+    public void GetEnumerator_WhenValueIsReplacedWhileEnumerated_ShouldShowTheNewValue()
     {
-        const int Count = 40;
+        var built = new BencodeObject { [Key(0)] = BencodeValue.Create(0L), [Key(1)] = BencodeValue.Create(1L), [Key(2)] = BencodeValue.Create(2L) };
+        foreach (BencodeObject sut in (BencodeObject[])[built, ParseEntries(3)])
+        {
+            List<long> values = [];
+            foreach (KeyValuePair<string, BencodeNode?> entry in sut)
+            {
+                values.Add((long)entry.Value!);
+                sut[Key(1)] = BencodeValue.Create(10L);
+            }
+
+            CollectionAssert.AreEqual(new long[] { 0, 10, 2 }, values);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that threads reading one parsed dictionary at the same time, which between them make it build its
+    /// lookup, each see every entry.
+    /// </summary>
+    /// <param name="count">The number of entries in the dictionary.</param>
+    [TestMethod]
+    [DataRow(3)]
+    [DataRow(8)]
+    [DataRow(40)]
+    public void Lookup_WhenThreadsReadOneParsedDictionary_ShouldShowEachEveryEntry(int count)
+    {
         for (int round = 0; round < 200; round++)
         {
-            BencodeObject sut = ParseEntries(Count);
-            string text = ParseEntries(Count).ToString();
+            BencodeObject sut = ParseEntries(count);
+            string text = ParseEntries(count).ToString();
 
             _ = Parallel.For(0, 4, new ParallelOptions { MaxDegreeOfParallelism = 4 }, reader =>
             {
-                for (int i = 0; i < Count; i++)
+                for (int i = 0; i < 40; i++)
                 {
-                    int index = (i + (reader * 10)) % Count;
+                    int index = (i + (reader * 10)) % count;
                     Assert.AreEqual(index, (long)sut[Key(index)]!);
                 }
 
-                Assert.HasCount(Count, Entries(sut));
+                Assert.HasCount(count, Entries(sut));
                 Assert.AreEqual(text, sut.ToString());
             });
         }
@@ -371,6 +424,89 @@ public partial class BencodeObjectTests
         Assert.AreEqual("ld1:ai2e1:bi3eed1:ai5e1:bi6eee", parsed.ToString());
         CollectionAssert.AreEqual(new[] { "b", "a" }, parsed[1]!.AsObject().Keys.ToArray());
         Assert.AreEqual(2, parsed[1]!.AsObject().Count);
+    }
+
+    /// <summary>
+    /// Verifies that seeded trees of dictionaries and lists within each other, whose keys are drawn from a few so that a
+    /// dictionary often resembles the one before it in part, are read with the keys and values the document model reads
+    /// and are written back byte for byte.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void Parse_WhenNestedContainersResembleEachOther_ShouldReadEachWithItsOwnEntries()
+    {
+        string[] keys = ["a", "aa", "ab", "b", "length", "name", "nam\u00e9", "path", "path.utf-8", "z"];
+        for (int seed = 0; seed < 2_000; seed++)
+        {
+            var random = new Random(seed);
+            var text = new StringBuilder();
+            Append(text, random, 0);
+            byte[] source = Encoding.UTF8.GetBytes(text.ToString());
+
+            BencodeNode node = BencodeNode.Parse(source)!;
+
+            using var document = BencodeDocument.Parse(source);
+            AssertSame(document.RootElement, node, $"seed {seed}");
+            CollectionAssert.AreEqual(source, node.ToByteArray(), $"The bytes of seed {seed}.");
+            CollectionAssert.AreEqual(source, node.DeepClone().ToByteArray(), $"The clone's bytes of seed {seed}.");
+        }
+
+        void Append(StringBuilder text, Random random, int depth)
+        {
+            switch (depth == 5 ? 0 : random.Next(depth == 0 ? 2 : 0, 6))
+            {
+                case 0:
+                    text.Append('i').Append(random.Next(1_000)).Append('e');
+                    break;
+
+                case 1:
+                    text.Append("3:abc");
+                    break;
+
+                case 2 or 3:
+                    text.Append('l');
+                    for (int count = random.Next(5); count > 0; count--)
+                        Append(text, random, depth + 1);
+
+                    text.Append('e');
+                    break;
+
+                default:
+                    text.Append('d');
+                    foreach (string key in keys.OrderBy(Encoding.UTF8.GetBytes, Comparer<byte[]>.Create(static (x, y) => x.AsSpan().SequenceCompareTo(y))))
+                    {
+                        if (random.Next(3) > 0)
+                            continue;
+
+                        text.Append(Encoding.UTF8.GetByteCount(key)).Append(':').Append(key);
+                        Append(text, random, depth + 1);
+                    }
+
+                    text.Append('e');
+                    break;
+            }
+        }
+
+        static void AssertSame(BencodeElement expected, BencodeNode actual, string name)
+        {
+            Assert.AreEqual(expected.ValueKind, actual.GetValueKind(), name);
+            switch (actual)
+            {
+                case BencodeObject obj:
+                    CollectionAssert.AreEqual(expected.EnumerateObject().Select(property => property.Name).ToArray(), obj.Keys.ToArray(), name);
+                    foreach (BencodeProperty property in expected.EnumerateObject())
+                        AssertSame(property.Value, obj[property.Name]!, name);
+
+                    break;
+
+                case BencodeArray array:
+                    Assert.AreEqual(expected.GetArrayLength(), array.Count, name);
+                    for (int i = 0; i < array.Count; i++)
+                        AssertSame(expected[i], array[i]!, name);
+
+                    break;
+            }
+        }
     }
 
     /// <summary>

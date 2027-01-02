@@ -14,7 +14,7 @@ namespace Bodu.Text.Yaml.Nodes;
 /// </summary>
 public sealed partial class YamlObjectTests
 {
-    /// <summary>The numbers of entries the parsed mappings hold: none, a few, which are searched in order, and enough to need a lookup.</summary>
+    /// <summary>The numbers of entries the parsed mappings hold: none, a few, which are searched in order, and, from nine, enough to be given a lookup as they are parsed.</summary>
     private static readonly int[] s_parsedEntryCounts = [0, 1, 2, 3, 4, 5, 8, 9, 16, 40];
 
     /// <summary>
@@ -45,6 +45,36 @@ public sealed partial class YamlObjectTests
                 Assert.IsNull(value, $"TryGetValue's value, '{absent}' of {count}.");
                 Assert.IsFalse(ParseEntries(count).Remove(absent), $"Remove, '{absent}' of {count}.");
             }
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a parsed mapping goes on answering as one assembled in code when it is asked again and again, over
+    /// which a short one goes from searching its entries to looking a key up, and that it can still be changed then.
+    /// </summary>
+    [TestMethod]
+    public void Lookup_WhenParsedMappingIsAskedManyTimes_ShouldGoOnAnsweringTheSame()
+    {
+        foreach (int count in s_parsedEntryCounts)
+        {
+            YamlObject sut = ParseEntries(count);
+            for (int asked = 0; asked < 60; asked++)
+            {
+                int number = asked % (count + 2);
+                string key = "k" + number;
+                string name = $"{key} of {count}, asked {asked} times before";
+
+                Assert.AreEqual(number < count, sut.TryGetValue(key, out YamlNode? value), name);
+                Assert.AreEqual(number < count ? number : null, value?.AsValue().GetValue<long>(), name);
+                Assert.AreSame(value, sut[key], name);
+            }
+
+            sut["k0"] = null;
+            sut["last"] = null;
+
+            Assert.IsTrue(sut.ContainsKey("last"), $"The key added to {count}.");
+            Assert.IsNull(sut["k0"], $"The value replaced in {count}.");
+            Assert.AreEqual("last", sut.Keys[^1], $"The last key of {count}.");
         }
     }
 
@@ -211,24 +241,48 @@ public sealed partial class YamlObjectTests
     }
 
     /// <summary>
-    /// Verifies that threads reading one parsed mapping at the same time, the first of which makes it build its lookup,
-    /// each see every entry.
+    /// Verifies that replacing the value of an entry of a mapping that is being enumerated lets the enumeration go on and
+    /// show the new value, whether the mapping was parsed or assembled in code.
     /// </summary>
     [TestMethod]
-    public void Lookup_WhenThreadsReadOneParsedMapping_ShouldShowEachEveryEntry()
+    public void GetEnumerator_WhenValueIsReplacedWhileEnumerated_ShouldShowTheNewValue()
     {
-        const int Count = 40;
+        var built = new YamlObject { { "k0", YamlValue.Create(0L) }, { "k1", YamlValue.Create(1L) }, { "k2", YamlValue.Create(2L) } };
+        foreach (YamlObject sut in (YamlObject[])[built, ParseEntries(3)])
+        {
+            List<long?> values = [];
+            foreach (KeyValuePair<string, YamlNode?> entry in sut)
+            {
+                values.Add(entry.Value?.AsValue().GetValue<long>());
+                sut["k1"] = YamlValue.Create(10L);
+            }
+
+            CollectionAssert.AreEqual(new long?[] { 0, 10, 2 }, values);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that threads reading one parsed mapping at the same time, which between them make a short one build its
+    /// list of keys and its lookup, each see every entry.
+    /// </summary>
+    /// <param name="count">The number of entries in the mapping.</param>
+    [TestMethod]
+    [DataRow(3)]
+    [DataRow(8)]
+    [DataRow(40)]
+    public void Lookup_WhenThreadsReadOneParsedMapping_ShouldShowEachEveryEntry(int count)
+    {
         for (int round = 0; round < 200; round++)
         {
-            YamlObject sut = ParseEntries(Count);
-            string text = ParseEntries(Count).ToYamlString();
+            YamlObject sut = ParseEntries(count);
+            string text = ParseEntries(count).ToYamlString();
 
             _ = Parallel.For(0, 4, new ParallelOptions { MaxDegreeOfParallelism = 4 }, reader =>
             {
-                for (int i = 0; i < Count; i++)
-                    Assert.IsNotNull(sut["k" + ((i + (reader * 10)) % Count)]);
+                for (int i = 0; i < 40; i++)
+                    Assert.IsNotNull(sut["k" + ((i + (reader * 10)) % count)]);
 
-                Assert.HasCount(Count, Entries(sut));
+                Assert.HasCount(count, Entries(sut));
                 Assert.AreEqual(text, sut.ToYamlString());
             });
         }
