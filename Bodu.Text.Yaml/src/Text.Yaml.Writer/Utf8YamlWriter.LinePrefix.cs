@@ -16,17 +16,23 @@ public ref partial struct Utf8YamlWriter
     /// Describes what precedes a value on its line - its indentation and its dash or key - and writes it.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A value's line is the prefix, a space after the dash or value indicator, the value, and the line break; a
     /// container's lead is the prefix alone, without the space, followed by the line break. An explicit key takes a
     /// line of its own, <c>? key</c>, and the value indicator begins the next, at the same indentation.
+    /// </para>
+    /// <para>
+    /// One is built for every value written, so it holds four fields, the most the JIT keeps in registers for a struct
+    /// it promotes as a whole: a fifth made every scalar about a sixth slower to write on .NET 8.
+    /// </para>
     /// </remarks>
     internal readonly struct LinePrefix
     {
         /// <summary>The formatted key, or <see langword="null" /> for a prefix without one.</summary>
         private readonly string? _key;
 
-        /// <summary>The key's UTF-8 bytes when they were encoded once, or <see langword="null" /> when the key is encoded as it is written.</summary>
-        private readonly byte[]? _keyUtf8;
+        /// <summary>The key when its UTF-8 bytes are already encoded, or <see langword="null" /> when <see cref="_key" /> is encoded as it is written.</summary>
+        private readonly YamlEncodedKey? _encodedKey;
 
         /// <summary>The number of indentation spaces.</summary>
         private readonly int _indent;
@@ -40,15 +46,15 @@ public ref partial struct Utf8YamlWriter
         /// <param name="kind">The kind of the prefix.</param>
         /// <param name="indent">The number of indentation spaces.</param>
         /// <param name="key">The formatted key, or <see langword="null" /> for a prefix without one.</param>
-        /// <param name="keyUtf8">
-        /// The key's UTF-8 bytes, or <see langword="null" /> to encode the key as it is written.
+        /// <param name="encodedKey">
+        /// The key with its UTF-8 bytes, or <see langword="null" /> to encode <paramref name="key" /> as it is written.
         /// </param>
-        internal LinePrefix(PrefixKind kind, int indent, string? key, byte[]? keyUtf8)
+        internal LinePrefix(PrefixKind kind, int indent, string? key, YamlEncodedKey? encodedKey)
         {
             _kind = kind;
             _indent = Math.Max(indent, 0);
             _key = key;
-            _keyUtf8 = keyUtf8;
+            _encodedKey = encodedKey;
         }
 
         /// <summary>
@@ -67,8 +73,8 @@ public ref partial struct Utf8YamlWriter
         /// <summary>
         /// Gets the most bytes the key encodes to.
         /// </summary>
-        /// <value>The key's byte length when encoded once; otherwise the encoding's worst case.</value>
-        private int KeyMaxLength => _keyUtf8?.Length ?? MaxUtf8ByteCount(_key!.Length);
+        /// <value>The key's byte length when already encoded; otherwise the encoding's worst case.</value>
+        private int KeyMaxLength => _encodedKey is { } encodedKey ? encodedKey.Utf8Length : MaxUtf8ByteCount(_key!.Length);
 
         /// <summary>
         /// Writes the prefix of a value's line: the indentation and the dash or value indicator, each followed by a
@@ -183,10 +189,11 @@ public ref partial struct Utf8YamlWriter
                 return written + 1;
             }
 
-            if (_keyUtf8 is { } keyUtf8)
+            if (_encodedKey is { } encodedKey)
             {
-                CopyBytes(ref Unsafe.Add(ref start, written), keyUtf8);
-                written += keyUtf8.Length;
+                int length = encodedKey.Utf8Length;
+                CopyBytes(ref Unsafe.Add(ref start, written), encodedKey.Utf8, length);
+                written += length;
             }
             else
             {
@@ -204,10 +211,10 @@ public ref partial struct Utf8YamlWriter
         /// <returns>The number of bytes written.</returns>
         private int WriteKey(Span<byte> destination)
         {
-            if (_keyUtf8 is not null)
+            if (_encodedKey is { } encodedKey)
             {
-                _keyUtf8.CopyTo(destination);
-                return _keyUtf8.Length;
+                encodedKey.Utf8.AsSpan(0, encodedKey.Utf8Length).CopyTo(destination);
+                return encodedKey.Utf8Length;
             }
 
             return Encoding.UTF8.GetBytes(_key!, destination);

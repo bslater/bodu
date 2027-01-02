@@ -223,6 +223,17 @@ public ref partial struct Utf8YamlWriter
     internal readonly void WritePropertyName(YamlEncodedKey key) => _state.WritePropertyName(key);
 
     /// <summary>
+    /// Writes a mapping key given as its UTF-8 bytes, as <see cref="WritePropertyName(string)" /> writes the text they
+    /// decode to.
+    /// </summary>
+    /// <param name="utf8Name">The UTF-8 bytes of the key text, which are not kept.</param>
+    /// <exception cref="InvalidOperationException">
+    /// The current container is not a mapping, or a key is already pending.
+    /// </exception>
+    internal readonly void WritePropertyNameValue(scoped ReadOnlySpan<byte> utf8Name) =>
+        _state.WritePropertyName(utf8Name);
+
+    /// <summary>
     /// Writes a string scalar value already formatted by <see cref="TryFormatStringScalar(string, out string?)" />, as
     /// <see cref="WriteString(string)" /> writes the string it was formatted from.
     /// </summary>
@@ -245,6 +256,17 @@ public ref partial struct Utf8YamlWriter
     /// </exception>
     internal readonly void WriteStringValue(scoped ReadOnlySpan<char> value) =>
         _state.WriteString(value);
+
+    /// <summary>
+    /// Writes a string scalar value given as its UTF-8 bytes, as <see cref="WriteString(string)" /> writes the string
+    /// they decode to, so that a value a document holds is written without a string.
+    /// </summary>
+    /// <param name="utf8Value">The UTF-8 bytes of the string value.</param>
+    /// <exception cref="InvalidOperationException">
+    /// The document root has already been written, or the current container is a mapping with no pending key.
+    /// </exception>
+    internal readonly void WriteStringValue(scoped ReadOnlySpan<byte> utf8Value) =>
+        _state.WriteString(utf8Value);
 
     /// <summary>
     /// Writes a string scalar value already formatted, given as the UTF-8 bytes of the scalar literal, as

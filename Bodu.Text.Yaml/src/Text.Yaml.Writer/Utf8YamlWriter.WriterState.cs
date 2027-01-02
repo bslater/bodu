@@ -23,7 +23,8 @@ public ref partial struct Utf8YamlWriter
     /// <para>
     /// Each scalar is written as one line - its indentation, its key or dash, its text, and the line break - through a
     /// single span of the destination. A key formatted once for every instance of a type is copied as UTF-8; any other
-    /// key and every value are encoded straight into the span, a value that needs quoting escaped as it is encoded.
+    /// key and every value are encoded straight into the span, a value that needs quoting escaped as it is encoded. A
+    /// plain word given as UTF-8, as a parsed document gives its keys and values, is copied as it is.
     /// </para>
     /// <para>
     /// A destination that breaks the <see cref="IBufferWriter{T}" /> contract by returning a span shorter than it was
@@ -49,6 +50,9 @@ public ref partial struct Utf8YamlWriter
 
         /// <summary>The longest line written aside on the stack for a destination whose span is too short for it; a longer one is written aside in an array from the shared pool.</summary>
         private const int StackLineLength = 256;
+
+        /// <summary>The most UTF-8 bytes of a string value decoded on the stack; a longer one is decoded into an array from the shared pool.</summary>
+        private const int StackValueLength = 128;
 
         /// <summary>The state kept for the next writer created on this thread, or <see langword="null" /> when none is kept.</summary>
         [ThreadStatic]
@@ -82,6 +86,9 @@ public ref partial struct Utf8YamlWriter
         /// here, in one field, rather than in the innermost container's frame.
         /// </remarks>
         private object? _pendingKey;
+
+        /// <summary>The key that holds a plain key given as UTF-8 until it is written, or <see langword="null" /> until the writer is given one.</summary>
+        private YamlEncodedKey? _utf8Key;
 
         /// <summary>
         /// Gets the number of frames currently on the stack.
@@ -169,6 +176,55 @@ public ref partial struct Utf8YamlWriter
         {
             RequireMappingForKey();
             _pendingKey = key;
+        }
+
+        /// <summary>
+        /// Writes a mapping key given as its UTF-8 bytes, as <see cref="WritePropertyName(string)" /> writes the text
+        /// they decode to. The next write supplies its value.
+        /// </summary>
+        /// <param name="utf8Name">The UTF-8 bytes of the key text, which are not kept.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The current container is not a mapping, or a key is already pending.
+        /// </exception>
+        /// <remarks>
+        /// A key that is plainly a word is held in the one <see cref="YamlEncodedKey" /> the writer keeps for such keys
+        /// until it is written. The key of the mapping being written to may still be held there, as the key of a
+        /// container is written only with its first entry, so the mapping's lead is written before the key is replaced;
+        /// the containers around it wrote theirs when it was opened. Any other key is decoded and formatted.
+        /// </remarks>
+        internal void WritePropertyName(scoped ReadOnlySpan<byte> utf8Name)
+        {
+            if (utf8Name.Length > YamlLimits.MaxImplicitKeyLength || !IsPlainWord(utf8Name))
+            {
+                WritePropertyName(Encoding.UTF8.GetString(utf8Name));
+                return;
+            }
+
+            RequireMappingForKey();
+            EnsureStarted(Depth - 1);
+            YamlEncodedKey key = _utf8Key ??= new YamlEncodedKey();
+            key.Set(utf8Name);
+            _pendingKey = key;
+        }
+
+        /// <summary>
+        /// Writes a string scalar value given as its UTF-8 bytes, as <see cref="WriteString(ReadOnlySpan{char})" />
+        /// writes the characters they decode to.
+        /// </summary>
+        /// <param name="utf8Value">The UTF-8 bytes of the string value.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The document root has already been written, or the current container is a mapping with no pending key.
+        /// </exception>
+        /// <remarks>
+        /// A value that is plainly a word is copied into its line; any other is decoded on the stack, or into an array
+        /// from the shared pool, for its characters to decide how it is written.
+        /// </remarks>
+        internal void WriteString(scoped ReadOnlySpan<byte> utf8Value)
+        {
+            if (IsPlainWord(utf8Value))
+                EmitScalar(utf8Value, utf8Value.Length);
+            else
+                WriteDecodedString(utf8Value);
         }
 
         /// <summary>
@@ -308,6 +364,38 @@ public ref partial struct Utf8YamlWriter
             written += utf8.Length;
             written += WriteLineBreak(ref Unsafe.Add(ref line, written), _crLf);
             _output.Advance(written);
+        }
+
+        /// <summary>
+        /// Writes a string scalar value given as its UTF-8 bytes, decoding them to its characters.
+        /// </summary>
+        /// <param name="utf8Value">The UTF-8 bytes of the string value.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The document root has already been written, or the current container is a mapping with no pending key.
+        /// </exception>
+        /// <remarks>
+        /// UTF-8 decodes to at most one UTF-16 code unit a byte. The array a longer value is decoded into is cleared
+        /// before it is returned, as the one a line is written aside in is.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void WriteDecodedString(scoped ReadOnlySpan<byte> utf8Value)
+        {
+            char[]? rented = utf8Value.Length <= StackValueLength ? null : ArrayPool<char>.Shared.Rent(utf8Value.Length);
+            Span<char> value = rented is null ? stackalloc char[StackValueLength] : rented;
+            int length = 0;
+            try
+            {
+                length = Encoding.UTF8.GetChars(utf8Value, value);
+                WriteString(value[..length]);
+            }
+            finally
+            {
+                if (rented is not null)
+                {
+                    rented.AsSpan(0, length).Clear();
+                    ArrayPool<char>.Shared.Return(rented);
+                }
+            }
         }
 
         /// <summary>
@@ -840,20 +928,10 @@ public ref partial struct Utf8YamlWriter
         {
             // A key is held only as a formatted scalar or as the encoded key it was formatted once as, so anything that
             // is not the latter is the former.
-            string scalar;
-            byte[]? utf8;
-            if (key is YamlEncodedKey encoded)
-            {
-                scalar = encoded.Scalar;
-                utf8 = encoded.Utf8;
-            }
-            else
-            {
-                scalar = Unsafe.As<string>(key);
-                utf8 = null;
-            }
+            var encodedKey = key as YamlEncodedKey;
+            string scalar = encodedKey is null ? Unsafe.As<string>(key) : encodedKey.Scalar;
 
-            return new LinePrefix(FitsImplicitKey(scalar) ? PrefixKind.ImplicitKey : PrefixKind.ExplicitKey, indent, scalar, utf8);
+            return new LinePrefix(FitsImplicitKey(scalar) ? PrefixKind.ImplicitKey : PrefixKind.ExplicitKey, indent, scalar, encodedKey);
         }
 
         /// <summary>

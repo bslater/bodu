@@ -4,11 +4,14 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Buffers;
 using System.Text;
 using System.Text.Json;
 using Bodu.Test.Kat;
 using Bodu.Text.Yaml.Document;
+using Bodu.Text.Yaml.Nodes;
 using Bodu.Text.Yaml.Reader;
+using Bodu.Text.Yaml.Writer;
 
 namespace Bodu.Text.Yaml;
 
@@ -41,6 +44,27 @@ public partial class YamlTestCorpusTests
 
         using var doc = YamlDocument.Parse(reemitted);
         Assert.IsTrue(CorpusCompare.Matches(expectedValues[0], doc.RootElement), $"{kat.Id}\n--- re-emitted ---\n{reemitted}");
+    }
+
+    /// <summary>
+    /// Verifies that a supported-valid single-document case is written from its read-only document exactly as the node
+    /// tree of the same text writes it.
+    /// </summary>
+    /// <param name="kat">The corpus vector under test.</param>
+    [TestMethod]
+    [DynamicData(nameof(SupportedPassCases), DynamicDataDisplayName = nameof(KatDisplayName.GetDisplayName), DynamicDataDisplayNameDeclaringType = typeof(KatDisplayName))]
+    [TestCategory("Regression")]
+    public void WriteTo_WhenSupportedValidSingleDocument_ShouldWriteWhatTheNodeTreeWrites(YamlTestVector kat)
+    {
+        if (CorpusCompare.SplitJsonValues(kat.Json!).Count != 1)
+            return;
+
+        string yaml = Encoding.UTF8.GetString(kat.Yaml);
+        using var document = YamlDocument.Parse(yaml);
+        var written = new ArrayBufferWriter<byte>();
+        document.RootElement.WriteTo(new Utf8YamlWriter(written));
+
+        Assert.AreEqual(YamlNode.Parse(yaml)?.ToYamlString() ?? "null\n", Encoding.UTF8.GetString(written.WrittenSpan), kat.Id);
     }
 
     /// <summary>

@@ -7,6 +7,8 @@
 using System.Buffers;
 using System.Text;
 using Bodu.Test.Diagnostics;
+using Bodu.Text.Bencode.Document;
+using Bodu.Text.Bencode.Nodes;
 using Bodu.Text.Bencode.Reader;
 using Bodu.Text.Bencode.Writer;
 
@@ -59,6 +61,74 @@ public sealed class BencodeAllocationTests
 
         Assert.IsGreaterThan(SampleEntryCount, count, "The reader produced too few tokens to be a meaningful measurement.");
         Assert.IsLessThan(512, allocated, $"Tokenizing a {bytes.Length}-byte document allocated {allocated} bytes; the lexical reader should not allocate per token.");
+    }
+
+    /// <summary>
+    /// Verifies that parsing and disposing a document allocates no more for five hundred entries than for five, so the
+    /// document's rows, like its copy of the source, come from a buffer the next document reuses.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void BencodeDocument_WhenParsedAndDisposed_ShouldNotAllocatePerRow()
+    {
+        static void Parse(byte[] bytes)
+        {
+            using var document = BencodeDocument.Parse(bytes);
+            _ = document.RootElement;
+        }
+
+        byte[] few = BuildFlatDictionary(5);
+        byte[] many = BuildFlatDictionary(SampleEntryCount);
+
+        long fewAllocated = MeasureMinimum(() => Parse(few));
+        long manyAllocated = MeasureMinimum(() => Parse(many));
+
+        Assert.IsLessThan(256, manyAllocated - fewAllocated, $"Parsing {SampleEntryCount} entries allocated {manyAllocated} bytes, and five {fewAllocated}; a document should allocate nothing per row.");
+    }
+
+    /// <summary>
+    /// Verifies that reading a list of dictionaries that repeat the same keys into a node tree decodes each key once,
+    /// however many dictionaries hold it, so that the dictionaries share its string.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void BencodeNode_WhenParsingRepeatedKeys_ShouldDecodeEachKeyOnce()
+    {
+        BencodeArray items = BencodeNode.Parse(BuildItemsDocument(SampleEntryCount))!["Items"]!.AsArray();
+        string[] first = [.. items[0]!.AsObject().Keys];
+
+        for (int i = 1; i < items.Count; i++)
+        {
+            string[] keys = [.. items[i]!.AsObject().Keys];
+            for (int k = 0; k < first.Length; k++)
+                Assert.AreSame(first[k], keys[k], $"The key {first[k]} of dictionary {i}.");
+        }
+    }
+
+    /// <summary>
+    /// Verifies that reading and writing a node tree allocates less for its dictionaries than the hash tables their keys
+    /// would take, so a tree that is only read and written builds no lookup for its keys.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void BencodeNode_WhenParsedAndWritten_ShouldNotBuildALookupForEachDictionary()
+    {
+        byte[] bytes = BuildItemsDocument(SampleEntryCount);
+        var output = new ArrayBufferWriter<byte>(1 << 20);
+
+        long allocated = MeasureMinimum(() =>
+        {
+            output.ResetWrittenCount();
+            BencodeNode.Parse(bytes)!.WriteTo(new Utf8BencodeWriter(output));
+        });
+        long lookups = MeasureMinimum(() =>
+        {
+            for (int i = 0; i < SampleEntryCount; i++)
+                _ = new Dictionary<string, BencodeNode?>(StringComparer.Ordinal) { ["Flag"] = null, ["Id"] = null, ["Name"] = null };
+        });
+
+        // A row's nodes and values take some 300 bytes, and its lookup 216 more.
+        Assert.IsLessThan((SampleEntryCount * 340) + 4_096, allocated, $"Reading and writing {SampleEntryCount} dictionaries allocated {allocated} bytes; their lookups alone would take {lookups}.");
     }
 
     /// <summary>

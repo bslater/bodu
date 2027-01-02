@@ -11,6 +11,7 @@ using Bodu.Test.Diagnostics;
 using Bodu.Text.Serialization;
 using Bodu.Text.Yaml.Document;
 using Bodu.Text.Yaml.Reader;
+using Bodu.Text.Yaml.Writer;
 
 namespace Bodu.Text.Yaml;
 
@@ -189,6 +190,41 @@ public sealed class YamlAllocationTests
         long repeatedKeyStrings = ((3L * Mappings) - 3) * 32;
         Assert.AreEqual(distinct.Length, repeated.Length);
         Assert.IsGreaterThan(repeatedKeyStrings * 9 / 10, distinctBytes - repeatedBytes, $"Repeating the flow mapping keys saved {distinctBytes - repeatedBytes} bytes; decoding each once saves {repeatedKeyStrings}.");
+    }
+
+    /// <summary>
+    /// Verifies that writing a parsed document back allocates nothing per key or string, plain or quoted, so that a
+    /// document of five hundred more mappings allocates no more than one of ten: each is written from the document's own
+    /// bytes.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void YamlDocument_WhenWritten_ShouldNotAllocatePerValue()
+    {
+        static long MeasureWrite(int count)
+        {
+            var source = new ArrayBufferWriter<byte>();
+            YamlSerializer.Serialize(source, Enumerable.Range(0, count).Select(i => new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["name"] = "item" + i,
+                ["address"] = "10.0.0." + i,
+                ["note"] = "needs: quotes " + i,
+                ["nested"] = new Dictionary<string, string>(StringComparer.Ordinal) { ["city"] = "caf\u00e9", ["empty"] = string.Empty },
+            }).ToList());
+            using var document = YamlDocument.Parse(source.WrittenSpan);
+            var output = new ArrayBufferWriter<byte>(1 << 20);
+
+            return Measure(() =>
+            {
+                output.ResetWrittenCount();
+                document.RootElement.WriteTo(new Utf8YamlWriter(output));
+            });
+        }
+
+        long few = MeasureWrite(10);
+        long many = MeasureWrite(510);
+
+        Assert.IsLessThan(256, many - few, $"Writing 500 more mappings allocated {many - few} more bytes; a key or a string should be written without allocating.");
     }
 
     /// <summary>

@@ -47,11 +47,16 @@ public sealed class YamlPerformanceTests
 
             yield return [new PerformanceBudget("read tokens", () => ReadTokens(yaml), json.ReadTokens, 3.4, 76_000)];
             yield return [new PerformanceBudget("parse a document", () => ParseDocument(yaml), json.ParseDocument, 1.3, 140)];
-            yield return [new PerformanceBudget("parse a node tree", () => _ = YamlNode.Parse(text)!, json.ParseNode, 1.2, 167_000)];
+            yield return [new PerformanceBudget("parse a node tree", () => _ = YamlNode.Parse(text)!, json.ParseNode, 1.0, 120_000)];
             yield return [new PerformanceBudget("deserialize", () => _ = YamlSerializer.Deserialize<PerformanceCatalog>(yaml), json.Deserialize, 1.4, 54_000)];
-            yield return [new PerformanceBudget("write a document", () => document.RootElement.WriteTo(NewWriter(output)), json.WriteDocument, 5.3, 68_000)];
-            yield return [new PerformanceBudget("write a node tree", () => node.WriteTo(NewWriter(output)), json.WriteNode, 3.6, 300)];
-            yield return [new PerformanceBudget("serialize", () => Serialize(output, catalog), json.Serialize, 2.4, 0)];
+            yield return [new PerformanceBudget("write a document", () => document.RootElement.WriteTo(NewWriter(output)), json.WriteDocument, 3.5, 400)];
+            yield return [new PerformanceBudget("write a node tree", () => node.WriteTo(NewWriter(output)), json.WriteNode, 2.8, 300)];
+            yield return [new PerformanceBudget("serialize", () => Serialize(output, catalog), json.Serialize, 1.8, 0)];
+
+            // A dotted text is no number once it holds a second point, and is written without being parsed as one.
+            string[] addresses = [.. Enumerable.Range(0, 2_000).Select(i => $"10.0.{i / 256}.{i % 256}")];
+            var jsonAddresses = new JsonReference<string[]>(addresses);
+            yield return [new PerformanceBudget("serialize dotted texts", () => Serialize(output, addresses), jsonAddresses.Serialize, 3.5, 0)];
 
             // The array is wrapped, not copied: a copy would take another 8,000 bytes.
             var numbers = new MemberOf<ImmutableArray<int>> { Value = [.. Enumerable.Range(0, 2_000)] };

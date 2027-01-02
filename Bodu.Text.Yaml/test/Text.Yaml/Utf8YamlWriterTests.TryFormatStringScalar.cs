@@ -4,6 +4,8 @@
 // </copyright>
 // ---------------------------------------------------------------------------------------------------------------
 
+using System.Text;
+using Bodu.Text.Yaml.Reader;
 using Bodu.Text.Yaml.Writer;
 
 namespace Bodu.Text.Yaml;
@@ -156,5 +158,43 @@ public partial class Utf8YamlWriterTests
             writer.WriteString(value);
         else
             writer.WriteFormattedString(scalar);
+    }
+
+    /// <summary>
+    /// Verifies that every text of up to six characters that numbers are spelled with, beginning with a digit, a plus
+    /// sign or a decimal point, is written plain exactly when the reader reads it as a string under both schemas.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("Regression")]
+    public void TryFormatStringScalar_WhenTextIsSpelledAsANumber_ShouldWriteItPlainOnlyWhenBothSchemasReadAString()
+    {
+        const string Alphabet = "017.-+_ex";
+        var failures = new List<string>();
+        foreach (char first in "017.+")
+        {
+            for (int length = 1; length <= 6; length++)
+            {
+                char[] text = new char[length];
+                text[0] = first;
+                int combinations = (int)Math.Pow(Alphabet.Length, length - 1);
+                for (int combination = 0; combination < combinations; combination++)
+                {
+                    int rest = combination;
+                    for (int i = 1; i < length; i++, rest /= Alphabet.Length)
+                        text[i] = Alphabet[rest % Alphabet.Length];
+
+                    string value = new(text);
+                    byte[] utf8 = Encoding.UTF8.GetBytes(value);
+                    bool readsAsString = value != "..."
+                        && YamlScalarResolver.Resolve(utf8, YamlSpecVersion.V1_1, out _) == YamlValueKind.String
+                        && YamlScalarResolver.Resolve(utf8, YamlSpecVersion.V1_2, out _) == YamlValueKind.String;
+
+                    if (!Utf8YamlWriter.TryFormatStringScalar(value, out string? scalar) || (scalar == value) != readsAsString)
+                        failures.Add(value);
+                }
+            }
+        }
+
+        Assert.IsEmpty(failures, string.Join(' ', failures.Take(20)));
     }
 }

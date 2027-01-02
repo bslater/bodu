@@ -30,6 +30,9 @@ public ref partial struct Utf8YamlWriter
     /// <summary>The printable ASCII characters other than the colon and the number sign: a string of only these holds none of the characters <see cref="s_plainBreakers" /> holds.</summary>
     private static readonly SearchValues<char> s_plainAscii = SearchValues.Create(BuildPrintableAscii().Replace(":", string.Empty, StringComparison.Ordinal).Replace("#", string.Empty, StringComparison.Ordinal));
 
+    /// <summary>The bytes of <see cref="s_plainAscii" />, in which a word given as UTF-8 is searched.</summary>
+    private static readonly SearchValues<byte> s_plainAsciiUtf8 = SearchValues.Create(Encoding.ASCII.GetBytes(BuildPrintableAscii().Replace(":", string.Empty, StringComparison.Ordinal).Replace("#", string.Empty, StringComparison.Ordinal)));
+
     /// <summary>The characters of every integer and floating-point form of either schema: the digits, the signs, the decimal point, the digit-group separator, the hexadecimal digits in both cases, the letters of the radix prefixes, and those of the infinity and not-a-number spellings.</summary>
     private static readonly SearchValues<char> s_numericFormCharacters = SearchValues.Create("0123456789+-._abcdefABCDEFxoinIN");
 
@@ -112,6 +115,39 @@ public ref partial struct Utf8YamlWriter
 
         return plain ? name : DoubleQuote(name);
     }
+
+    /// <summary>
+    /// Determines whether a text given as its UTF-8 bytes is a word, which is written plain wherever it stands:
+    /// printable ASCII without a colon or a number sign, which begins with a letter, does not end with a space, and
+    /// spells no null or Boolean value.
+    /// </summary>
+    /// <param name="utf8">The UTF-8 bytes of the text.</param>
+    /// <returns>
+    /// <see langword="true" /> when <see cref="IsPlainSafePrintableAscii" /> accepts the text's characters without more
+    /// being asked of them; <see langword="false" /> when the characters must be classified to tell.
+    /// </returns>
+    private static bool IsPlainWord(scoped ReadOnlySpan<byte> utf8) =>
+        !utf8.IsEmpty
+        && (uint)((utf8[0] | 0x20) - 'a') <= 'z' - 'a'
+        && utf8[^1] != (byte)' '
+        && utf8.IndexOfAnyExcept(s_plainAsciiUtf8) < 0
+        && (utf8.Length > 5 || !IsNullOrBooleanSpellingInAnyCase(utf8));
+
+    /// <summary>
+    /// Determines whether a text of at most five bytes is, in any mixture of cases, one of the spellings
+    /// <see cref="IsNullOrBooleanSpelling" /> recognizes in three.
+    /// </summary>
+    /// <param name="utf8">The ASCII bytes of the text.</param>
+    /// <returns><see langword="true" /> when the text may be such a spelling.</returns>
+    private static bool IsNullOrBooleanSpellingInAnyCase(scoped ReadOnlySpan<byte> utf8) =>
+        utf8.Length switch
+        {
+            1 => (utf8[0] | 0x20) is 'y' or 'n',
+            2 => Ascii.EqualsIgnoreCase(utf8, "no"u8) || Ascii.EqualsIgnoreCase(utf8, "on"u8),
+            3 => Ascii.EqualsIgnoreCase(utf8, "yes"u8) || Ascii.EqualsIgnoreCase(utf8, "off"u8),
+            4 => Ascii.EqualsIgnoreCase(utf8, "null"u8) || Ascii.EqualsIgnoreCase(utf8, "true"u8),
+            _ => Ascii.EqualsIgnoreCase(utf8, "false"u8),
+        };
 
     /// <summary>
     /// Determines whether a string can be written, and whether it is written plain or double-quoted.
@@ -405,6 +441,10 @@ public ref partial struct Utf8YamlWriter
     /// with its <c>T</c> and colons, resolves to a string under both without being resolved.
     /// </para>
     /// <para>
+    /// No such form holds more than one decimal point either, so a dotted text such as a network address or a version,
+    /// <c>10.0.0.1</c> or <c>1.2.3</c>, is a string under both as well.
+    /// </para>
+    /// <para>
     /// Any other scalar is resolved through the reader's resolver, which reads UTF-8, so the text is transcoded into a
     /// stack or rented buffer instead of a byte array per scalar.
     /// </para>
@@ -412,6 +452,10 @@ public ref partial struct Utf8YamlWriter
     private static bool ResolvesAsStringUnderBothSchemas(scoped ReadOnlySpan<char> value)
     {
         if (value.IndexOfAnyExcept(s_numericFormCharacters) >= 0)
+            return true;
+
+        int point = value.IndexOf('.');
+        if (point >= 0 && value[(point + 1)..].Contains('.'))
             return true;
 
         int count = Encoding.UTF8.GetByteCount(value);

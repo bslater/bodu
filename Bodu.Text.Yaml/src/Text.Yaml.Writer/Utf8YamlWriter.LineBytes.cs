@@ -81,15 +81,16 @@ public ref partial struct Utf8YamlWriter
     /// Copies bytes to a destination known to hold them.
     /// </summary>
     /// <param name="destination">The first byte to write.</param>
-    /// <param name="source">The bytes to copy, which do not overlap the destination.</param>
+    /// <param name="source">The array that begins with the bytes to copy, which do not overlap the destination.</param>
+    /// <param name="count">The number of bytes to copy, at most the array's length.</param>
     /// <remarks>
     /// Most keys are a few bytes long, so one of four to sixteen bytes is copied in two overlapping loads and stores
     /// rather than through a call, and any other through the span copy.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void CopyBytes(ref byte destination, byte[] source)
+    private static void CopyBytes(ref byte destination, byte[] source, int count)
     {
-        nuint length = (uint)source.Length;
+        nuint length = (uint)count;
         ref byte first = ref MemoryMarshal.GetArrayDataReference(source);
         if (length - 8 <= 8)
         {
@@ -107,7 +108,7 @@ public ref partial struct Utf8YamlWriter
         }
         else
         {
-            source.AsSpan().CopyTo(MemoryMarshal.CreateSpan(ref destination, source.Length));
+            source.AsSpan(0, count).CopyTo(MemoryMarshal.CreateSpan(ref destination, count));
         }
     }
 
