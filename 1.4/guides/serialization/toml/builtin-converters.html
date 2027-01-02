@@ -16,7 +16,7 @@
       <meta name="docfx:rel" content="../../../">
       
       
-      <meta name="docfx:docurl" content="https://github.com/bslater/bodu/blob/v1.4.0/docs/guides/serialization/toml/builtin-converters.md/#L1">
+      <meta name="docfx:docurl" content="https://github.com/bslater/bodu/blob/master/docs/guides/serialization/toml/builtin-converters.md/#L1">
       <meta name="loc:inThisArticle" content="In this article">
       <meta name="loc:searchResultsCount" content="{count} results for &quot;{query}&quot;">
       <meta name="loc:searchNoResults" content="No results for &quot;{query}&quot;">
@@ -174,7 +174,7 @@
 <td><code>decimal</code></td>
 <td>float <strong>or</strong> invariant string, per <a class="xref" href="../../../api/Bodu.Text.Toml.TomlDecimalHandling.html">TomlDecimalHandling</a></td>
 <td>float, integer, <strong>or</strong> string</td>
-<td><code>Float</code> (default) is native but lossy beyond binary64; <code>String</code> round-trips all 28 digits. Read accepts all three forms regardless of the setting.</td>
+<td><code>Float</code> (default) is native but writes only the digits binary64 holds; <code>String</code> round-trips all 28 digits. Read accepts all three forms regardless of the setting, and keeps every digit of a float that <code>decimal</code> can hold.</td>
 </tr>
 <tr>
 <td><code>sbyte</code> <code>byte</code> <code>short</code> <code>ushort</code> <code>int</code> <code>uint</code> <code>long</code> <code>ulong</code> <code>nint</code> <code>nuint</code></td>
@@ -266,14 +266,39 @@
 <td>A <code>Stack&lt;T&gt;</code> round-trip reverses: the writer emits pop order.</td>
 </tr>
 <tr>
+<td><code>ISet&lt;T&gt;</code> / <code>IReadOnlySet&lt;T&gt;</code>, the immutable collections and their interfaces, <code>FrozenSet&lt;T&gt;</code>, <code>ReadOnlyCollection&lt;T&gt;</code>, <code>ReadOnlyObservableCollection&lt;T&gt;</code>, <code>ReadOnlySet&lt;T&gt;</code> (.NET 9 and later), <code>ArraySegment&lt;T&gt;</code></td>
+<td>array</td>
+<td>A set interface is read as a <code>HashSet&lt;T&gt;</code>. An <code>ImmutableArray&lt;T&gt;</code> wraps the array it is read into, without a copy, and one never given a value is written empty. An <code>ImmutableStack&lt;T&gt;</code> reverses as a <code>Stack&lt;T&gt;</code> does.</td>
+</tr>
+<tr>
 <td>dictionaries with <code>string</code>, integer, <code>enum</code>, <code>Guid</code>, <code>bool</code>, or <code>char</code> keys</td>
 <td>table</td>
 <td>Non-string keys are written in invariant text, and enum keys by name, as described below. The newer scalars (<code>Version</code>, <code>TimeSpan</code>, <code>decimal</code>, <code>Half</code>, 128-bit integers) are deliberately not key types.</td>
 </tr>
 <tr>
+<td><code>Dictionary&lt;TKey, TValue&gt;</code> and <code>SortedDictionary&lt;TKey, TValue&gt;</code> with any other key, such as a <code>double</code></td>
+<td>array of tables with the keys <code>Key</code> and <code>Value</code></td>
+<td>Read back from the pairs. A pair that repeats a key or has none raises <a class="xref" href="../../../api/Bodu.Text.Toml.TomlSerializationException.html">TomlSerializationException</a>. The dictionary interfaces and the immutable, frozen and read-only dictionaries cannot be read with such a key.</td>
+</tr>
+<tr>
+<td><code>ImmutableDictionary&lt;TKey, TValue&gt;</code> and its interface, <code>ImmutableSortedDictionary&lt;TKey, TValue&gt;</code>, <code>FrozenDictionary&lt;TKey, TValue&gt;</code>, <code>ReadOnlyDictionary&lt;TKey, TValue&gt;</code></td>
+<td>table</td>
+<td>Keys and values as for any other dictionary.</td>
+</tr>
+<tr>
+<td>any other type that enumerates and has no member of its own that can be set, such as <code>BlockingCollection&lt;T&gt;</code></td>
+<td>an array of its elements, or a table for a dictionary</td>
+<td>Written only: reading one fails with <a class="xref" href="../../../api/Bodu.Text.Toml.TomlSerializationException.html">TomlSerializationException</a> naming the type. A model of your own that enumerates and has members to set, or one marked with a serialization attribute, is mapped by its members as any other is.</td>
+</tr>
+<tr>
+<td><code>KeyValuePair&lt;TKey, TValue&gt;</code></td>
+<td>table with the keys <code>Key</code> and <code>Value</code>, named by the naming policy</td>
+<td>A key that is absent reads as the default.</td>
+</tr>
+<tr>
 <td>plain classes and structs</td>
 <td>table</td>
-<td>The catch-all object converter, consulted last. Delegates, reflection types (<code>Type</code> and the other <code>MemberInfo</code> types) and pointers are not plain objects: without a converter of your own, a member of one fails with <code>NotSupportedException</code> naming its type.</td>
+<td>The catch-all object converter, consulted last. Delegates, reflection types (<code>Type</code> and the other <code>MemberInfo</code> types), pointers, <code>Memory&lt;T&gt;</code> and <code>ReadOnlyMemory&lt;T&gt;</code> of anything but bytes and, unless <code>IncludeFields</code> is set, value tuples are not plain objects: without a converter of your own, a member of one fails with <code>NotSupportedException</code> naming its type.</td>
 </tr>
 <tr>
 <td><code>object</code>-typed members</td>
@@ -358,7 +383,7 @@
     <footer class="border-top text-secondary">
       <div class="container-xxl">
         <div class="flex-fill">
-          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: v1.4.0 · Commit: 4fd91dc · Built: 2026-12-04 (UTC)</span>
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 08b2feb · Built: 2027-01-02 (UTC)</span>
         </div>
       </div>
     </footer>

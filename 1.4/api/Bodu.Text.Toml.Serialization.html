@@ -18,7 +18,7 @@
       <meta name="docfx:rel" content="../">
       
       
-      <meta name="docfx:docurl" content="https://github.com/bslater/bodu/blob/v1.4.0/docs/apidoc/Bodu.Text.Toml.Serialization.md/#L2">
+      <meta name="docfx:docurl" content="https://github.com/bslater/bodu/blob/master/docs/apidoc/Bodu.Text.Toml.Serialization.md/#L2">
       <meta name="loc:inThisArticle" content="In this article">
       <meta name="loc:searchResultsCount" content="{count} results for &quot;{query}&quot;">
       <meta name="loc:searchNoResults" content="No results for &quot;{query}&quot;">
@@ -94,7 +94,7 @@
 <div id="bodu-framework-state" hidden data-bodu-framework-list="net10.0|.NET 10|net-10.0;net8.0|.NET 8|net-8.0"></div>
   <div class="facts text-secondary">
     <dl class="bodu-package"><dt>Package</dt><dd>
-      <div><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.Toml">Bodu.Text.Toml</a> <span class="bodu-package-version">1.4.0</span>
+      <div><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.Toml">Bodu.Text.Toml</a> <span class="bodu-package-version">1.4.1</span>
 </div>
     </dd></dl>
   </div>
@@ -102,7 +102,7 @@
   <div class="markdown level0 conceptual">
 <p><img src="../images/hero-toml.svg" alt="Bodu.Text.Toml.Serialization"></p>
 <h2 id="purpose">Purpose</h2>
-<p><strong>Bodu.Text.Toml.Serialization</strong> holds the extensibility surface of the <a class="xref" href="Bodu.Text.Toml.TomlSerializer.html">TomlSerializer</a>: the converter base types you derive from to control how a CLR type is written and read, and the built-in enum converters. A converter reads through the normalized <a class="xref" href="Bodu.Text.Toml.Reader.TomlDocumentReader.html">TomlDocumentReader</a> and writes through the <a class="xref" href="Bodu.Text.Toml.Writer.Utf8TomlWriter.html">Utf8TomlWriter</a>. The attribute family, naming policies, and serialization callbacks it works with are shared across formats and live in <a class="xref" href="Bodu.Text.Serialization.html">Bodu.Text.Serialization</a>.</p>
+<p><strong>Bodu.Text.Toml.Serialization</strong> holds the extensibility surface of the <a class="xref" href="Bodu.Text.Toml.TomlSerializer.html">TomlSerializer</a>: the converter base types you derive from to control how a CLR type is written and read, the built-in enum converters, and the attribute that chooses the form a member is written in. A converter reads through the normalized <a class="xref" href="Bodu.Text.Toml.Reader.TomlDocumentReader.html">TomlDocumentReader</a> and writes through the <a class="xref" href="Bodu.Text.Toml.Writer.Utf8TomlWriter.html">Utf8TomlWriter</a>. The attribute family, naming policies, and serialization callbacks it works with are shared across formats and live in <a class="xref" href="Bodu.Text.Serialization.html">Bodu.Text.Serialization</a>.</p>
 <h2 id="key-types">Key types</h2>
 <ul>
 <li><a class="xref" href="Bodu.Text.Toml.Serialization.TomlConverter.html">TomlConverter</a> - the non-generic root (<code>CanConvert</code>) that <code>TomlSerializerOptions.Converters</code> holds.</li>
@@ -110,6 +110,7 @@
 <li><a class="xref" href="Bodu.Text.Toml.Serialization.TomlConverterFactory.html">TomlConverterFactory</a> - the base for converter families: <code>CanConvert</code> plus <code>CreateConverter</code> for a closed type.</li>
 <li><a class="xref" href="Bodu.Text.Toml.Serialization.TomlStringEnumConverter.html">TomlStringEnumConverter</a> / <a class="xref" href="Bodu.Text.Toml.Serialization.TomlStringEnumConverter-1.html">TomlStringEnumConverter&lt;TEnum&gt;</a> - enums as member-name strings, with an optional <a class="xref" href="Bodu.Text.Serialization.NamingPolicy.html">NamingPolicy</a> and an integer fallback that, turned off, also rejects a string holding an integer and refuses to write a value that is neither a member nor a combination of flags.</li>
 <li><a class="xref" href="Bodu.Text.Toml.Serialization.TomlNumberEnumConverter-1.html">TomlNumberEnumConverter&lt;TEnum&gt;</a> - enums as their underlying integer.</li>
+<li><a class="xref" href="Bodu.Text.Toml.Serialization.TomlStyleAttribute.html">TomlStyleAttribute</a> - the form one member is written in: an integer base, a string style, or an inline table.</li>
 </ul>
 <h2 id="example">Example</h2>
 <pre><code class="lang-csharp">using Bodu.Text.Toml;
@@ -181,6 +182,12 @@ member name, applying an optional naming policy and honoring <a class="xref" hre
 individual members.</p>
 </dd>
     </dl>
+    <dl class="jumplist" data-bodu-frameworks="net8.0 net10.0">
+      <dt><a class="xref" href="Bodu.Text.Toml.Serialization.TomlStyleAttribute.html">TomlStyleAttribute</a></dt>
+      <dd><p>Specifies the form a property or field is written in where TOML has more than one: the base of its integers, the
+form of its strings, and whether its tables are written inline.</p>
+</dd>
+    </dl>
 
 
 </article>
@@ -199,7 +206,7 @@ individual members.</p>
     <footer class="border-top text-secondary">
       <div class="container-xxl">
         <div class="flex-fill">
-          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: v1.4.0 · Commit: 4fd91dc · Built: 2026-12-04 (UTC)</span>
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 08b2feb · Built: 2027-01-02 (UTC)</span>
         </div>
       </div>
     </footer>

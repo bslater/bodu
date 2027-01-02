@@ -93,7 +93,7 @@
 
   <h1 id="Bodu_Text_Toml_Nodes_TomlNode" data-uid="Bodu.Text.Toml.Nodes.TomlNode" class="text-break" data-bodu-frameworks="net8.0 net10.0">
 TomlNode Class
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h1>
 <div id="bodu-framework-state" hidden data-bodu-framework-list="net10.0|.NET 10|net-10.0;net8.0|.NET 8|net-8.0"></div>
 
@@ -102,9 +102,9 @@ TomlNode Class
   <div class="facts text-secondary">
     <dl><dt>Namespace</dt><dd><a class="xref" href="Bodu.html">Bodu</a>.<a class="xref" href="Bodu.Text.html">Text</a>.<a class="xref" href="Bodu.Text.Toml.html">Toml</a>.<a class="xref" href="Bodu.Text.Toml.Nodes.html">Nodes</a></dd></dl>
   <dl><dt>Assembly</dt><dd>Bodu.Text.Toml.dll</dd></dl>
-  <dl class="bodu-package"><dt>Package</dt><dd><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.Toml">Bodu.Text.Toml</a> <span class="bodu-package-version">1.4.0</span>
+  <dl class="bodu-package"><dt>Package</dt><dd><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.Toml">Bodu.Text.Toml</a> <span class="bodu-package-version">1.4.1</span>
 </dd></dl>
-  <dl class="bodu-source"><dt>Source</dt><dd><a href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs">TomlNode.cs</a></dd></dl>
+  <dl class="bodu-source"><dt>Source</dt><dd><a href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs">TomlNode.cs</a></dd></dl>
   </div>
 
   <div class="markdown summary"><p>Represents a single node in a mutable TOML document object model, serving as the base for the three concrete node
@@ -224,12 +224,61 @@ one of its own descendants, which would make the tree a cycle.
 </h2>
 
 
+  <a id="Bodu_Text_Toml_Nodes_TomlNode_InlineComment_" data-uid="Bodu.Text.Toml.Nodes.TomlNode.InlineComment*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_Nodes_TomlNode_InlineComment" data-uid="Bodu.Text.Toml.Nodes.TomlNode.InlineComment">
+  InlineComment
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets or sets the comment at the end of this node's line.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string? InlineComment { get; set; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></dt>
+    <dd><p>The text after the <code>#</code>, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when there is no comment.</p>
+</dd>
+  </dl>
+
+
+
+
+  <h4 class="section" id="Bodu_Text_Toml_Nodes_TomlNode_InlineComment_remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>The line is that of a value, that of the end of an array, or that of a table's header. An array of tables has no
+line of its own, and neither has a root table, so the comment is written on a line after the
+<a class="xref" href="Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_LeadingComments">LeadingComments</a>.</p>
+</div>
+
+  <h4 class="section">Exceptions</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></dt>
+    <dd><p>Thrown when the assigned text contains a line break or another control character other than a tab, or an
+unpaired surrogate.</p>
+</dd>
+  </dl>
+
+
+  </section>
+
+
   <a id="Bodu_Text_Toml_Nodes_TomlNode_Item_" data-uid="Bodu.Text.Toml.Nodes.TomlNode.Item*"></a>
 
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_Item_System_Int32_" data-uid="Bodu.Text.Toml.Nodes.TomlNode.Item(System.Int32)">
   this[int]
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -281,7 +330,7 @@ one of its own descendants, which would make the tree a cycle.
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_Item_System_String_" data-uid="Bodu.Text.Toml.Nodes.TomlNode.Item(System.String)">
   this[string]
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -329,12 +378,62 @@ one of its own descendants, which would make the tree a cycle.
   </section>
 
 
+  <a id="Bodu_Text_Toml_Nodes_TomlNode_LeadingComments_" data-uid="Bodu.Text.Toml.Nodes.TomlNode.LeadingComments*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_Nodes_TomlNode_LeadingComments" data-uid="Bodu.Text.Toml.Nodes.TomlNode.LeadingComments">
+  LeadingComments
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets the comments on the lines above this node.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IList&lt;string&gt; LeadingComments { get; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ilist-1">IList</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</dt>
+    <dd><p>The comments in order, each the text after its <code>#</code>. The list is empty when there are none, and can be
+changed.</p>
+</dd>
+  </dl>
+
+
+
+
+  <h4 class="section" id="Bodu_Text_Toml_Nodes_TomlNode_LeadingComments_remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>
+The text is written after the <code>#</code> as it is, so a comment that should read <code># note</code> is added as
+<code>" note"</code>. A line break in it starts another comment line. Text that holds another control character, a tab
+excepted, makes the write throw.
+</p>
+<p>
+The comments are written above the member's key, the table's header, or the array element. Those of an array of
+tables are written above its first header, before those of its first element, and those of a root table above
+the document, with a blank line after them.
+</p>
+</div>
+
+
+
+  </section>
+
+
   <a id="Bodu_Text_Toml_Nodes_TomlNode_Parent_" data-uid="Bodu.Text.Toml.Nodes.TomlNode.Parent*"></a>
 
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_Parent" data-uid="Bodu.Text.Toml.Nodes.TomlNode.Parent">
   Parent
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -371,7 +470,7 @@ one of its own descendants, which would make the tree a cycle.
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_Root" data-uid="Bodu.Text.Toml.Nodes.TomlNode.Root">
   Root
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -412,7 +511,7 @@ one of its own descendants, which would make the tree a cycle.
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_AsArray" data-uid="Bodu.Text.Toml.Nodes.TomlNode.AsArray">
   AsArray()
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -455,7 +554,7 @@ one of its own descendants, which would make the tree a cycle.
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_AsObject" data-uid="Bodu.Text.Toml.Nodes.TomlNode.AsObject">
   AsObject()
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -498,7 +597,7 @@ one of its own descendants, which would make the tree a cycle.
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_AsValue" data-uid="Bodu.Text.Toml.Nodes.TomlNode.AsValue">
   AsValue()
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -541,11 +640,11 @@ one of its own descendants, which would make the tree a cycle.
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_DeepClone" data-uid="Bodu.Text.Toml.Nodes.TomlNode.DeepClone">
   DeepClone()
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
-  <div class="markdown level1 summary"><p>Creates a deep copy of this node and its entire subtree.</p>
+  <div class="markdown level1 summary"><p>Creates a deep copy of this node and its entire subtree, comments included.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
 
@@ -578,7 +677,7 @@ one of its own descendants, which would make the tree a cycle.
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_DeepEquals_Bodu_Text_Toml_Nodes_TomlNode_Bodu_Text_Toml_Nodes_TomlNode_" data-uid="Bodu.Text.Toml.Nodes.TomlNode.DeepEquals(Bodu.Text.Toml.Nodes.TomlNode,Bodu.Text.Toml.Nodes.TomlNode)">
   DeepEquals(TomlNode?, TomlNode?)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -616,7 +715,7 @@ content; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-r
 
   <h4 class="section" id="Bodu_Text_Toml_Nodes_TomlNode_DeepEquals_Bodu_Text_Toml_Nodes_TomlNode_Bodu_Text_Toml_Nodes_TomlNode__remarks">Remarks</h4>
   <div class="markdown level1 remarks"><p>Scalars compare by kind and value. Arrays compare element-wise in order, and tables compare by key set with
-equal values, independently of in-memory key order.</p>
+equal values, independently of in-memory key order. Comments are not compared.</p>
 </div>
 
 
@@ -629,7 +728,7 @@ equal values, independently of in-memory key order.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_GetValueKind" data-uid="Bodu.Text.Toml.Nodes.TomlNode.GetValueKind">
   GetValueKind()
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -666,7 +765,7 @@ equal values, independently of in-memory key order.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_GetValue__1" data-uid="Bodu.Text.Toml.Nodes.TomlNode.GetValue``1">
   GetValue&lt;T&gt;()
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -717,7 +816,7 @@ equal values, independently of in-memory key order.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_Parse_System_ReadOnlySpan_System_Byte__" data-uid="Bodu.Text.Toml.Nodes.TomlNode.Parse(System.ReadOnlySpan{System.Byte})">
   Parse(ReadOnlySpan&lt;byte&gt;)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -766,12 +865,12 @@ equal values, independently of in-memory key order.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_Parse_System_ReadOnlySpan_System_Byte__Bodu_Text_Toml_Nodes_TomlNodeOptions_" data-uid="Bodu.Text.Toml.Nodes.TomlNode.Parse(System.ReadOnlySpan{System.Byte},Bodu.Text.Toml.Nodes.TomlNodeOptions)">
   Parse(ReadOnlySpan&lt;byte&gt;, TomlNodeOptions)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
-  <div class="markdown level1 summary"><p>Parses a single TOML document into a node tree, using the supplied options for every table created while
-parsing.</p>
+  <div class="markdown level1 summary"><p>Parses a single TOML document into a node tree, using the supplied options for the parse and for every table it
+creates.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
 
@@ -785,7 +884,8 @@ parsing.</p>
     <dd><p>The UTF-8 TOML source bytes.</p>
 </dd>
     <dt><code>options</code> <a class="xref" href="Bodu.Text.Toml.Nodes.TomlNodeOptions.html">TomlNodeOptions</a></dt>
-    <dd><p>The node options controlling property-name case sensitivity.</p>
+    <dd><p>The options, which select the TOML version to parse, whether property names ignore case, and whether comments
+are kept.</p>
 </dd>
   </dl>
 
@@ -806,14 +906,16 @@ parsing.</p>
   <div class="markdown level1 remarks"><p>Every <a class="xref" href="Bodu.Text.Toml.Nodes.TomlObject.html">TomlObject</a> materialized while parsing adopts the comparison selected by
 <code class="paramref">options</code>, so a case-insensitive parse yields a tree whose table lookups ignore case. Such a
 tree cannot hold two keys of one table that differ only in case, which TOML allows, so the parse throws where
-the second of them starts rather than keep only one of their values.</p>
+the second of them starts rather than keep only one of their values. Comments are dropped unless
+<a class="xref" href="Bodu.Text.Toml.Nodes.TomlNodeOptions.html#Bodu_Text_Toml_Nodes_TomlNodeOptions_PreserveComments">PreserveComments</a> is set.</p>
 </div>
 
   <h4 class="section">Exceptions</h4>
   <dl class="parameters">
     <dt><a class="xref" href="Bodu.Text.Toml.TomlFormatException.html">TomlFormatException</a></dt>
-    <dd><p>Thrown when <code class="paramref">utf8Toml</code> is not a valid TOML document, or when <code class="paramref">options</code>
-selects case-insensitive lookups and a table holds two keys that differ only in case.</p>
+    <dd><p>Thrown when <code class="paramref">utf8Toml</code> is not a valid document of the TOML version
+<a class="xref" href="Bodu.Text.Toml.Nodes.TomlNodeOptions.html#Bodu_Text_Toml_Nodes_TomlNodeOptions_SpecVersion">SpecVersion</a> selects, or when <code class="paramref">options</code> selects case-insensitive
+lookups and a table holds two keys that differ only in case.</p>
 </dd>
   </dl>
 
@@ -826,7 +928,7 @@ selects case-insensitive lookups and a table holds two keys that differ only in 
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_ToString" data-uid="Bodu.Text.Toml.Nodes.TomlNode.ToString">
   ToString()
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -852,6 +954,21 @@ selects case-insensitive lookups and a table holds two keys that differ only in 
 
 
 
+  <h4 class="section" id="Bodu_Text_Toml_Nodes_TomlNode_ToString_remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>A <a class="xref" href="Bodu.Text.Toml.Nodes.TomlObject.html">TomlObject</a> renders as the document <a class="xref" href="Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_ToUtf8Bytes">ToUtf8Bytes()</a> writes for it. A
+<a class="xref" href="Bodu.Text.Toml.Nodes.TomlArray.html">TomlArray</a>, which cannot be a document's root, renders as the inline array a document writes for
+it after a member's key, such as <code>[1, &quot;two&quot;, { a = 3 }]</code>. A <a class="xref" href="Bodu.Text.Toml.Nodes.TomlValue.html">TomlValue</a> renders as the text of
+its value, and never throws.</p>
+<p>
+The comments inside a table or array are rendered with it, as are those of a table itself. Those around an array
+or a value are written by whatever holds it.
+</p>
+<p>
+A table or array is rendered by writing it as TOML, so its <a class="xref" href="Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_ToString">ToString()</a> throws, as
+<a class="xref" href="Bodu.Text.Toml.Nodes.TomlNode.html#Bodu_Text_Toml_Nodes_TomlNode_ToUtf8Bytes">ToUtf8Bytes()</a> does, when the subtree rooted at it holds a <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> entry, which
+has no TOML representation, or a string or key with an unpaired surrogate, which has no UTF-8 encoding.
+</p>
+</div>
 
 
 
@@ -863,7 +980,7 @@ selects case-insensitive lookups and a table holds two keys that differ only in 
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_ToUtf8Bytes" data-uid="Bodu.Text.Toml.Nodes.TomlNode.ToUtf8Bytes">
   ToUtf8Bytes()
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -905,12 +1022,66 @@ selects case-insensitive lookups and a table holds two keys that differ only in 
   </section>
 
 
+  <a id="Bodu_Text_Toml_Nodes_TomlNode_ToUtf8Bytes_" data-uid="Bodu.Text.Toml.Nodes.TomlNode.ToUtf8Bytes*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_Nodes_TomlNode_ToUtf8Bytes_Bodu_Text_Toml_Writer_TomlWriterOptions_" data-uid="Bodu.Text.Toml.Nodes.TomlNode.ToUtf8Bytes(Bodu.Text.Toml.Writer.TomlWriterOptions)">
+  ToUtf8Bytes(TomlWriterOptions)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Serializes this node to a new TOML byte array, using the supplied writer options.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public byte[] ToUtf8Bytes(TomlWriterOptions options)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>options</code> <a class="xref" href="Bodu.Text.Toml.Writer.TomlWriterOptions.html">TomlWriterOptions</a></dt>
+    <dd><p>The options, which select the layout and the maximum nesting depth.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.byte">byte</a>[]</dt>
+    <dd><p>The UTF-8 TOML encoding of this node.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+  <h4 class="section">Exceptions</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></dt>
+    <dd><p>Thrown when a string or key in the subtree rooted at this node contains an unpaired surrogate.</p>
+</dd>
+    <dt><a class="xref" href="Bodu.Text.Toml.TomlSerializationException.html">TomlSerializationException</a></dt>
+    <dd><p>Thrown when this node's root is not a <a class="xref" href="Bodu.Text.Toml.Nodes.TomlObject.html">TomlObject</a>, the subtree rooted at this node contains a
+<a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> entry, which has no TOML representation, or it is nested deeper than
+<code class="paramref">options</code> allows.</p>
+</dd>
+  </dl>
+
+
+  </section>
+
+
   <a id="Bodu_Text_Toml_Nodes_TomlNode_WriteTo_" data-uid="Bodu.Text.Toml.Nodes.TomlNode.WriteTo*"></a>
 
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_WriteTo_Bodu_Text_Toml_Writer_Utf8TomlWriter_" data-uid="Bodu.Text.Toml.Nodes.TomlNode.WriteTo(Bodu.Text.Toml.Writer.Utf8TomlWriter)">
   WriteTo(Utf8TomlWriter)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -966,7 +1137,7 @@ representation.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Explicit_Bodu_Text_Toml_Nodes_TomlNode__System_Boolean" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Explicit(Bodu.Text.Toml.Nodes.TomlNode)~System.Boolean">
   explicit operator bool(TomlNode)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1017,7 +1188,7 @@ representation.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Explicit_Bodu_Text_Toml_Nodes_TomlNode__System_DateOnly" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Explicit(Bodu.Text.Toml.Nodes.TomlNode)~System.DateOnly">
   explicit operator DateOnly(TomlNode)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1068,7 +1239,7 @@ representation.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Explicit_Bodu_Text_Toml_Nodes_TomlNode__System_DateTime" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Explicit(Bodu.Text.Toml.Nodes.TomlNode)~System.DateTime">
   explicit operator DateTime(TomlNode)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1119,7 +1290,7 @@ representation.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Explicit_Bodu_Text_Toml_Nodes_TomlNode__System_DateTimeOffset" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Explicit(Bodu.Text.Toml.Nodes.TomlNode)~System.DateTimeOffset">
   explicit operator DateTimeOffset(TomlNode)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1170,7 +1341,7 @@ representation.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Explicit_Bodu_Text_Toml_Nodes_TomlNode__System_Double" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Explicit(Bodu.Text.Toml.Nodes.TomlNode)~System.Double">
   explicit operator double(TomlNode)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1221,7 +1392,7 @@ representation.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Explicit_Bodu_Text_Toml_Nodes_TomlNode__System_Int32" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Explicit(Bodu.Text.Toml.Nodes.TomlNode)~System.Int32">
   explicit operator int(TomlNode)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1273,7 +1444,7 @@ integer.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Explicit_Bodu_Text_Toml_Nodes_TomlNode__System_Int64" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Explicit(Bodu.Text.Toml.Nodes.TomlNode)~System.Int64">
   explicit operator long(TomlNode)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1324,7 +1495,7 @@ integer.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Explicit_Bodu_Text_Toml_Nodes_TomlNode__System_String" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Explicit(Bodu.Text.Toml.Nodes.TomlNode)~System.String">
   explicit operator string(TomlNode)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1375,7 +1546,7 @@ integer.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Explicit_Bodu_Text_Toml_Nodes_TomlNode__System_TimeOnly" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Explicit(Bodu.Text.Toml.Nodes.TomlNode)~System.TimeOnly">
   explicit operator TimeOnly(TomlNode)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1426,7 +1597,7 @@ integer.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Implicit_System_Boolean__Bodu_Text_Toml_Nodes_TomlNode" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Implicit(System.Boolean)~Bodu.Text.Toml.Nodes.TomlNode">
   implicit operator TomlNode(bool)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1468,7 +1639,7 @@ integer.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Implicit_System_DateOnly__Bodu_Text_Toml_Nodes_TomlNode" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Implicit(System.DateOnly)~Bodu.Text.Toml.Nodes.TomlNode">
   implicit operator TomlNode(DateOnly)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1510,7 +1681,7 @@ integer.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Implicit_System_DateTime__Bodu_Text_Toml_Nodes_TomlNode" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Implicit(System.DateTime)~Bodu.Text.Toml.Nodes.TomlNode">
   implicit operator TomlNode(DateTime)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1552,7 +1723,7 @@ integer.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Implicit_System_DateTimeOffset__Bodu_Text_Toml_Nodes_TomlNode" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Implicit(System.DateTimeOffset)~Bodu.Text.Toml.Nodes.TomlNode">
   implicit operator TomlNode(DateTimeOffset)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1594,7 +1765,7 @@ integer.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Implicit_System_Double__Bodu_Text_Toml_Nodes_TomlNode" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Implicit(System.Double)~Bodu.Text.Toml.Nodes.TomlNode">
   implicit operator TomlNode(double)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1636,7 +1807,7 @@ integer.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Implicit_System_Int32__Bodu_Text_Toml_Nodes_TomlNode" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Implicit(System.Int32)~Bodu.Text.Toml.Nodes.TomlNode">
   implicit operator TomlNode(int)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1678,7 +1849,7 @@ integer.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Implicit_System_Int64__Bodu_Text_Toml_Nodes_TomlNode" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Implicit(System.Int64)~Bodu.Text.Toml.Nodes.TomlNode">
   implicit operator TomlNode(long)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1720,7 +1891,7 @@ integer.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Implicit_System_String__Bodu_Text_Toml_Nodes_TomlNode" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Implicit(System.String)~Bodu.Text.Toml.Nodes.TomlNode">
   implicit operator TomlNode(string)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1762,7 +1933,7 @@ integer.</p>
   <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
   <h3 id="Bodu_Text_Toml_Nodes_TomlNode_op_Implicit_System_TimeOnly__Bodu_Text_Toml_Nodes_TomlNode" data-uid="Bodu.Text.Toml.Nodes.TomlNode.op_Implicit(System.TimeOnly)~Bodu.Text.Toml.Nodes.TomlNode">
   implicit operator TomlNode(TimeOnly)
-  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/4fd91dc2d16f1da1ccd196dbf088cdb0ac33c8f9/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml.Nodes/TomlNode.cs"><i class="bi bi-code-slash"></i></a>
   </h3>
 
 
@@ -1826,7 +1997,7 @@ integer.</p>
     <footer class="border-top text-secondary">
       <div class="container-xxl">
         <div class="flex-fill">
-          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: v1.4.0 · Commit: 4fd91dc · Built: 2026-12-04 (UTC)</span>
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 08b2feb · Built: 2027-01-02 (UTC)</span>
         </div>
       </div>
     </footer>

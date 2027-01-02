@@ -19221,6 +19221,20 @@
     },
     {
       "type": "ManagedReference",
+      "source_relative_path": "api/Bodu.Text.Toml.Serialization.TomlStyleAttribute.yml",
+      "output": {
+        ".html": {
+          "relative_path": "api/Bodu.Text.Toml.Serialization.TomlStyleAttribute.html"
+        }
+      },
+      "version": "",
+      "Uid": null,
+      "IsMRef": true,
+      "Title": "Bodu.Text.Toml.Serialization.TomlStyleAttribute",
+      "Summary": "<p sourcefile=\"api/Bodu.Text.Toml.Serialization.TomlStyleAttribute.yml\" sourcestartlinenumber=\"1\">Specifies the form a property or field is written in where TOML has more than one: the base of its integers, the\nform of its strings, and whether its tables are written inline.</p>\n"
+    },
+    {
+      "type": "ManagedReference",
       "source_relative_path": "api/Bodu.Text.Toml.Serialization.yml",
       "output": {
         ".html": {
@@ -19274,6 +19288,34 @@
       "IsMRef": true,
       "Title": "Bodu.Text.Toml.TomlFormatException",
       "Summary": "<p sourcefile=\"api/Bodu.Text.Toml.TomlFormatException.yml\" sourcestartlinenumber=\"1\">Represents an error that occurs when TOML data is malformed or violates the TOML specification.</p>\n"
+    },
+    {
+      "type": "ManagedReference",
+      "source_relative_path": "api/Bodu.Text.Toml.TomlIntegerFormat.yml",
+      "output": {
+        ".html": {
+          "relative_path": "api/Bodu.Text.Toml.TomlIntegerFormat.html"
+        }
+      },
+      "version": "",
+      "Uid": null,
+      "IsMRef": true,
+      "Title": "Bodu.Text.Toml.TomlIntegerFormat",
+      "Summary": "<p sourcefile=\"api/Bodu.Text.Toml.TomlIntegerFormat.yml\" sourcestartlinenumber=\"1\">Specifies the base an integer is written in.</p>\n"
+    },
+    {
+      "type": "ManagedReference",
+      "source_relative_path": "api/Bodu.Text.Toml.TomlLayout.yml",
+      "output": {
+        ".html": {
+          "relative_path": "api/Bodu.Text.Toml.TomlLayout.html"
+        }
+      },
+      "version": "",
+      "Uid": null,
+      "IsMRef": true,
+      "Title": "Bodu.Text.Toml.TomlLayout",
+      "Summary": "<p sourcefile=\"api/Bodu.Text.Toml.TomlLayout.yml\" sourcestartlinenumber=\"1\">Describes how a TOML document is laid out where TOML offers a choice: its indentation, how wide a line may become,\nwhich strings are written without escapes, which tables are written inline, and what ends a line.</p>\n"
     },
     {
       "type": "ManagedReference",
@@ -19344,6 +19386,20 @@
       "IsMRef": true,
       "Title": "Bodu.Text.Toml.TomlSpecVersion",
       "Summary": "<p sourcefile=\"api/Bodu.Text.Toml.TomlSpecVersion.yml\" sourcestartlinenumber=\"1\">Identifies the version of the TOML specification the reader enforces. The version controls a small number of grammar\nfeatures that TOML v1.1.0 added relative to TOML v1.0.0.</p>\n"
+    },
+    {
+      "type": "ManagedReference",
+      "source_relative_path": "api/Bodu.Text.Toml.TomlStringStyle.yml",
+      "output": {
+        ".html": {
+          "relative_path": "api/Bodu.Text.Toml.TomlStringStyle.html"
+        }
+      },
+      "version": "",
+      "Uid": null,
+      "IsMRef": true,
+      "Title": "Bodu.Text.Toml.TomlStringStyle",
+      "Summary": "<p sourcefile=\"api/Bodu.Text.Toml.TomlStringStyle.yml\" sourcestartlinenumber=\"1\">Specifies which of TOML's string forms a string value is written in.</p>\n"
     },
     {
       "type": "ManagedReference",

@@ -16,7 +16,7 @@
       <meta name="docfx:rel" content="../../../">
       
       
-      <meta name="docfx:docurl" content="https://github.com/bslater/bodu/blob/v1.4.0/docs/guides/serialization/yaml/builtin-converters.md/#L1">
+      <meta name="docfx:docurl" content="https://github.com/bslater/bodu/blob/master/docs/guides/serialization/yaml/builtin-converters.md/#L1">
       <meta name="loc:inThisArticle" content="In this article">
       <meta name="loc:searchResultsCount" content="{count} results for &quot;{query}&quot;">
       <meta name="loc:searchNoResults" content="No results for &quot;{query}&quot;">
@@ -213,14 +213,39 @@
 <td>Block-style on write; an empty collection writes as flow <code>[]</code>. On read the elements are bound into a <code>List&lt;T&gt;</code> and copied into the requested concrete type.</td>
 </tr>
 <tr>
+<td><code>ISet&lt;T&gt;</code> / <code>IReadOnlySet&lt;T&gt;</code>, the immutable collections and their interfaces, <code>FrozenSet&lt;T&gt;</code>, <code>ReadOnlyCollection&lt;T&gt;</code>, <code>ReadOnlyObservableCollection&lt;T&gt;</code>, <code>ReadOnlySet&lt;T&gt;</code> (.NET 9 and later), <code>ArraySegment&lt;T&gt;</code></td>
+<td>sequence</td>
+<td>A set interface is read as a <code>HashSet&lt;T&gt;</code>. An <code>ImmutableArray&lt;T&gt;</code> wraps the array it is read into, without a copy, and one never given a value is written empty. An <code>ImmutableStack&lt;T&gt;</code> reverses as a <code>Stack&lt;T&gt;</code> does.</td>
+</tr>
+<tr>
 <td><code>IDictionary&lt;TKey,TValue&gt;</code> / <code>IReadOnlyDictionary&lt;TKey,TValue&gt;</code> and concrete dictionaries</td>
 <td>mapping</td>
 <td>Written in insertion order. Keys are stringified in invariant text, and enum keys by name, as described under <a href="#enums">Enums</a>; on read a non-<code>string</code> key type is parsed back (enum keys by name, other keys via <code>Convert.ChangeType</code>). Mapping keys resolve to unique scalar strings (the Bodu YAML Core Tree Profile) - a duplicate stringified key on write raises <a class="xref" href="../../../api/Bodu.Text.Yaml.YamlSerializationException.html">YamlSerializationException</a>.</td>
 </tr>
 <tr>
+<td><code>ImmutableDictionary&lt;TKey, TValue&gt;</code> and its interface, <code>ImmutableSortedDictionary&lt;TKey, TValue&gt;</code>, <code>FrozenDictionary&lt;TKey, TValue&gt;</code>, <code>ReadOnlyDictionary&lt;TKey, TValue&gt;</code></td>
+<td>mapping</td>
+<td>Keys and values as for any other dictionary.</td>
+</tr>
+<tr>
+<td>any other type that enumerates and has no member of its own that can be set, such as <code>BlockingCollection&lt;T&gt;</code></td>
+<td>a sequence of its elements, or a mapping for a dictionary</td>
+<td>Written only: reading one fails with <a class="xref" href="../../../api/Bodu.Text.Yaml.YamlSerializationException.html">YamlSerializationException</a> naming the type. A model of your own that enumerates and has members to set, or one marked with a serialization attribute, is mapped by its members as any other is.</td>
+</tr>
+<tr>
+<td>dictionaries keyed by any other type than a string, an integer, an <code>enum</code>, a <code>Guid</code>, a <code>bool</code> or a <code>char</code>, and non-generic ones such as <code>Hashtable</code></td>
+<td>mapping</td>
+<td>Each key is written as its invariant text and read as a <code>string</code>, so a dictionary that takes no string as a key is written only: reading one raises <a class="xref" href="../../../api/Bodu.Text.Yaml.YamlSerializationException.html">YamlSerializationException</a> naming the type.</td>
+</tr>
+<tr>
+<td><code>KeyValuePair&lt;TKey, TValue&gt;</code></td>
+<td>mapping with the keys <code>Key</code> and <code>Value</code>, named by the naming policy</td>
+<td>A key that is absent reads as the default.</td>
+</tr>
+<tr>
 <td>plain classes and structs</td>
 <td>mapping</td>
-<td>The catch-all object converter, consulted last; properties first (reflection order), then public fields when <code>IncludeFields</code> is set. Read requires a public parameterless constructor and sets each writable member. Delegates, reflection types (<code>Type</code> and the other <code>MemberInfo</code> types) and pointers are not plain objects: without a converter of your own, a member of one fails with <code>NotSupportedException</code> naming its type.</td>
+<td>The catch-all object converter, consulted last; properties first (reflection order), then public fields when <code>IncludeFields</code> is set. Read requires a public parameterless constructor and sets each writable member. Delegates, reflection types (<code>Type</code> and the other <code>MemberInfo</code> types), pointers, <code>Memory&lt;T&gt;</code> and <code>ReadOnlyMemory&lt;T&gt;</code> and, unless <code>IncludeFields</code> is set, value tuples are not plain objects: without a converter of your own, a member of one fails with <code>NotSupportedException</code> naming its type.</td>
 </tr>
 <tr>
 <td><code>object</code>-typed members</td>
@@ -316,7 +341,7 @@ options.Converters.Add(new YamlStringEnumConverter(NamingPolicy.SnakeCaseLower, 
     <footer class="border-top text-secondary">
       <div class="container-xxl">
         <div class="flex-fill">
-          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: v1.4.0 · Commit: 4fd91dc · Built: 2026-12-04 (UTC)</span>
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 08b2feb · Built: 2027-01-02 (UTC)</span>
         </div>
       </div>
     </footer>

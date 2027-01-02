@@ -18,7 +18,7 @@
       <meta name="docfx:rel" content="../">
       
       
-      <meta name="docfx:docurl" content="https://github.com/bslater/bodu/blob/v1.4.0/docs/apidoc/Bodu.Text.Toml.md/#L2">
+      <meta name="docfx:docurl" content="https://github.com/bslater/bodu/blob/master/docs/apidoc/Bodu.Text.Toml.md/#L2">
       <meta name="loc:inThisArticle" content="In this article">
       <meta name="loc:searchResultsCount" content="{count} results for &quot;{query}&quot;">
       <meta name="loc:searchNoResults" content="No results for &quot;{query}&quot;">
@@ -94,7 +94,7 @@
 <div id="bodu-framework-state" hidden data-bodu-framework-list="net10.0|.NET 10|net-10.0;net8.0|.NET 8|net-8.0"></div>
   <div class="facts text-secondary">
     <dl class="bodu-package"><dt>Package</dt><dd>
-      <div><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.Toml">Bodu.Text.Toml</a> <span class="bodu-package-version">1.4.0</span>
+      <div><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.Toml">Bodu.Text.Toml</a> <span class="bodu-package-version">1.4.1</span>
 </div>
     </dd></dl>
   </div>
@@ -117,7 +117,9 @@
 <p><strong>Serializer (<code>Bodu.Text.Toml</code>)</strong></p>
 <ul>
 <li><a class="xref" href="Bodu.Text.Toml.TomlSerializer.html">TomlSerializer</a> - static façade. <code>Serialize</code> to <code>string</code> / <code>IBufferWriter&lt;byte&gt;</code> and <code>SerializeAsync</code> to a <code>Stream</code>; <code>Deserialize&lt;T&gt;</code> from <code>string</code> / <code>ReadOnlySpan&lt;byte&gt;</code> / <code>Stream</code> and <code>DeserializeAsync&lt;T&gt;</code> from a <code>Stream</code>. Writing to a stream is asynchronous only.</li>
-<li><a class="xref" href="Bodu.Text.Toml.TomlSerializerOptions.html">TomlSerializerOptions</a> - converters, naming policy, ignore conditions, depth, <code>IncludeFields</code>, <code>SpecVersion</code>, <code>ByteArrayHandling</code>, and <code>DecimalHandling</code>; cached and frozen on first use.</li>
+<li><a class="xref" href="Bodu.Text.Toml.TomlSerializerOptions.html">TomlSerializerOptions</a> - converters, naming policy, ignore conditions, depth, <code>IncludeFields</code>, <code>SpecVersion</code>, <code>ByteArrayHandling</code>, <code>DecimalHandling</code>, and <code>Layout</code>; cached and frozen on first use.</li>
+<li><a class="xref" href="Bodu.Text.Toml.TomlLayout.html">TomlLayout</a> - how a document is laid out: indentation, line widths, literal and multi-line strings, inline tables, and line endings.</li>
+<li><a class="xref" href="Bodu.Text.Toml.TomlStringStyle.html">TomlStringStyle</a>, <a class="xref" href="Bodu.Text.Toml.TomlIntegerFormat.html">TomlIntegerFormat</a> - the forms one string or integer can be written in.</li>
 <li><a class="xref" href="Bodu.Text.Toml.TomlSerializerDefaults.html">TomlSerializerDefaults</a> - the <code>General</code> / <code>Web</code> preset selector.</li>
 <li><a class="xref" href="Bodu.Text.Serialization.NamingPolicy.html">NamingPolicy</a> - camel, snake, and kebab casing policies.</li>
 <li><a class="xref" href="Bodu.Text.Toml.TomlTokenType.html">TomlTokenType</a>, <a class="xref" href="Bodu.Text.Toml.TomlValueKind.html">TomlValueKind</a> - the token and value-kind enumerations.</li>
@@ -127,7 +129,7 @@
 <p><strong>Low-level reader / writer</strong></p>
 <ul>
 <li><a class="xref" href="Bodu.Text.Toml.Reader.Utf8TomlReader.html">Utf8TomlReader</a> (+ <a class="xref" href="Bodu.Text.Toml.Reader.TomlReaderOptions.html">TomlReaderOptions</a>) - forward-only, allocation-free token reader.</li>
-<li><a class="xref" href="Bodu.Text.Toml.Writer.Utf8TomlWriter.html">Utf8TomlWriter</a> (+ <a class="xref" href="Bodu.Text.Toml.Writer.TomlWriterOptions.html">TomlWriterOptions</a>) - forward-only token writer; emits normalized, block-style TOML.</li>
+<li><a class="xref" href="Bodu.Text.Toml.Writer.Utf8TomlWriter.html">Utf8TomlWriter</a> (+ <a class="xref" href="Bodu.Text.Toml.Writer.TomlWriterOptions.html">TomlWriterOptions</a>) - forward-only token writer; emits normalized, block-style TOML, or the layout its options ask for.</li>
 </ul>
 <p><strong>Document object models</strong></p>
 <ul>
@@ -138,6 +140,7 @@
 <ul>
 <li><a class="xref" href="Bodu.Text.Toml.Serialization.TomlConverter-1.html">TomlConverter&lt;T&gt;</a> / <a class="xref" href="Bodu.Text.Toml.Serialization.TomlConverterFactory.html">TomlConverterFactory</a> - base types for custom per-type converters and converter families.</li>
 <li><a class="xref" href="Bodu.Text.Serialization.PropertyNameAttribute.html">PropertyNameAttribute</a>, <a class="xref" href="Bodu.Text.Serialization.IgnoreAttribute.html">IgnoreAttribute</a>, <a class="xref" href="Bodu.Text.Serialization.ConverterAttribute.html">ConverterAttribute</a>, and the rest of the attribute family (<code>PropertyOrder</code>, <code>Constructor</code>, <code>Required</code>, <code>Include</code>, <code>ExtensionData</code>, <code>NamingPolicy</code>, <code>UnmappedMemberHandling</code>, <code>ObjectCreationHandling</code>, <code>StringEnumMemberName</code>).</li>
+<li><a class="xref" href="Bodu.Text.Toml.Serialization.TomlStyleAttribute.html">TomlStyleAttribute</a> - the form one member is written in: an integer base, a string style, or an inline table.</li>
 <li><a class="xref" href="Bodu.Text.Serialization.IOnSerializing.html">IOnSerializing</a>, <a class="xref" href="Bodu.Text.Serialization.IOnSerialized.html">IOnSerialized</a>, <a class="xref" href="Bodu.Text.Serialization.IOnDeserializing.html">IOnDeserializing</a>, <a class="xref" href="Bodu.Text.Serialization.IOnDeserialized.html">IOnDeserialized</a> - the serialization callbacks.</li>
 <li><a class="xref" href="Bodu.Text.Toml.Serialization.TomlStringEnumConverter.html">TomlStringEnumConverter</a>, <a class="xref" href="Bodu.Text.Toml.Serialization.TomlNumberEnumConverter-1.html">TomlNumberEnumConverter&lt;TEnum&gt;</a> - the built-in enum converters.</li>
 </ul>
@@ -204,6 +207,12 @@ Classes
 </dd>
     </dl>
     <dl class="jumplist" data-bodu-frameworks="net8.0 net10.0">
+      <dt><a class="xref" href="Bodu.Text.Toml.TomlLayout.html">TomlLayout</a></dt>
+      <dd><p>Describes how a TOML document is laid out where TOML offers a choice: its indentation, how wide a line may become,
+which strings are written without escapes, which tables are written inline, and what ends a line.</p>
+</dd>
+    </dl>
+    <dl class="jumplist" data-bodu-frameworks="net8.0 net10.0">
       <dt><a class="xref" href="Bodu.Text.Toml.TomlSerializationException.html">TomlSerializationException</a></dt>
       <dd><p>The exception thrown when a value cannot be bound to or from a TOML document during serialization - for example a
 type mismatch, a missing required member, or a value TOML cannot represent.</p>
@@ -235,6 +244,11 @@ Enums
 </dd>
     </dl>
     <dl class="jumplist" data-bodu-frameworks="net8.0 net10.0">
+      <dt><a class="xref" href="Bodu.Text.Toml.TomlIntegerFormat.html">TomlIntegerFormat</a></dt>
+      <dd><p>Specifies the base an integer is written in.</p>
+</dd>
+    </dl>
+    <dl class="jumplist" data-bodu-frameworks="net8.0 net10.0">
       <dt><a class="xref" href="Bodu.Text.Toml.TomlSerializerDefaults.html">TomlSerializerDefaults</a></dt>
       <dd><p>Specifies a base set of defaults applied when a <a class="xref" href="Bodu.Text.Toml.TomlSerializerOptions.html">TomlSerializerOptions</a> instance is created for a particular
 usage scenario.</p>
@@ -244,6 +258,11 @@ usage scenario.</p>
       <dt><a class="xref" href="Bodu.Text.Toml.TomlSpecVersion.html">TomlSpecVersion</a></dt>
       <dd><p>Identifies the version of the TOML specification the reader enforces. The version controls a small number of grammar
 features that TOML v1.1.0 added relative to TOML v1.0.0.</p>
+</dd>
+    </dl>
+    <dl class="jumplist" data-bodu-frameworks="net8.0 net10.0">
+      <dt><a class="xref" href="Bodu.Text.Toml.TomlStringStyle.html">TomlStringStyle</a></dt>
+      <dd><p>Specifies which of TOML's string forms a string value is written in.</p>
 </dd>
     </dl>
     <dl class="jumplist" data-bodu-frameworks="net8.0 net10.0">
@@ -275,7 +294,7 @@ specification.</p>
     <footer class="border-top text-secondary">
       <div class="container-xxl">
         <div class="flex-fill">
-          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: v1.4.0 · Commit: 4fd91dc · Built: 2026-12-04 (UTC)</span>
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 08b2feb · Built: 2027-01-02 (UTC)</span>
         </div>
       </div>
     </footer>

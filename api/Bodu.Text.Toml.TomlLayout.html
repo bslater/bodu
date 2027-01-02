@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+      <title>TomlLayout Class
+ | BODU </title>
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="title" content="TomlLayout Class
+ | BODU ">
+      
+      <meta name="description" content="Describes how a TOML document is laid out where TOML offers a choice: its indentation, how wide a line may become, which strings are written without escapes, which tables are written inline, and what ends a line.">
+      <link rel="icon" href="../images/favicon.svg">
+      <link rel="stylesheet" href="../public/docfx.min.css">
+      <link rel="stylesheet" href="../public/main.css">
+      <meta name="docfx:navrel" content="../toc.html">
+      <meta name="docfx:tocrel" content="toc.html">
+      
+      <meta name="docfx:rel" content="../">
+      
+      
+      
+      <meta name="loc:inThisArticle" content="In this article">
+      <meta name="loc:searchResultsCount" content="{count} results for &quot;{query}&quot;">
+      <meta name="loc:searchNoResults" content="No results for &quot;{query}&quot;">
+      <meta name="loc:tocFilter" content="Filter by title">
+      <meta name="loc:nextArticle" content="Next">
+      <meta name="loc:prevArticle" content="Previous">
+      <meta name="loc:themeLight" content="Light">
+      <meta name="loc:themeDark" content="Dark">
+      <meta name="loc:themeAuto" content="Auto">
+      <meta name="loc:changeTheme" content="Change theme">
+      <meta name="loc:copy" content="Copy">
+      <meta name="loc:downloadPdf" content="Download PDF">
+
+      <script type="module" src="./../public/docfx.min.js"></script>
+
+      <script>
+        const theme = localStorage.getItem('theme') || 'auto'
+        document.documentElement.setAttribute('data-bs-theme', theme === 'auto' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme)
+      </script>
+
+  </head>
+
+  <body class="tex2jax_ignore" data-layout="" data-yaml-mime="ManagedReference">
+    <header class="bg-body border-bottom">
+      <nav id="autocollapse" class="navbar navbar-expand-md" role="navigation">
+        <div class="container-xxl flex-nowrap">
+          <a class="navbar-brand" href="../index.html">
+            <img id="logo" class="svg" src="../images/favicon.svg" alt="BODU">
+            BODU
+          </a>
+          <button class="btn btn-lg d-md-none border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navpanel" aria-controls="navpanel" aria-expanded="false" aria-label="Toggle navigation">
+            <i class="bi bi-three-dots"></i>
+          </button>
+          <div class="collapse navbar-collapse" id="navpanel">
+            <div id="navbar">
+              <form class="search" role="search" id="search">
+                <i class="bi bi-search"></i>
+                <input class="form-control" id="search-query" type="search" disabled placeholder="Search" autocomplete="off" aria-label="Search">
+              </form>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <main class="container-xxl">
+      <div class="toc-offcanvas">
+        <div class="offcanvas-md offcanvas-start" tabindex="-1" id="tocOffcanvas" aria-labelledby="tocOffcanvasLabel">
+          <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="tocOffcanvasLabel">Table of Contents</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#tocOffcanvas" aria-label="Close"></button>
+          </div>
+          <div class="offcanvas-body">
+            <nav class="toc" id="toc"></nav>
+          </div>
+        </div>
+      </div>
+
+      <div class="content">
+        <div class="actionbar">
+          <button class="btn btn-lg border-0 d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#tocOffcanvas" aria-controls="tocOffcanvas" aria-expanded="false" aria-label="Show table of contents">
+            <i class="bi bi-list"></i>
+          </button>
+
+          <nav id="breadcrumb"></nav>
+        </div>
+
+        <article data-uid="Bodu.Text.Toml.TomlLayout">
+
+
+
+
+  <h1 id="Bodu_Text_Toml_TomlLayout" data-uid="Bodu.Text.Toml.TomlLayout" class="text-break" data-bodu-frameworks="net8.0 net10.0">
+TomlLayout Class
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs"><i class="bi bi-code-slash"></i></a>
+  </h1>
+<div id="bodu-framework-state" hidden data-bodu-framework-list="net10.0|.NET 10|net-10.0;net8.0|.NET 8|net-8.0"></div>
+
+  <h2 id="Bodu_Text_Toml_TomlLayout_definition" class="bodu-definition">Definition</h2>
+
+  <div class="facts text-secondary">
+    <dl><dt>Namespace</dt><dd><a class="xref" href="Bodu.html">Bodu</a>.<a class="xref" href="Bodu.Text.html">Text</a>.<a class="xref" href="Bodu.Text.Toml.html">Toml</a></dd></dl>
+  <dl><dt>Assembly</dt><dd>Bodu.Text.Toml.dll</dd></dl>
+  <dl class="bodu-package"><dt>Package</dt><dd><a class="bodu-package-id" href="https://www.nuget.org/packages/Bodu.Text.Toml">Bodu.Text.Toml</a> <span class="bodu-package-version">1.4.1</span>
+</dd></dl>
+  <dl class="bodu-source"><dt>Source</dt><dd><a href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs">TomlLayout.cs</a></dd></dl>
+  </div>
+
+  <div class="markdown summary"><p>Describes how a TOML document is laid out where TOML offers a choice: its indentation, how wide a line may become,
+which strings are written without escapes, which tables are written inline, and what ends a line.</p>
+</div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed record TomlLayout : IEquatable&lt;TomlLayout&gt;</code></pre>
+  </div>
+
+
+
+
+  <dl class="typelist inheritance">
+    <dt>Inheritance</dt>
+    <dd>
+      <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+      <div><span class="xref">TomlLayout</span></div>
+    </dd>
+  </dl>
+
+  <dl class="typelist implements">
+    <dt>Implements</dt>
+    <dd>
+      <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable</a>&lt;<a class="xref" href="Bodu.Text.Toml.TomlLayout.html">TomlLayout</a>&gt;</div>
+    </dd>
+  </dl>
+
+
+
+  <dl class="typelist inheritedMembers">
+    <dt>Inherited Members</dt>
+    <dd>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    </dd>
+  </dl>
+
+  <dl class="typelist extensionMethods">
+    <dt>Extension Methods</dt>
+    <dd>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_AtLeast__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.AtLeast&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_AtMost__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.AtMost&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_IsEqualTo__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.IsEqualTo&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_Max__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.Max&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+  <div>
+      <a class="xref" href="Bodu.Extensions.ComparableExtensions.html#Bodu_Extensions_ComparableExtensions_Min__1___0___0_System_Collections_Generic_IComparer___0__">ComparableExtensions.Min&lt;T&gt;(T, T, IComparer&lt;T&gt;)</a>
+  </div>
+    </dd>
+  </dl>
+
+  <div class="markdown conceptual"></div>
+
+
+  <h2 id="Bodu_Text_Toml_TomlLayout_examples">Examples</h2>
+  <pre><code class="lang-csharp">var options = new TomlSerializerOptions
+{
+    Layout = new TomlLayout
+    {
+        IndentSize = 2,
+        MaxArrayWidth = 80,
+        MaxInlineTableWidth = 60,
+        LiteralStrings = true,
+    },
+};
+
+string toml = TomlSerializer.Serialize(config, options);
+// [server]
+// root = 'C:\srv\www'
+// limits = { cpu = 4, memory = 8192 }
+//
+//   [server.logging]
+//   ...</code></pre>
+
+
+  <h2 id="Bodu_Text_Toml_TomlLayout_remarks">Remarks</h2>
+  <div class="markdown level0 remarks"><p>
+A layout is given to the serializer through <a class="xref" href="Bodu.Text.Toml.TomlSerializerOptions.html#Bodu_Text_Toml_TomlSerializerOptions_Layout">Layout</a> and to a writer through
+<a class="xref" href="Bodu.Text.Toml.Writer.TomlWriterOptions.html#Bodu_Text_Toml_Writer_TomlWriterOptions_Layout">Layout</a>. It changes the text of a document and never what the text says: a
+document reads back the same, comments included, whatever its layout, and is valid under both TOML v1.0.0 and
+v1.1.0. A layout with every property at its default gives the normalized text a writer without a layout gives.
+</p>
+<p>
+The layout is applied to the finished document, in a pass over its text, so a write with a layout takes longer than
+one without. A write without one is not affected.
+</p>
+<p>
+Instances are immutable, and one can be used by any number of writers and threads at once.
+</p>
+</div>
+
+
+  <h2 class="section" id="constructors">Constructors
+</h2>
+
+
+  <a id="Bodu_Text_Toml_TomlLayout__ctor_" data-uid="Bodu.Text.Toml.TomlLayout.#ctor*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_TomlLayout__ctor" data-uid="Bodu.Text.Toml.TomlLayout.#ctor">
+  TomlLayout()
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"></div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TomlLayout()</code></pre>
+  </div>
+
+
+
+
+
+
+
+
+
+
+
+
+  </section>
+
+
+  <h2 class="section" id="properties">Properties
+</h2>
+
+
+  <a id="Bodu_Text_Toml_TomlLayout_IndentSize_" data-uid="Bodu.Text.Toml.TomlLayout.IndentSize*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_TomlLayout_IndentSize" data-uid="Bodu.Text.Toml.TomlLayout.IndentSize">
+  IndentSize
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets the number of spaces a table is indented by for each table that encloses it.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int IndentSize { get; init; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></dt>
+    <dd><p>The number of spaces, from 0 to 32; the default is 0, which indents nothing.</p>
+</dd>
+  </dl>
+
+
+
+
+  <h4 class="section" id="Bodu_Text_Toml_TomlLayout_IndentSize_remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>The header of a table and its lines start at the same column, and the root table and the tables directly within
+it are never indented. The elements of an array written one to a line are indented by this many spaces more than
+the array, or by four when this is 0.</p>
+</div>
+
+  <h4 class="section">Exceptions</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></dt>
+    <dd><p>Thrown when the value is less than 0 or greater than 32.</p>
+</dd>
+  </dl>
+
+
+  </section>
+
+
+  <a id="Bodu_Text_Toml_TomlLayout_LiteralStrings_" data-uid="Bodu.Text.Toml.TomlLayout.LiteralStrings*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_TomlLayout_LiteralStrings" data-uid="Bodu.Text.Toml.TomlLayout.LiteralStrings">
+  LiteralStrings
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets a value indicating whether a string that holds a backslash or a quotation mark is written as a literal
+string, <code>'C:\temp'</code>, where nothing is escaped.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool LiteralStrings { get; init; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> to write such a string between apostrophes when that form can hold it; otherwise,
+<a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>. The default is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+  <h4 class="section" id="Bodu_Text_Toml_TomlLayout_LiteralStrings_remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>A literal string cannot hold an apostrophe or a control character other than a tab, so a string that has one
+keeps its quotation marks and escapes. Keys keep them too.</p>
+</div>
+
+
+
+  </section>
+
+
+  <a id="Bodu_Text_Toml_TomlLayout_MaxArrayWidth_" data-uid="Bodu.Text.Toml.TomlLayout.MaxArrayWidth*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_TomlLayout_MaxArrayWidth" data-uid="Bodu.Text.Toml.TomlLayout.MaxArrayWidth">
+  MaxArrayWidth
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets the widest line, in characters, that an array is written on; an array that would take a wider one is
+written with one element to a line.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int MaxArrayWidth { get; init; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></dt>
+    <dd><p>The number of characters, counting the indentation and the key but not a comment at the end of the line; the
+default is 0, which sets no limit.</p>
+</dd>
+  </dl>
+
+
+
+
+  <h4 class="section" id="Bodu_Text_Toml_TomlLayout_MaxArrayWidth_remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>An array within an array is broken up in the same way when its own line would be too wide. An array within an
+inline table stays on the table's line. An array of tables is written as <code>[[header]]</code> sections, which this
+does not affect.</p>
+</div>
+
+  <h4 class="section">Exceptions</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></dt>
+    <dd><p>Thrown when the value is negative.</p>
+</dd>
+  </dl>
+
+
+  </section>
+
+
+  <a id="Bodu_Text_Toml_TomlLayout_MaxInlineTableWidth_" data-uid="Bodu.Text.Toml.TomlLayout.MaxInlineTableWidth*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_TomlLayout_MaxInlineTableWidth" data-uid="Bodu.Text.Toml.TomlLayout.MaxInlineTableWidth">
+  MaxInlineTableWidth
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets the widest line, in characters, that a table is written inline on, as <code>key = { a = 1, b = 2 }</code>; a
+table that would take a wider one keeps its <code>[header]</code> section.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int MaxInlineTableWidth { get; init; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></dt>
+    <dd><p>The number of characters, counting the indentation and the key; the default is 0, which writes no table inline.</p>
+</dd>
+  </dl>
+
+
+
+
+  <h4 class="section" id="Bodu_Text_Toml_TomlLayout_MaxInlineTableWidth_remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>
+A table is written inline when all of it fits, so one that holds another is written inline together with it or
+not at all. A table that holds an array of tables, a comment or a string of several lines keeps its section, as
+does the table that is an element of an array of tables.
+</p>
+<p>
+The inline tables of a table follow its other lines, in the order they were written. TOML does not order the
+keys of a table.
+</p>
+</div>
+
+  <h4 class="section">Exceptions</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></dt>
+    <dd><p>Thrown when the value is negative.</p>
+</dd>
+  </dl>
+
+
+  </section>
+
+
+  <a id="Bodu_Text_Toml_TomlLayout_MultiLineStrings_" data-uid="Bodu.Text.Toml.TomlLayout.MultiLineStrings*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_TomlLayout_MultiLineStrings" data-uid="Bodu.Text.Toml.TomlLayout.MultiLineStrings">
+  MultiLineStrings
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets a value indicating whether a string that holds a line feed is written on several lines, between groups of
+three quotation marks.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool MultiLineStrings { get; init; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> to write such a string on several lines; otherwise, <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>. The
+default is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+  <h4 class="section" id="Bodu_Text_Toml_TomlLayout_MultiLineStrings_remarks">Remarks</h4>
+  <div class="markdown level1 remarks"><p>
+This applies to a string that is the value of a <code>key = value</code> line, not to one in an array or an inline
+table. With <a class="xref" href="Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_LiteralStrings">LiteralStrings</a> set as well, a string that also holds a backslash or a quotation mark
+is written between groups of three apostrophes when that form can hold it.
+</p>
+<p>
+The line feeds are part of the string, so they are written as line feeds whatever <a class="xref" href="Bodu.Text.Toml.TomlLayout.html#Bodu_Text_Toml_TomlLayout_NewLine">NewLine</a> is. A
+string that holds a carriage return stays on one line, where an editor cannot change which line breaks it has.
+</p>
+</div>
+
+
+
+  </section>
+
+
+  <a id="Bodu_Text_Toml_TomlLayout_NewLine_" data-uid="Bodu.Text.Toml.TomlLayout.NewLine*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_TomlLayout_NewLine" data-uid="Bodu.Text.Toml.TomlLayout.NewLine">
+  NewLine
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Gets the line break that ends each line.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string NewLine { get; init; }</code></pre>
+  </div>
+
+
+
+
+
+  <h4 class="section">Property Value</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></dt>
+    <dd><p>A line feed, <code>&quot;\n&quot;</code>, or a carriage return and a line feed, <code>&quot;\r\n&quot;</code>; the default is a line feed on
+every platform.</p>
+</dd>
+  </dl>
+
+
+
+
+
+  <h4 class="section">Exceptions</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></dt>
+    <dd><p>Thrown when the value is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</dd>
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></dt>
+    <dd><p>Thrown when the value is neither <code>&quot;\n&quot;</code> nor <code>&quot;\r\n&quot;</code>, the only line breaks TOML has.</p>
+</dd>
+  </dl>
+
+
+  </section>
+
+
+  <h2 class="section" id="methods">Methods
+</h2>
+
+
+  <a id="Bodu_Text_Toml_TomlLayout_Equals_" data-uid="Bodu.Text.Toml.TomlLayout.Equals*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_TomlLayout_Equals_Bodu_Text_Toml_TomlLayout_" data-uid="Bodu.Text.Toml.TomlLayout.Equals(Bodu.Text.Toml.TomlLayout)">
+  Equals(TomlLayout?)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Indicates whether the current object is equal to another object of the same type.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool Equals(TomlLayout? other)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>other</code> <a class="xref" href="Bodu.Text.Toml.TomlLayout.html">TomlLayout</a></dt>
+    <dd><p>An object to compare with this object.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the current object is equal to the <code class="paramref">other</code> parameter; otherwise, <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+  </section>
+
+
+  <a id="Bodu_Text_Toml_TomlLayout_Equals_" data-uid="Bodu.Text.Toml.TomlLayout.Equals*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_TomlLayout_Equals_System_Object_" data-uid="Bodu.Text.Toml.TomlLayout.Equals(System.Object)">
+  Equals(object?)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Determines whether the specified object is equal to the current object.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public override bool Equals(object? obj)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>obj</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></dt>
+    <dd><p>The object to compare with the current object.</p>
+</dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the specified object  is equal to the current object; otherwise, <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+  </section>
+
+
+  <a id="Bodu_Text_Toml_TomlLayout_GetHashCode_" data-uid="Bodu.Text.Toml.TomlLayout.GetHashCode*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_TomlLayout_GetHashCode" data-uid="Bodu.Text.Toml.TomlLayout.GetHashCode">
+  GetHashCode()
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Serves as the default hash function.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public override int GetHashCode()</code></pre>
+  </div>
+
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></dt>
+    <dd><p>A hash code for the current object.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+  </section>
+
+
+  <a id="Bodu_Text_Toml_TomlLayout_ToString_" data-uid="Bodu.Text.Toml.TomlLayout.ToString*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_TomlLayout_ToString" data-uid="Bodu.Text.Toml.TomlLayout.ToString">
+  ToString()
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"><p>Returns a string that represents the current object.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public override string ToString()</code></pre>
+  </div>
+
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></dt>
+    <dd><p>A string that represents the current object.</p>
+</dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+  </section>
+
+
+  <h2 class="section" id="operators">Operators
+</h2>
+
+
+  <a id="Bodu_Text_Toml_TomlLayout_op_Equality_" data-uid="Bodu.Text.Toml.TomlLayout.op_Equality*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_TomlLayout_op_Equality_Bodu_Text_Toml_TomlLayout_Bodu_Text_Toml_TomlLayout_" data-uid="Bodu.Text.Toml.TomlLayout.op_Equality(Bodu.Text.Toml.TomlLayout,Bodu.Text.Toml.TomlLayout)">
+  operator ==(TomlLayout?, TomlLayout?)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"></div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool operator ==(TomlLayout? left, TomlLayout? right)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>left</code> <a class="xref" href="Bodu.Text.Toml.TomlLayout.html">TomlLayout</a></dt>
+    <dd></dd>
+    <dt><code>right</code> <a class="xref" href="Bodu.Text.Toml.TomlLayout.html">TomlLayout</a></dt>
+    <dd></dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd></dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+  </section>
+
+
+  <a id="Bodu_Text_Toml_TomlLayout_op_Inequality_" data-uid="Bodu.Text.Toml.TomlLayout.op_Inequality*"></a>
+
+  <section class="bodu-member" data-bodu-frameworks="net8.0 net10.0">
+  <h3 id="Bodu_Text_Toml_TomlLayout_op_Inequality_Bodu_Text_Toml_TomlLayout_Bodu_Text_Toml_TomlLayout_" data-uid="Bodu.Text.Toml.TomlLayout.op_Inequality(Bodu.Text.Toml.TomlLayout,Bodu.Text.Toml.TomlLayout)">
+  operator !=(TomlLayout?, TomlLayout?)
+  <a class="header-action link-secondary" title="View source" href="https://github.com/bslater/bodu/blob/08b2feb714cc718f75c18eb243507b4f5b8342ff/Bodu.Text.Toml/src/Text.Toml/TomlLayout.cs"><i class="bi bi-code-slash"></i></a>
+  </h3>
+
+
+  <div class="markdown level1 summary"></div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static bool operator !=(TomlLayout? left, TomlLayout? right)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>left</code> <a class="xref" href="Bodu.Text.Toml.TomlLayout.html">TomlLayout</a></dt>
+    <dd></dd>
+    <dt><code>right</code> <a class="xref" href="Bodu.Text.Toml.TomlLayout.html">TomlLayout</a></dt>
+    <dd></dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></dt>
+    <dd></dd>
+  </dl>
+
+
+
+
+
+
+
+
+
+
+  </section>
+
+
+  <h2 id="appliesto" class="bodu-applies-to-heading">Applies to</h2>
+  <table class="table bodu-applies-to" data-bodu-frameworks="net8.0 net10.0">
+    <thead>
+      <tr><th scope="col">Product</th><th scope="col">Versions</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>.NET</td><td>8, 10</td></tr>
+    </tbody>
+  </table>
+
+
+</article>
+
+
+
+      </div>
+
+      <div class="affix">
+        <nav id="affix"></nav>
+      </div>
+    </main>
+
+    <div class="container-xxl search-results" id="search-results"></div>
+
+    <footer class="border-top text-secondary">
+      <div class="container-xxl">
+        <div class="flex-fill">
+          Documentation © 2026 Bodu contributors · Licensed under the MIT licence · Generated by <strong>DocFX</strong><br><span class="docs-build-meta">Documents Bodu <strong>1.4.0</strong> (Stable) and <strong>0.7.2</strong> (Preview) · Source: bslater/bodu · Branch: master · Commit: 08b2feb · Built: 2027-01-02 (UTC)</span>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>
