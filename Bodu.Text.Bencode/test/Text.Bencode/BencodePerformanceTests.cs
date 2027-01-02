@@ -43,8 +43,8 @@ public sealed partial class BencodePerformanceTests
             BencodeNode node = BencodeNode.Parse(bencode)!;
 
             yield return [new PerformanceBudget("read tokens", () => ReadTokens(bencode), json.ReadTokens, 1.2, 0)];
-            yield return [new PerformanceBudget("parse a document", () => ParseDocument(bencode), json.ParseDocument, 1.6, 61_000)];
-            yield return [new PerformanceBudget("parse a node tree", () => _ = BencodeNode.Parse(bencode)!, json.ParseNode, 1.0, 266_000)];
+            yield return [new PerformanceBudget("parse a document", () => ParseDocument(bencode), json.ParseDocument, 1.1, 200)];
+            yield return [new PerformanceBudget("parse a node tree", () => _ = BencodeNode.Parse(bencode)!, json.ParseNode, 0.8, 200_000)];
             yield return [new PerformanceBudget("deserialize", () => _ = BencodeSerializer.Deserialize<FileSet>(bencode), json.Deserialize, 1.0, 86_000)];
             // An element is written as a copy of the bytes it was parsed from.
             yield return [new PerformanceBudget("write a document", () => document.WriteTo(NewWriter(output)), json.WriteDocument, 0.1, 800)];

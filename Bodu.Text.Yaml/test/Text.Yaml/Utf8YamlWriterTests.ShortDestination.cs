@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 using System.Buffers;
+using Bodu.Text.Yaml.Document;
 using Bodu.Text.Yaml.Writer;
 
 namespace Bodu.Text.Yaml;
@@ -52,6 +53,33 @@ public partial class Utf8YamlWriterTests
         {
             var random = new Random(seed);
             AssertCommitsWhatAnUncappedDestinationReceives(() => new CappedBufferWriter(0, random), "seed " + seed);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that a parsed document, whose keys and plain strings are written from its own bytes, is committed to
+    /// destinations whose spans are too short exactly as it is committed to one whose spans hold all that is asked for.
+    /// </summary>
+    [TestMethod]
+    public void Writer_WhenAParsedDocumentIsWrittenToShortSpans_ShouldCommitWhatAnUncappedDestinationReceives()
+    {
+        foreach (string? newLine in (string?[])[null, "\r\n"])
+        {
+            var source = new ArrayBufferWriter<byte>();
+            var options = new YamlWriterOptions { NewLine = newLine };
+            WriteLineDocument(source, options, -1);
+            using var document = YamlDocument.Parse(source.WrittenSpan);
+            var uncapped = new ArrayBufferWriter<byte>();
+            document.RootElement.WriteTo(new Utf8YamlWriter(uncapped, options));
+
+            for (int seed = 0; seed < SeededCapCount; seed++)
+            {
+                var capped = new CappedBufferWriter(seed + 1, seed % 2 == 0 ? null : new Random(seed));
+                document.RootElement.WriteTo(new Utf8YamlWriter(capped, options));
+
+                CollectionAssert.AreEqual(source.WrittenSpan.ToArray(), uncapped.WrittenSpan.ToArray(), $"The document, seed {seed}.");
+                CollectionAssert.AreEqual(uncapped.WrittenSpan.ToArray(), capped.WrittenSpan.ToArray(), $"The capped destination, seed {seed}.");
+            }
         }
     }
 
