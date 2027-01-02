@@ -469,6 +469,8 @@ percent above what was measured rather than at one and a half times.
 
 - **Set a limit at about one and a half times the largest ratio measured on either runtime.** The test then fails on
   work done twice, and passes on another processor. A slowdown smaller than that needs the library's `bench/` project.
+  Measure it in a run of the whole test project under `test.runsettings`, as CI runs it: the tests that ran before change
+  what the JIT optimizes for, and an operation measured alone can be a fifth faster than it is there.
 - **Lower the limit when an operation becomes faster**, so that the gain is kept, and raise it only for a slowdown that is
   meant, saying why in the commit.
 - **Show that a new budget can fail**: run it against the code before the improvement it protects.
