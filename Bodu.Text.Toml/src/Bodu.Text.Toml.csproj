@@ -16,7 +16,7 @@
             BoduBaseVersion moves past 1.4.1.
         -->
         <BoduPackageVersionOverride>1.4.1</BoduPackageVersionOverride>
-        <PackageValidationBaselineVersion>1.4.0</PackageValidationBaselineVersion>
+        <PackageValidationBaselineVersion>1.4.1</PackageValidationBaselineVersion>
     </PropertyGroup>
 
     <!-- Format selector for the shared serializer source (see Bodu.Text.Serialization/shared/). -->
