@@ -405,6 +405,10 @@ public ref partial struct Utf8YamlWriter
     /// with its <c>T</c> and colons, resolves to a string under both without being resolved.
     /// </para>
     /// <para>
+    /// No such form holds more than one decimal point either, so a dotted text such as a network address or a version,
+    /// <c>10.0.0.1</c> or <c>1.2.3</c>, is a string under both as well.
+    /// </para>
+    /// <para>
     /// Any other scalar is resolved through the reader's resolver, which reads UTF-8, so the text is transcoded into a
     /// stack or rented buffer instead of a byte array per scalar.
     /// </para>
@@ -412,6 +416,10 @@ public ref partial struct Utf8YamlWriter
     private static bool ResolvesAsStringUnderBothSchemas(scoped ReadOnlySpan<char> value)
     {
         if (value.IndexOfAnyExcept(s_numericFormCharacters) >= 0)
+            return true;
+
+        int point = value.IndexOf('.');
+        if (point >= 0 && value[(point + 1)..].Contains('.'))
             return true;
 
         int count = Encoding.UTF8.GetByteCount(value);
