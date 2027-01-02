@@ -848,10 +848,10 @@ public ref partial struct Utf8YamlWriter
 
             ReadOnlySpan<byte> empty = isMapping ? "{}"u8 : "[]"u8;
             LinePrefix prefix = top.IsRoot
-                ? new LinePrefix(PrefixKind.Root, 0, null, null, 0)
+                ? new LinePrefix(PrefixKind.Root, 0, null, null)
                 : leadKey is not null
                     ? KeyPrefix(leadKey, top.LeadIndent)
-                    : new LinePrefix(PrefixKind.Entry, top.LeadIndent, null, null, 0);
+                    : new LinePrefix(PrefixKind.Entry, top.LeadIndent, null, null);
 
             int size = prefix.MaxLength + empty.Length + NewLineLength;
             Span<byte> span = _output.GetSpan(size);
@@ -928,23 +928,10 @@ public ref partial struct Utf8YamlWriter
         {
             // A key is held only as a formatted scalar or as the encoded key it was formatted once as, so anything that
             // is not the latter is the former.
-            string scalar;
-            byte[]? utf8;
-            int utf8Length;
-            if (key is YamlEncodedKey encoded)
-            {
-                scalar = encoded.Scalar;
-                utf8 = encoded.Utf8;
-                utf8Length = encoded.Utf8Length;
-            }
-            else
-            {
-                scalar = Unsafe.As<string>(key);
-                utf8 = null;
-                utf8Length = 0;
-            }
+            var encodedKey = key as YamlEncodedKey;
+            string scalar = encodedKey is null ? Unsafe.As<string>(key) : encodedKey.Scalar;
 
-            return new LinePrefix(FitsImplicitKey(scalar) ? PrefixKind.ImplicitKey : PrefixKind.ExplicitKey, indent, scalar, utf8, utf8Length);
+            return new LinePrefix(FitsImplicitKey(scalar) ? PrefixKind.ImplicitKey : PrefixKind.ExplicitKey, indent, scalar, encodedKey);
         }
 
         /// <summary>
@@ -972,7 +959,7 @@ public ref partial struct Utf8YamlWriter
                 if (frame.Started)
                 {
                     if (!frame.IsMapping)
-                        return new LinePrefix(PrefixKind.Entry, frame.EntryIndent, null, null, 0);
+                        return new LinePrefix(PrefixKind.Entry, frame.EntryIndent, null, null);
 
                     if (_pendingKey is { } key)
                     {
@@ -1002,7 +989,7 @@ public ref partial struct Utf8YamlWriter
                     throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterDocumentComplete);
 
                 _rootWritten = true;
-                return new LinePrefix(PrefixKind.Root, 0, null, null, 0);
+                return new LinePrefix(PrefixKind.Root, 0, null, null);
             }
 
             ref Frame frame = ref _stack[Depth - 1];
@@ -1010,7 +997,7 @@ public ref partial struct Utf8YamlWriter
                 EnsureStarted(Depth - 1);
 
             if (!frame.IsMapping)
-                return new LinePrefix(PrefixKind.Entry, frame.EntryIndent, null, null, 0);
+                return new LinePrefix(PrefixKind.Entry, frame.EntryIndent, null, null);
 
             object key = _pendingKey ?? throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_WriterValueWithoutKey);
             _pendingKey = null;
@@ -1081,7 +1068,7 @@ public ref partial struct Utf8YamlWriter
             if (frame.LeadKey is { } leadKey)
                 WriteLead(KeyPrefix(leadKey, frame.LeadIndent));
             else if (frame.LeadDash)
-                WriteLead(new LinePrefix(PrefixKind.Entry, frame.LeadIndent, null, null, 0));
+                WriteLead(new LinePrefix(PrefixKind.Entry, frame.LeadIndent, null, null));
         }
 
         /// <summary>
