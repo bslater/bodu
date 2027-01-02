@@ -219,6 +219,24 @@ public sealed partial class YamlDocument
     }
 
     /// <summary>
+    /// Gets the UTF-8 bytes of the string value of a string scalar node.
+    /// </summary>
+    /// <param name="index">The row index.</param>
+    /// <returns>
+    /// The bytes <see cref="GetString" /> decodes, which are the document's own, valid until it is disposed.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">The node is not a string scalar.</exception>
+    internal ReadOnlySpan<byte> GetStringUtf8(int index)
+    {
+        YamlReaderStore store = Store;
+        ref readonly YamlReaderRow r = ref ResolvedRowAt(store, index);
+        if (r.Kind != YamlReaderNodeKind.Scalar || r.ValueKind != YamlValueKind.String)
+            throw new InvalidOperationException(YamlResourceStrings.Op_Invalid_YamlValueKind);
+
+        return store.GetSpan(r.GetText());
+    }
+
+    /// <summary>
     /// Gets the integer value of an integer scalar node.
     /// </summary>
     /// <param name="index">The row index.</param>
@@ -318,6 +336,19 @@ public sealed partial class YamlDocument
     {
         YamlReaderStore store = Store;
         return store.GetString(RowAt(store, index).GetKey());
+    }
+
+    /// <summary>
+    /// Gets the UTF-8 bytes of the key of a mapping value row.
+    /// </summary>
+    /// <param name="index">The row index of a mapping value.</param>
+    /// <returns>
+    /// The bytes <see cref="GetKey" /> decodes, which are the document's own, valid until it is disposed.
+    /// </returns>
+    internal ReadOnlySpan<byte> GetKeyUtf8(int index)
+    {
+        YamlReaderStore store = Store;
+        return store.GetSpan(RowAt(store, index).GetKey());
     }
 
     /// <summary>

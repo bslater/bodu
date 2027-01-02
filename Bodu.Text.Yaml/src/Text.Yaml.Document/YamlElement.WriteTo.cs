@@ -24,8 +24,8 @@ public readonly partial struct YamlElement
     /// <exception cref="ObjectDisposedException">Thrown when the owning document has been disposed.</exception>
     /// <remarks>
     /// A scalar element writes its decoded value, a sequence writes its items in order, and a mapping writes its
-    /// key/value pairs in stored order. Aliases were resolved when the document was parsed, so the emitted text is the
-    /// fully composed tree.
+    /// key/value pairs in stored order, each key and each string from the document's own bytes. Aliases were resolved
+    /// when the document was parsed, so the emitted text is the fully composed tree.
     /// </remarks>
     public void WriteTo(Utf8YamlWriter writer)
     {
@@ -35,7 +35,7 @@ public readonly partial struct YamlElement
         switch (ValueKind)
         {
             case YamlValueKind.String:
-                writer.WriteString(GetString());
+                writer.WriteStringValue(_document.GetStringUtf8(_index));
                 return;
 
             case YamlValueKind.Integer:
@@ -64,10 +64,10 @@ public readonly partial struct YamlElement
 
             default:
                 writer.WriteStartMapping();
-                foreach (YamlProperty property in EnumerateMapping())
+                for (int value = _document.FirstChild(_index); value >= 0; value = _document.NextSibling(value))
                 {
-                    writer.WritePropertyName(property.Name);
-                    property.Value.WriteTo(writer);
+                    writer.WritePropertyNameValue(_document.GetKeyUtf8(value));
+                    new YamlElement(_document, value).WriteTo(writer);
                 }
 
                 writer.WriteEndMapping();
