@@ -11,12 +11,13 @@ namespace Bodu.Text.Bencode.Document;
 public sealed partial class BencodeDocument
 {
     /// <summary>
-    /// Accumulates the rows of a document while it is parsed, in a buffer rented from the shared pool, so that the only
-    /// row storage a parse allocates is the exact-length index the document keeps.
+    /// Accumulates the rows of a document while it is parsed, in a buffer rented from the shared pool, which a pooled
+    /// document then keeps until it is disposed and any other copies to an exact-length index of its own.
     /// </summary>
     /// <remarks>
     /// The builder is a mutable <see langword="struct" /> passed by reference through the recursive parse. The parse
-    /// that creates it disposes it, whether or not the parse succeeds, which returns the rented buffer to the pool.
+    /// that creates it disposes it, whether or not the parse succeeds, which returns the rented buffer to the pool
+    /// unless <see cref="Detach" /> has handed it over.
     /// </remarks>
     private struct RowBuilder
         : IDisposable
@@ -72,6 +73,30 @@ public sealed partial class BencodeDocument
         /// <returns>The completed row index.</returns>
         public readonly Row[] ToArray() =>
             _rows.AsSpan(0, _count).ToArray();
+
+        /// <summary>
+        /// Hands the rented buffer over to the caller, which returns it to the pool, and empties the builder.
+        /// </summary>
+        /// <returns>A buffer rented from the shared pool that begins with the appended rows.</returns>
+        /// <remarks>
+        /// Rows that fill no more than half of the buffer are moved to a smaller one first, so that a small document
+        /// kept open does not hold the whole of the buffer it was parsed into.
+        /// </remarks>
+        public Row[] Detach()
+        {
+            Row[] rows = _rows;
+            if (_count <= rows.Length / 2)
+            {
+                Row[] smaller = ArrayPool<Row>.Shared.Rent(_count);
+                rows.AsSpan(0, _count).CopyTo(smaller);
+                ArrayPool<Row>.Shared.Return(rows);
+                rows = smaller;
+            }
+
+            _rows = [];
+            _count = 0;
+            return rows;
+        }
 
         /// <summary>
         /// Returns the rented buffer to the pool.

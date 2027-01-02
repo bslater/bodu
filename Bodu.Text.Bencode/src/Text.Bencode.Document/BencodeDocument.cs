@@ -19,18 +19,18 @@ namespace Bodu.Text.Bencode.Document;
 /// <remarks>
 /// <para>
 /// A <see cref="BencodeDocument" /> owns a buffer rented from <see cref="ArrayPool{T}.Shared" /> that holds a copy of
-/// the parsed bytes, together with a flat array of row records describing the document structure. Because byte-string
-/// elements reference that buffer directly, every <see cref="BencodeElement" />, enumerator, and
+/// the parsed bytes, together with a flat array of row records, rented as well, that describes the document structure.
+/// Because elements read those buffers directly, every <see cref="BencodeElement" />, enumerator, and
 /// <see cref="BencodeProperty" /> obtained from a document is valid only until the document is disposed.
 /// </para>
 /// <para>
-/// Call <see cref="Dispose" /> when finished to return the rented buffer to the pool. After disposal, any operation on
+/// Call <see cref="Dispose" /> when finished to return the rented buffers to the pool. After disposal, any operation on
 /// an element belonging to the document throws <see cref="ObjectDisposedException" />.
 /// </para>
 /// <example>
 /// <code language="csharp">
 ///<![CDATA[
-/// // Dispose returns the pooled buffer; elements are valid only until then.
+/// // Dispose returns the pooled buffers; elements are valid only until then.
 /// using BencodeDocument doc = BencodeDocument.Parse("d3:cowi42ee"u8);
 ///
 /// BencodeElement root = doc.RootElement;
@@ -42,11 +42,11 @@ namespace Bodu.Text.Bencode.Document;
 public sealed partial class BencodeDocument
     : IDisposable
 {
-    /// <summary>Whether <see cref="_data" /> was rented from <see cref="ArrayPool{T}.Shared" /> and must be returned on disposal. Documents produced by <see cref="BencodeElement.Clone" /> own a plain array instead, so disposal is a no-op and their elements remain valid indefinitely.</summary>
+    /// <summary>Whether <see cref="_data" /> and <see cref="_rows" /> were rented from <see cref="ArrayPool{T}.Shared" /> and must be returned on disposal. Documents produced by <see cref="BencodeElement.Clone" /> own plain arrays instead, so disposal is a no-op and their elements remain valid indefinitely.</summary>
     private readonly bool _pooled;
 
-    /// <summary>The flat metadata index describing the parsed document in document order.</summary>
-    private readonly Row[] _rows;
+    /// <summary>The flat metadata index describing the parsed document in document order, which a rented array holds from its start, or <see langword="null" /> once the document has been disposed.</summary>
+    private Row[]? _rows;
 
     /// <summary>The buffer holding a copy of the parsed bytes, or <see langword="null" /> once the document has been disposed.</summary>
     private byte[]? _data;
@@ -57,7 +57,8 @@ public sealed partial class BencodeDocument
     /// <param name="data">The buffer holding the copied source bytes.</param>
     /// <param name="rows">The flat metadata index describing the document.</param>
     /// <param name="pooled">
-    /// Whether <paramref name="data" /> was rented from <see cref="ArrayPool{T}.Shared" />.
+    /// Whether <paramref name="data" /> and <paramref name="rows" /> were rented from
+    /// <see cref="ArrayPool{T}.Shared" />.
     /// </param>
     private BencodeDocument(byte[] data, Row[] rows, bool pooled)
     {
@@ -144,7 +145,7 @@ public sealed partial class BencodeDocument
     }
 
     /// <summary>
-    /// Returns the rented buffer to <see cref="ArrayPool{T}.Shared" /> and invalidates the document.
+    /// Returns the rented buffers to <see cref="ArrayPool{T}.Shared" /> and invalidates the document.
     /// </summary>
     /// <remarks>
     /// Disposal is idempotent: calling it more than once has no further effect. After disposal, every element,
@@ -157,12 +158,14 @@ public sealed partial class BencodeDocument
         if (!_pooled)
             return;
 
-        byte[]? data = _data;
-        if (data is null)
-            return;
+        // Each buffer is exchanged for null before it is returned, so that two disposals never return one twice.
+        byte[]? data = Interlocked.Exchange(ref _data, null);
+        Row[]? rows = Interlocked.Exchange(ref _rows, null);
+        if (data is not null)
+            ArrayPool<byte>.Shared.Return(data);
 
-        _data = null;
-        ArrayPool<byte>.Shared.Return(data);
+        if (rows is not null)
+            ArrayPool<Row>.Shared.Return(rows);
     }
 
     /// <summary>
@@ -191,7 +194,7 @@ public sealed partial class BencodeDocument
     internal static BencodeDocument ParseUnpooled(ReadOnlySpan<byte> data, BencodeReaderOptions readerOptions = default)
     {
         byte[] buffer = data.ToArray();
-        return new BencodeDocument(buffer, ParseRows(buffer, readerOptions), pooled: false);
+        return new BencodeDocument(buffer, ParseRows(buffer, readerOptions, pooled: false), pooled: false);
     }
 
     /// <summary>
@@ -199,9 +202,12 @@ public sealed partial class BencodeDocument
     /// </summary>
     /// <param name="index">The container's row index.</param>
     /// <returns>The row index immediately following the container row.</returns>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Instance method by design: it mirrors TomlDocument.FirstChildRow, which reads the row table; this layout just places the first child on the next row.")]
-    internal int FirstChildRow(int index) =>
-        index + 1;
+    /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
+    internal int FirstChildRow(int index)
+    {
+        _ = Rows;
+        return index + 1;
+    }
 
     /// <summary>
     /// Resolves the row index of the element at the supplied position within the array at the supplied row index.
@@ -216,8 +222,8 @@ public sealed partial class BencodeDocument
     /// </exception>
     internal int GetArrayElementRow(int index, int elementIndex)
     {
-        _ = EnsureNotDisposed();
-        ref readonly Row row = ref _rows[index];
+        Row[] rows = Rows;
+        ref readonly Row row = ref rows[index];
         if (row.Kind != BencodeValueKind.Array)
             throw KindMismatch(BencodeValueKind.Array, row.Kind);
 
@@ -226,7 +232,7 @@ public sealed partial class BencodeDocument
 
         int child = index + 1;
         for (int i = 0; i < elementIndex; i++)
-            child += _rows[child].NumberOfRows;
+            child += rows[child].NumberOfRows;
 
         return child;
     }
@@ -240,8 +246,7 @@ public sealed partial class BencodeDocument
     /// <exception cref="InvalidOperationException">Thrown when the element is not an array.</exception>
     internal int GetArrayLength(int index)
     {
-        _ = EnsureNotDisposed();
-        ref readonly Row row = ref _rows[index];
+        ref readonly Row row = ref Rows[index];
         if (row.Kind != BencodeValueKind.Array)
             throw KindMismatch(BencodeValueKind.Array, row.Kind);
 
@@ -258,7 +263,7 @@ public sealed partial class BencodeDocument
     internal byte[] GetBytes(int index)
     {
         byte[] data = EnsureNotDisposed();
-        ref readonly Row row = ref _rows[index];
+        ref readonly Row row = ref Rows[index];
         if (row.Kind != BencodeValueKind.ByteString)
             throw KindMismatch(BencodeValueKind.ByteString, row.Kind);
 
@@ -278,8 +283,7 @@ public sealed partial class BencodeDocument
     /// </exception>
     internal long GetInteger(int index)
     {
-        _ = EnsureNotDisposed();
-        ref readonly Row row = ref _rows[index];
+        ref readonly Row row = ref Rows[index];
         if (row.Kind != BencodeValueKind.Integer)
             throw KindMismatch(BencodeValueKind.Integer, row.Kind);
         if (row.IntegerExceedsInt64)
@@ -297,7 +301,7 @@ public sealed partial class BencodeDocument
     internal string GetKey(int keyRow)
     {
         byte[] data = EnsureNotDisposed();
-        ref readonly Row row = ref _rows[keyRow];
+        ref readonly Row row = ref Rows[keyRow];
         return Encoding.UTF8.GetString(data, row.Location, row.Length);
     }
 
@@ -310,7 +314,7 @@ public sealed partial class BencodeDocument
     internal ReadOnlySpan<byte> GetKeySpan(int keyRow)
     {
         byte[] data = EnsureNotDisposed();
-        ref readonly Row row = ref _rows[keyRow];
+        ref readonly Row row = ref Rows[keyRow];
         return data.AsSpan(row.Location, row.Length);
     }
 
@@ -322,8 +326,7 @@ public sealed partial class BencodeDocument
     /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
     internal BencodeValueKind GetKind(int index)
     {
-        _ = EnsureNotDisposed();
-        return _rows[index].Kind;
+        return Rows[index].Kind;
     }
 
     /// <summary>
@@ -335,8 +338,7 @@ public sealed partial class BencodeDocument
     /// <exception cref="InvalidOperationException">Thrown when the element is not an object.</exception>
     internal int GetObjectPairCount(int index)
     {
-        _ = EnsureNotDisposed();
-        ref readonly Row row = ref _rows[index];
+        ref readonly Row row = ref Rows[index];
         if (row.Kind != BencodeValueKind.Object)
             throw KindMismatch(BencodeValueKind.Object, row.Kind);
 
@@ -354,7 +356,7 @@ public sealed partial class BencodeDocument
     internal BencodeProperty CreateProperty(int keyRow)
     {
         byte[] data = EnsureNotDisposed();
-        ref readonly Row key = ref _rows[keyRow];
+        ref readonly Row key = ref Rows[keyRow];
         string name = Encoding.UTF8.GetString(data, key.Location, key.Length);
         return new BencodeProperty(name, this, keyRow, new BencodeElement(this, keyRow + 1));
     }
@@ -368,9 +370,8 @@ public sealed partial class BencodeDocument
     /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
     internal int NextPairRow(int keyRow)
     {
-        _ = EnsureNotDisposed();
         int valueRow = keyRow + 1;
-        return valueRow + _rows[valueRow].NumberOfRows;
+        return valueRow + Rows[valueRow].NumberOfRows;
     }
 
     /// <summary>
@@ -383,7 +384,7 @@ public sealed partial class BencodeDocument
     internal ReadOnlySpan<byte> GetRawSpan(int index)
     {
         byte[] data = EnsureNotDisposed();
-        ref readonly Row row = ref _rows[index];
+        ref readonly Row row = ref Rows[index];
         return data.AsSpan(row.RawLocation, row.RawLength);
     }
 
@@ -397,7 +398,7 @@ public sealed partial class BencodeDocument
     internal string GetString(int index)
     {
         byte[] data = EnsureNotDisposed();
-        ref readonly Row row = ref _rows[index];
+        ref readonly Row row = ref Rows[index];
         if (row.Kind != BencodeValueKind.ByteString)
             throw KindMismatch(BencodeValueKind.ByteString, row.Kind);
 
@@ -415,8 +416,7 @@ public sealed partial class BencodeDocument
     /// <exception cref="BencodeFormatException">Thrown when the integer's value is negative.</exception>
     internal ulong GetUnsignedInteger(int index)
     {
-        _ = EnsureNotDisposed();
-        ref readonly Row row = ref _rows[index];
+        ref readonly Row row = ref Rows[index];
         if (row.Kind != BencodeValueKind.Integer)
             throw KindMismatch(BencodeValueKind.Integer, row.Kind);
         if (!row.IntegerExceedsInt64 && row.Integer < 0)
@@ -430,8 +430,9 @@ public sealed partial class BencodeDocument
     /// </summary>
     /// <param name="index">The value's row index.</param>
     /// <returns>The row index immediately following the value's subtree.</returns>
+    /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
     internal int NextSiblingRow(int index) =>
-        index + _rows[index].NumberOfRows;
+        index + Rows[index].NumberOfRows;
 
     /// <summary>
     /// Attempts to get the integer value at the supplied row index as a 64-bit signed integer.
@@ -445,8 +446,7 @@ public sealed partial class BencodeDocument
     /// <exception cref="InvalidOperationException">Thrown when the element is not an integer.</exception>
     internal bool TryGetInteger(int index, out long value)
     {
-        _ = EnsureNotDisposed();
-        ref readonly Row row = ref _rows[index];
+        ref readonly Row row = ref Rows[index];
         if (row.Kind != BencodeValueKind.Integer)
             throw KindMismatch(BencodeValueKind.Integer, row.Kind);
 
@@ -502,14 +502,15 @@ public sealed partial class BencodeDocument
     internal bool TryGetProperty(int objIndex, ReadOnlySpan<byte> name, out int valueRow)
     {
         byte[] data = EnsureNotDisposed();
-        ref readonly Row obj = ref _rows[objIndex];
+        Row[] rows = Rows;
+        ref readonly Row obj = ref rows[objIndex];
         if (obj.Kind != BencodeValueKind.Object)
             throw KindMismatch(BencodeValueKind.Object, obj.Kind);
 
         int cur = objIndex + 1;
         for (int i = 0; i < obj.ChildCount; i++)
         {
-            ref readonly Row key = ref _rows[cur];
+            ref readonly Row key = ref rows[cur];
             int valueRowCandidate = cur + 1;
             if (data.AsSpan(key.Location, key.Length).SequenceEqual(name))
             {
@@ -517,12 +518,23 @@ public sealed partial class BencodeDocument
                 return true;
             }
 
-            cur = valueRowCandidate + _rows[valueRowCandidate].NumberOfRows;
+            cur = valueRowCandidate + rows[valueRowCandidate].NumberOfRows;
         }
 
         valueRow = 0;
         return false;
     }
+
+    /// <summary>
+    /// Gets the row index, ensuring the document has not been disposed.
+    /// </summary>
+    /// <value>The array that begins with the document's rows.</value>
+    /// <exception cref="ObjectDisposedException">Thrown when the document has been disposed.</exception>
+    /// <remarks>
+    /// Every member reads the rows through this property, because a disposed document's array is rented by others.
+    /// </remarks>
+    private Row[] Rows =>
+        _rows ?? throw new ObjectDisposedException(nameof(BencodeDocument));
 
     /// <summary>
     /// Creates the exception thrown when an accessor is invoked on an element of the wrong kind.
@@ -548,7 +560,7 @@ public sealed partial class BencodeDocument
         try
         {
             data.CopyTo(buffer);
-            return new BencodeDocument(buffer, ParseRows(buffer.AsSpan(0, data.Length), readerOptions), pooled: true);
+            return new BencodeDocument(buffer, ParseRows(buffer.AsSpan(0, data.Length), readerOptions, pooled: true), pooled: true);
         }
         catch
         {
@@ -562,11 +574,17 @@ public sealed partial class BencodeDocument
     /// </summary>
     /// <param name="data">The Bencode source bytes.</param>
     /// <param name="readerOptions">The reader options governing depth and dictionary-key leniency.</param>
-    /// <returns>The completed row index.</returns>
+    /// <param name="pooled">
+    /// Whether the document keeps the index in a rented array, which its disposal returns, rather than in one of its
+    /// own.
+    /// </param>
+    /// <returns>
+    /// The completed row index, from the start of a rented array or in an array of exactly its length.
+    /// </returns>
     /// <exception cref="BencodeFormatException">
     /// Thrown when the bytes are not a single Bencode value acceptable under <paramref name="readerOptions" />.
     /// </exception>
-    private static Row[] ParseRows(ReadOnlySpan<byte> data, BencodeReaderOptions readerOptions)
+    private static Row[] ParseRows(ReadOnlySpan<byte> data, BencodeReaderOptions readerOptions, bool pooled)
     {
         var reader = new Utf8BencodeReader(data, readerOptions);
         if (!reader.Read())
@@ -580,7 +598,7 @@ public sealed partial class BencodeDocument
             // The reader rejects trailing bytes on the next Read, completing root validation.
             reader.Read();
 
-            return rows.ToArray();
+            return pooled ? rows.Detach() : rows.ToArray();
         }
         finally
         {
