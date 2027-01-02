@@ -23,7 +23,8 @@ namespace Bodu.Text.Bencode.Nodes;
 /// memory, but an object containing a <see langword="null" /> value cannot be written because Bencode has no null
 /// token. Adding a node that already belongs to a container, this one included, or adding the object to itself or to
 /// one of its own descendants, throws an <see cref="InvalidOperationException" />; removing or replacing a value
-/// detaches it, clearing its <see cref="BencodeNode.Parent" /> so it can be added to another container.
+/// detaches it, clearing its <see cref="BencodeNode.Parent" /> so it can be added to another container. An object may
+/// be read from several threads at once as long as none of them changes it.
 /// <example>
 /// <code language="csharp">
 ///<![CDATA[
@@ -42,8 +43,32 @@ namespace Bodu.Text.Bencode.Nodes;
 public sealed class BencodeObject
     : BencodeNode, IDictionary<string, BencodeNode?>
 {
-    /// <summary>The backing map of property names to child nodes.</summary>
-    private readonly Dictionary<string, BencodeNode?> _properties;
+    /// <summary>The number of properties a parsed object of unknown size first has room for.</summary>
+    private const int MinimumCapacity = 4;
+
+    /// <summary>The most properties of a parsed object among which a name is looked for one after another; those of a larger one are found through <see cref="_properties" />.</summary>
+    private const int MaxSearchedCount = 8;
+
+    /// <summary>The number of names looked for in <see cref="_parsed" /> one property after another before <see cref="_properties" /> is built to find the next.</summary>
+    private const int MaxSearches = 8;
+
+    /// <summary>The map of property names to child nodes, or <see langword="null" /> while only <see cref="_parsed" /> holds them.</summary>
+    private Dictionary<string, BencodeNode?>? _properties;
+
+    /// <summary>The array that begins with the properties of a parsed object, in the order they were read, or <see langword="null" /> when the object was not parsed or has been changed.</summary>
+    /// <remarks>
+    /// A parsed tree is often read a few properties at a time, or only written out again, so the map, which is most of
+    /// what a small object costs, is built from the properties when it is first needed. Readers on several threads may
+    /// build it at once; the first to publish it provides it for all. The properties stay until the object is changed,
+    /// so that no reader finds them gone.
+    /// </remarks>
+    private KeyValuePair<string, BencodeNode?>[]? _parsed;
+
+    /// <summary>The number of properties <see cref="_parsed" /> begins with.</summary>
+    private int _parsedCount;
+
+    /// <summary>The number of names looked for in <see cref="_parsed" /> so far, which readers on several threads may count short.</summary>
+    private int _searches;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BencodeObject" /> class that is empty.
@@ -77,6 +102,16 @@ public sealed class BencodeObject
     private BencodeObject(IEqualityComparer<string> comparer)
     {
         _properties = new Dictionary<string, BencodeNode?>(comparer);
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="BencodeObject" /> class that is empty, for the properties of a
+    /// parsed dictionary, which <see cref="AddParsed" /> adds.
+    /// </summary>
+    /// <param name="capacity">The number of properties the object is expected to hold, or zero when not known.</param>
+    internal BencodeObject(int capacity)
+    {
+        _parsed = capacity == 0 ? [] : new KeyValuePair<string, BencodeNode?>[capacity];
     }
 
     /// <summary>
@@ -115,15 +150,15 @@ public sealed class BencodeObject
 
     /// <inheritdoc />
     public ICollection<string> Keys =>
-        _properties.Keys;
+        Properties.Keys;
 
     /// <inheritdoc />
     public ICollection<BencodeNode?> Values =>
-        _properties.Values;
+        Properties.Values;
 
     /// <inheritdoc />
     public int Count =>
-        _properties.Count;
+        _parsed is null ? _properties!.Count : _parsedCount;
 
     /// <inheritdoc />
     public bool IsReadOnly =>
@@ -150,19 +185,19 @@ public sealed class BencodeObject
     /// </remarks>
     public new BencodeNode? this[string key]
     {
-        get => _properties[key];
+        get => TryGetValue(key, out BencodeNode? value) ? value : Properties[key];
         set
         {
             ThrowHelper.ThrowIfNull(key);
 
-            bool exists = _properties.TryGetValue(key, out BencodeNode? existing);
+            bool exists = TryGetValue(key, out BencodeNode? existing);
             if (exists && ReferenceEquals(existing, value))
                 return;
 
             value?.AssignParent(this);
             existing?.Parent = null;
 
-            _properties[key] = value;
+            PropertiesToChange()[key] = value;
         }
     }
 
@@ -181,10 +216,10 @@ public sealed class BencodeObject
 
         // A value already held under this key falls through to the dictionary, which reports the duplicate key; a value
         // held anywhere else, under another key of this dictionary included, is rejected before anything changes.
-        if (value is not null && !(ReferenceEquals(value.Parent, this) && _properties.ContainsKey(key)))
+        if (value is not null && !(ReferenceEquals(value.Parent, this) && ContainsKey(key)))
             value.ThrowIfCannotJoin(this);
 
-        _properties.Add(key, value);
+        PropertiesToChange().Add(key, value);
         value?.AssignParent(this);
     }
 
@@ -195,34 +230,35 @@ public sealed class BencodeObject
     /// <inheritdoc />
     public void Clear()
     {
-        foreach (BencodeNode? child in _properties.Values)
+        Dictionary<string, BencodeNode?> properties = PropertiesToChange();
+        foreach (BencodeNode? child in properties.Values)
         {
             child?.Parent = null;
         }
 
-        _properties.Clear();
+        properties.Clear();
     }
 
     /// <inheritdoc />
     public bool Contains(KeyValuePair<string, BencodeNode?> item) =>
-        ((ICollection<KeyValuePair<string, BencodeNode?>>)_properties).Contains(item);
+        ((ICollection<KeyValuePair<string, BencodeNode?>>)Properties).Contains(item);
 
     /// <inheritdoc />
     public bool ContainsKey(string key) =>
-        _properties.ContainsKey(key);
+        TryGetValue(key, out _);
 
     /// <inheritdoc />
     public void CopyTo(KeyValuePair<string, BencodeNode?>[] array, int arrayIndex) =>
-        ((ICollection<KeyValuePair<string, BencodeNode?>>)_properties).CopyTo(array, arrayIndex);
+        ((ICollection<KeyValuePair<string, BencodeNode?>>)Properties).CopyTo(array, arrayIndex);
 
     /// <inheritdoc />
     public IEnumerator<KeyValuePair<string, BencodeNode?>> GetEnumerator() =>
-        _properties.GetEnumerator();
+        Properties.GetEnumerator();
 
     /// <inheritdoc />
     public bool Remove(string key)
     {
-        if (!_properties.Remove(key, out BencodeNode? removed))
+        if (!PropertiesToChange().Remove(key, out BencodeNode? removed))
             return false;
 
         removed?.Parent = null;
@@ -233,7 +269,7 @@ public sealed class BencodeObject
     /// <inheritdoc />
     public bool Remove(KeyValuePair<string, BencodeNode?> item)
     {
-        if (!((ICollection<KeyValuePair<string, BencodeNode?>>)_properties).Remove(item))
+        if (!((ICollection<KeyValuePair<string, BencodeNode?>>)PropertiesToChange()).Remove(item))
             return false;
 
         item.Value?.Parent = null;
@@ -243,7 +279,7 @@ public sealed class BencodeObject
 
     /// <inheritdoc />
     public bool TryGetValue(string key, out BencodeNode? value) =>
-        _properties.TryGetValue(key, out value);
+        _properties is { } properties ? properties.TryGetValue(key, out value) : TryGetParsedValue(key, out value);
 
     /// <summary>
     /// Attempts to get the value associated with the specified property name.
@@ -258,19 +294,21 @@ public sealed class BencodeObject
     /// <see langword="false" />.
     /// </returns>
     public bool TryGetPropertyValue(string propertyName, out BencodeNode? value) =>
-        _properties.TryGetValue(propertyName, out value);
+        TryGetValue(propertyName, out value);
 
     /// <inheritdoc />
     public override void WriteTo(Utf8BencodeWriter writer)
     {
         writer.WriteStartDictionary();
-        foreach (KeyValuePair<string, BencodeNode?> entry in _properties)
+        if (_parsed is not null)
         {
-            if (entry.Value is null)
-                throw new BencodeSerializationException(BencodeResourceStrings.Op_NotSupported_NullNode);
-
-            writer.WritePropertyName(entry.Key);
-            entry.Value.WriteTo(writer);
+            foreach (ref readonly KeyValuePair<string, BencodeNode?> entry in ParsedProperties)
+                WriteProperty(writer, entry.Key, entry.Value);
+        }
+        else
+        {
+            foreach (KeyValuePair<string, BencodeNode?> entry in _properties!)
+                WriteProperty(writer, entry.Key, entry.Value);
         }
 
         writer.WriteEndDictionary();
@@ -279,8 +317,17 @@ public sealed class BencodeObject
     /// <inheritdoc />
     public override BencodeNode DeepClone()
     {
+        if (_parsed is not null)
+        {
+            var parsedClone = new BencodeObject(_parsedCount);
+            foreach (ref readonly KeyValuePair<string, BencodeNode?> entry in ParsedProperties)
+                parsedClone.AddParsed(entry.Key, entry.Value?.DeepClone());
+
+            return parsedClone;
+        }
+
         // The clone must keep the source's property-name comparer so case-insensitive lookup semantics survive.
-        var clone = new BencodeObject(_properties.Comparer);
+        var clone = new BencodeObject(_properties!.Comparer);
         foreach (KeyValuePair<string, BencodeNode?> entry in _properties)
             clone[entry.Key] = entry.Value?.DeepClone();
 
@@ -294,4 +341,107 @@ public sealed class BencodeObject
     /// <inheritdoc />
     IEnumerator IEnumerable.GetEnumerator() =>
         GetEnumerator();
+
+    /// <summary>
+    /// Gets the properties of a parsed object that has not been changed, in the order they were read.
+    /// </summary>
+    /// <value>
+    /// The properties, or an empty span when the object was not parsed, has been changed since, or is empty.
+    /// </value>
+    internal ReadOnlySpan<KeyValuePair<string, BencodeNode?>> ParsedProperties =>
+        _parsed.AsSpan(0, _parsed is null ? 0 : _parsedCount);
+
+    /// <summary>
+    /// Gets the map of the properties, building it first when the object was parsed and has none.
+    /// </summary>
+    /// <value>The map every read that the parsed properties do not serve goes through.</value>
+    private Dictionary<string, BencodeNode?> Properties =>
+        _properties ?? CreateProperties();
+
+    /// <summary>
+    /// Adds a property read from a parsed dictionary to an object created for it that has not been used yet.
+    /// </summary>
+    /// <param name="key">The property name, which the object does not hold.</param>
+    /// <param name="value">The property value, a node that belongs to no container yet.</param>
+    internal void AddParsed(string key, BencodeNode? value)
+    {
+        if (_parsedCount == _parsed!.Length)
+            Array.Resize(ref _parsed, Math.Max(MinimumCapacity, _parsedCount * 2));
+
+        _parsed[_parsedCount++] = new KeyValuePair<string, BencodeNode?>(key, value);
+        value?.Parent = this;
+    }
+
+    /// <summary>
+    /// Writes one property.
+    /// </summary>
+    /// <param name="writer">The writer to emit into.</param>
+    /// <param name="key">The property name.</param>
+    /// <param name="value">The property value.</param>
+    /// <exception cref="BencodeSerializationException">
+    /// Thrown when <paramref name="value" /> is <see langword="null" />, which Bencode cannot express.
+    /// </exception>
+    private static void WriteProperty(Utf8BencodeWriter writer, string key, BencodeNode? value)
+    {
+        if (value is null)
+            throw new BencodeSerializationException(BencodeResourceStrings.Op_NotSupported_NullNode);
+
+        writer.WritePropertyName(key);
+        value.WriteTo(writer);
+    }
+
+    /// <summary>
+    /// Attempts to get the value of a property from the properties of a parsed object, or through the map built from
+    /// them when there are many or they have been searched often enough for it to pay.
+    /// </summary>
+    /// <param name="key">The property name to look up.</param>
+    /// <param name="value">When this method returns <see langword="true" />, the property's value.</param>
+    /// <returns><see langword="true" /> when the object holds the property.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// Thrown when <paramref name="key" /> is <see langword="null" />.
+    /// </exception>
+    private bool TryGetParsedValue(string key, out BencodeNode? value)
+    {
+        ThrowHelper.ThrowIfNull(key);
+
+        if (_parsedCount > MaxSearchedCount || _searches >= MaxSearches)
+            return CreateProperties().TryGetValue(key, out value);
+
+        _searches++;
+        foreach (ref readonly KeyValuePair<string, BencodeNode?> property in ParsedProperties)
+        {
+            if (property.Key == key)
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Builds the map of a parsed object's properties and publishes it, unless another reader has done so already.
+    /// </summary>
+    /// <returns>The published map.</returns>
+    private Dictionary<string, BencodeNode?> CreateProperties()
+    {
+        var properties = new Dictionary<string, BencodeNode?>(_parsedCount, StringComparer.Ordinal);
+        foreach (ref readonly KeyValuePair<string, BencodeNode?> property in ParsedProperties)
+            properties.Add(property.Key, property.Value);
+
+        return Interlocked.CompareExchange(ref _properties, properties, null) ?? properties;
+    }
+
+    /// <summary>
+    /// Gets the map of the properties for a change, after which it alone holds them.
+    /// </summary>
+    /// <returns>The map, built first when the object was parsed and has none.</returns>
+    private Dictionary<string, BencodeNode?> PropertiesToChange()
+    {
+        Dictionary<string, BencodeNode?> properties = Properties;
+        _parsed = null;
+        return properties;
+    }
 }

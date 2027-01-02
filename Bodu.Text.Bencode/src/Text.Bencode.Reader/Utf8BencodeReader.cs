@@ -196,6 +196,13 @@ public ref partial struct Utf8BencodeReader
     public readonly BencodeTokenType TokenType => _tokenType;
 
     /// <summary>
+    /// Gets a value indicating whether a dictionary may contain more than one entry for the same key, which the reader
+    /// otherwise rejects.
+    /// </summary>
+    /// <value><see langword="true" /> when the reader returns a repeated key.</value>
+    internal readonly bool AllowsDuplicateKeys => _allowDuplicateKeys;
+
+    /// <summary>
     /// Gets the raw bytes of the current token's value.
     /// </summary>
     /// <value>

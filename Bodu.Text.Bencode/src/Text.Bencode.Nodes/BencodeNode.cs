@@ -6,6 +6,7 @@
 
 using System.Buffers;
 using System.Globalization;
+using System.Text;
 using System.Text.Unicode;
 using Bodu.Text.Bencode.Reader;
 using Bodu.Text.Bencode.Writer;
@@ -301,7 +302,24 @@ public abstract class BencodeNode
     /// On return the reader is positioned on the value's last token (the scalar token itself, or the container's end
     /// token), matching the read-positioning contract the serializer's converters observe.
     /// </remarks>
-    internal static BencodeNode ReadFrom(ref Utf8BencodeReader reader, BencodeNodeOptions options)
+    internal static BencodeNode ReadFrom(ref Utf8BencodeReader reader, BencodeNodeOptions options) =>
+        ReadFrom(ref reader, options, null);
+
+    /// <summary>
+    /// Reads a node from the reader as <see cref="ReadFrom(ref Utf8BencodeReader, BencodeNodeOptions)" /> does, given a
+    /// node read just before that it is likely to resemble.
+    /// </summary>
+    /// <param name="reader">The reader positioned on the value's first token.</param>
+    /// <param name="options">The node options controlling property-name case sensitivity.</param>
+    /// <param name="similar">
+    /// The value before it in its container, or its counterpart in the container before its own, or
+    /// <see langword="null" /> when there is none. It is only read, and makes no difference to the node returned.
+    /// </param>
+    /// <returns>The node read from the reader.</returns>
+    /// <exception cref="BencodeFormatException">
+    /// Thrown when the reader is positioned on an unexpected token.
+    /// </exception>
+    private static BencodeNode ReadFrom(ref Utf8BencodeReader reader, BencodeNodeOptions options, BencodeNode? similar)
     {
         switch (reader.TokenType)
         {
@@ -316,49 +334,131 @@ public abstract class BencodeNode
             case BencodeTokenType.StartList:
             {
                 var array = new BencodeArray();
+                BencodeNode? previous = similar is BencodeArray { Count: > 0 } similarArray ? similarArray[^1] : null;
                 while (reader.Read() && reader.TokenType != BencodeTokenType.EndList)
-                    array.Add(ReadFrom(ref reader, options));
+                {
+                    previous = ReadFrom(ref reader, options, previous);
+                    array.Add(previous);
+                }
 
                 return array;
             }
 
             case BencodeTokenType.StartDictionary:
-            {
-                var obj = new BencodeObject(options);
-                while (reader.Read() && reader.TokenType != BencodeTokenType.EndDictionary)
-                {
-                    // A key that is not valid UTF-8 would decode with U+FFFD, which alters it and can merge it with
-                    // another key, so it is refused rather than changed.
-                    if (!Utf8.IsValid(reader.ValueSpan))
-                    {
-                        throw new BencodeFormatException(
-                            string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Format_Invalid_BencodeNodeKeyNotUtf8, reader.TokenStartIndex),
-                            reader.TokenStartIndex);
-                    }
-
-                    // An exact repeat reaches here only when duplicate keys are allowed, and collapses with the last
-                    // occurrence winning. A different key that ignoring case merges with an earlier one is refused
-                    // instead: keeping either value would silently lose the other.
-                    string key = reader.GetString();
-                    if (options.PropertyNameCaseInsensitive && obj.ContainsKey(key) && !obj.Keys.Contains(key, StringComparer.Ordinal))
-                    {
-                        throw new BencodeFormatException(
-                            string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Format_Invalid_BencodeNodeKeyCaseCollision, key, reader.TokenStartIndex),
-                            reader.TokenStartIndex);
-                    }
-
-                    reader.Read();
-                    obj[key] = ReadFrom(ref reader, options);
-                }
-
-                return obj;
-            }
+                return options.PropertyNameCaseInsensitive || reader.AllowsDuplicateKeys
+                    ? ReadMergingDictionary(ref reader, options)
+                    : ReadDictionary(ref reader, options, similar as BencodeObject);
 
             default:
                 throw new BencodeFormatException(
                     string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Format_Invalid_BencodeUnexpectedToken, reader.TokenType, reader.TokenStartIndex),
                     reader.TokenStartIndex);
         }
+    }
+
+    /// <summary>
+    /// Reads a dictionary whose keys the reader has made sure are distinct, so that each is a property of its own.
+    /// </summary>
+    /// <param name="reader">The reader positioned on the dictionary's start token.</param>
+    /// <param name="options">The node options, under which names are compared with regard to case.</param>
+    /// <param name="similar">
+    /// The dictionary read before this one where this one stands, or <see langword="null" /> when there is none.
+    /// </param>
+    /// <returns>The object read from the reader.</returns>
+    /// <exception cref="BencodeFormatException">Thrown when a key is not valid UTF-8 text.</exception>
+    /// <remarks>
+    /// The dictionaries of a list, such as the files of a torrent, mostly have the same keys in the same order. Each
+    /// key is therefore compared with the next of the similar dictionary's, and with the one after that in case this
+    /// dictionary leaves one out, and a match is that key's string rather than another copy of it. Only an ASCII key
+    /// matches, so a matched key needs no check that it is valid UTF-8.
+    /// </remarks>
+    private static BencodeObject ReadDictionary(ref Utf8BencodeReader reader, BencodeNodeOptions options, BencodeObject? similar)
+    {
+        ReadOnlySpan<KeyValuePair<string, BencodeNode?>> expected = similar is null ? default : similar.ParsedProperties;
+        var obj = new BencodeObject(expected.Length);
+        BencodeNode? previous = null;
+        while (reader.Read() && reader.TokenType != BencodeTokenType.EndDictionary)
+        {
+            ReadOnlySpan<byte> name = reader.ValueSpan;
+            string key;
+            if (!expected.IsEmpty && Ascii.Equals(name, expected[0].Key))
+            {
+                key = expected[0].Key;
+                previous = expected[0].Value;
+                expected = expected[1..];
+            }
+            else if (expected.Length > 1 && Ascii.Equals(name, expected[1].Key))
+            {
+                key = expected[1].Key;
+                previous = expected[1].Value;
+                expected = expected[2..];
+            }
+            else
+            {
+                key = ReadKey(ref reader);
+            }
+
+            reader.Read();
+            previous = ReadFrom(ref reader, options, previous);
+            obj.AddParsed(key, previous);
+        }
+
+        return obj;
+    }
+
+    /// <summary>
+    /// Reads a dictionary two of whose keys may name one property: the same key twice, when the reader allows that, or
+    /// keys that differ only by case, when the options compare names without regard to it.
+    /// </summary>
+    /// <param name="reader">The reader positioned on the dictionary's start token.</param>
+    /// <param name="options">The node options controlling property-name case sensitivity.</param>
+    /// <returns>The object read from the reader.</returns>
+    /// <exception cref="BencodeFormatException">
+    /// Thrown when a key is not valid UTF-8 text, or differs only by case from another that the options merge it with.
+    /// </exception>
+    private static BencodeObject ReadMergingDictionary(ref Utf8BencodeReader reader, BencodeNodeOptions options)
+    {
+        var obj = new BencodeObject(options);
+        while (reader.Read() && reader.TokenType != BencodeTokenType.EndDictionary)
+        {
+            // An exact repeat reaches here only when duplicate keys are allowed, and collapses with the last occurrence
+            // winning. A different key that ignoring case merges with an earlier one is refused instead: keeping either
+            // value would silently lose the other.
+            string key = ReadKey(ref reader);
+            if (options.PropertyNameCaseInsensitive && obj.ContainsKey(key) && !obj.Keys.Contains(key, StringComparer.Ordinal))
+            {
+                throw new BencodeFormatException(
+                    string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Format_Invalid_BencodeNodeKeyCaseCollision, key, reader.TokenStartIndex),
+                    reader.TokenStartIndex);
+            }
+
+            reader.Read();
+            obj[key] = ReadFrom(ref reader, options, null);
+        }
+
+        return obj;
+    }
+
+    /// <summary>
+    /// Decodes the key the reader is positioned on.
+    /// </summary>
+    /// <param name="reader">The reader positioned on a property name.</param>
+    /// <returns>The key's text.</returns>
+    /// <exception cref="BencodeFormatException">Thrown when the key is not valid UTF-8 text.</exception>
+    /// <remarks>
+    /// A key that is not valid UTF-8 would decode with U+FFFD, which alters it and can merge it with another key, so it
+    /// is refused rather than changed.
+    /// </remarks>
+    private static string ReadKey(ref Utf8BencodeReader reader)
+    {
+        if (!Utf8.IsValid(reader.ValueSpan))
+        {
+            throw new BencodeFormatException(
+                string.Format(CultureInfo.CurrentCulture, BencodeResourceStrings.Format_Invalid_BencodeNodeKeyNotUtf8, reader.TokenStartIndex),
+                reader.TokenStartIndex);
+        }
+
+        return reader.GetString();
     }
 
     /// <summary>
